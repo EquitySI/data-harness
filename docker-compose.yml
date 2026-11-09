@@ -1,0 +1,19 @@
+# The dashboard and the dh CLI in one container, reading the data lake of the host.
+#
+#   docker compose up -d --build         http://localhost:3200
+#   docker compose exec dh dh watch      CLI inside the container
+#   docker compose exec dh dh update     download the latest data (the lake is mounted read-write)
+services:
+  dh:
+    build: .
+    image: data-harness:latest
+    container_name: data-harness
+    # run as the host user so the mounted lake stays writable from the host (export UID / GID if yours is not 1000)
+    user: "${UID:-1000}:${GID:-1000}"
+    ports:
+      - "${DH_PORT:-3200}:3000"
+    environment:
+      HOME: /home/dh
+    volumes:
+      - ${HOME}/.cache/equitysi-dh:/home/dh/.cache/equitysi-dh
+    restart: unless-stopped

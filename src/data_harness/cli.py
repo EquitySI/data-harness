@@ -1,6 +1,10 @@
 """`dh` - command line for agents and humans.
 
     dh doctor | status              is it installed? where is the data? which skills are installed in which agent?
+    dh                              overview: what is in the lake, how fresh, where to go next
+    dh overview | markets | watch   headline numbers | coverage by market | latest levels and changes of key series
+    dh instruments WORDS [--market M] [--class C]   find tickers (stocks, indices, ETFs, FX, futures, crypto)
+    dh macro WORDS [--market M]     find macro series;  dh plot SYMBOL | --series ID   chart in the terminal
     dh list [--domain D]            tables and their coverage
     dh describe TABLE               columns, keys, time semantics, caveats
     dh find WORDS...                search tables, macro series, instruments, sectors
@@ -12,9 +16,12 @@
     dh validate [TABLE...]          does the data match the catalog?
     dh stats | coverage [--write]   row counts / coverage report
     dh skills generate|list         regenerate skill scripts and references from the catalog
-    dh install [--agent a,b|--detected|--all] [--no-data] [--no-plugin]    skills into every agent harness (+ data bootstrap)
+    dh snapshot [--info]            pack the lake into snapshot/ (gzip, chunks < 90 MB, checksums) to commit with the repository
+    dh restore [--force]            unpack snapshot/ into the lake (make install does this when the lake is empty)
+    dh install [--agent a,b|--detected|--all] [--no-data] [--no-plugin]    skills into every agent harness (+ data: snapshot, else download)
     dh uninstall [--yes] [--keep-data]      remove skills, plugins, data and the command
     dh agents                       supported agent harnesses (detected ones marked)
+    dh api ENDPOINT ['{"k":"v"}']   the same data as JSON (what the web dashboard reads);  dh serve  = it over HTTP on localhost
 """
 
 from __future__ import annotations
@@ -42,7 +49,11 @@ def _get(args) -> None:
     lf = store.scan(args.table, market=args.market.split(",") if args.market else None, symbols=args.symbols.split(",") if args.symbols else None,
                     start=args.start, end=args.end, **filters)
     df = lf.head(args.limit).collect() if args.limit else lf.collect()
-    if args.out:
+    if args.json:
+        from . import api
+
+        print(api.dumps(api._rows(df)))
+    elif args.out:
         if args.out.endswith(".parquet"):
             df.write_parquet(args.out)
         elif args.out.endswith(".json"):
@@ -52,6 +63,22 @@ def _get(args) -> None:
         print(f"{df.height:,} rows -> {args.out}")
     else:
         _show(df, args.limit or 30)
+
+
+def _save_validation(issues, partial: bool) -> None:
+    """The dashboard's Quality page reads this file; a partial run (some tables) does not replace a full report."""
+    import json
+    from datetime import datetime, timezone
+
+    from .paths import HOME
+
+    if partial:
+        return
+    HOME.mkdir(parents=True, exist_ok=True)
+    (HOME / "validate.json").write_text(json.dumps({
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "errors": sum(i.level == "ERROR" for i in issues), "warnings": sum(i.level == "WARN" for i in issues),
+        "issues": [{"table": i.table, "level": i.level, "check": i.check, "detail": i.detail} for i in issues]}))
 
 
 def _data_missing() -> bool:
@@ -64,9 +91,14 @@ def _doctor() -> int:
     from . import install
     from .paths import DATA_DIR, HOME
 
+    from . import snapshot
+
     install.status()
+    snap = snapshot.info()
+    if snap:
+        print(f"snapshot  : {snap['files']} files in {snap['parts']} chunks, {snap['bytes'] / 1e6:,.0f} MB, taken {snap['created_at'][:10]}, data up to {snap['last_data_date']}")
     if _data_missing():
-        print(f"data      : EMPTY ({DATA_DIR}) -> run `dh update` (downloads everything, takes a while)")
+        print(f"data      : EMPTY ({DATA_DIR}) -> " + ("run `dh restore` (unpacks the snapshot of this repository), then `dh update`" if snap else "run `dh update` (downloads everything, takes a while)"))
         return 1
     from . import catalog
 
@@ -98,8 +130,18 @@ def _uninstall(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="dh", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")
     sub.add_parser("doctor"); sub.add_parser("status"); sub.add_parser("agents")
+    sub.add_parser("overview")
+    a = sub.add_parser("markets"); a.add_argument("query", nargs="?"); a.add_argument("--limit", type=int, default=60)
+    sub.add_parser("watch")
+    a = sub.add_parser("instruments"); a.add_argument("words", nargs="+"); a.add_argument("--market"); a.add_argument("--class", dest="asset_class")
+    a.add_argument("--limit", type=int, default=30)
+    a = sub.add_parser("macro"); a.add_argument("words", nargs="*"); a.add_argument("--market"); a.add_argument("--topic"); a.add_argument("--limit", type=int, default=40)
+    a = sub.add_parser("plot"); a.add_argument("symbol", nargs="?"); a.add_argument("--series"); a.add_argument("--table"); a.add_argument("--market")
+    a.add_argument("--column"); a.add_argument("--start", help="YYYY-MM-DD, default full history"); a.add_argument("--height", type=int, default=12)
+    a = sub.add_parser("api"); a.add_argument("endpoint"); a.add_argument("params", nargs="?", default="{}", help="JSON object")
+    a = sub.add_parser("serve"); a.add_argument("--host", default="127.0.0.1"); a.add_argument("--port", type=int, default=8787)
     a = sub.add_parser("list"); a.add_argument("--domain")
     a = sub.add_parser("describe"); a.add_argument("table")
     a = sub.add_parser("find"); a.add_argument("words", nargs="+"); a.add_argument("--limit", type=int, default=25)
@@ -107,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--market"); a.add_argument("--symbols"); a.add_argument("--start"); a.add_argument("--end")
     a = sub.add_parser("get"); a.add_argument("table"); a.add_argument("--market"); a.add_argument("--symbols"); a.add_argument("--start")
     a.add_argument("--end"); a.add_argument("--filter", action="append", help="col=v1,v2 (repeatable)"); a.add_argument("--limit", type=int)
-    a.add_argument("--out", help=".csv, .parquet or .json")
+    a.add_argument("--out", help=".csv, .parquet or .json"); a.add_argument("--json", action="store_true", help="print JSON instead of a table")
     a = sub.add_parser("sql"); a.add_argument("query")
     a = sub.add_parser("validate"); a.add_argument("tables", nargs="*"); a.add_argument("--strict", action="store_true")
     sub.add_parser("stats")
@@ -120,13 +162,75 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--all", action="store_true"); a.add_argument("--scope", choices=["user", "project"], default="user"); a.add_argument("--project-dir", default=".")
     a.add_argument("--no-data", action="store_true", help="skip the data download"); a.add_argument("--no-plugin", action="store_true")
     a.add_argument("--skill", action="append"); a.add_argument("--dry-run", action="store_true")
+    a = sub.add_parser("snapshot"); a.add_argument("--info", action="store_true")
+    a = sub.add_parser("restore"); a.add_argument("--force", action="store_true")
     a = sub.add_parser("uninstall"); a.add_argument("--yes", action="store_true"); a.add_argument("--keep-data", action="store_true"); a.add_argument("--no-plugin", action="store_true")
     args = p.parse_args(argv)
 
     from . import catalog, store
 
+    if args.cmd is None:
+        from . import explore
+
+        if _data_missing():
+            return _doctor()
+        explore.overview()
+        return 0
     if args.cmd in ("doctor", "status"):
         return _doctor()
+    if args.cmd in ("overview", "markets", "watch", "instruments", "macro", "plot"):
+        from . import explore
+
+        if _data_missing():
+            return _doctor()
+        if args.cmd == "overview":
+            explore.overview()
+        elif args.cmd == "markets":
+            explore.markets(args.limit, args.query)
+        elif args.cmd == "watch":
+            explore.watch()
+        elif args.cmd == "instruments":
+            explore.instruments(" ".join(args.words), args.market, args.asset_class, args.limit)
+        elif args.cmd == "macro":
+            explore.macro(" ".join(args.words), args.market, args.topic, args.limit)
+        else:
+            if not (args.symbol or args.series):
+                sys.exit("dh plot SYMBOL   or   dh plot --series SERIES_ID   (find them with dh instruments / dh macro)")
+            explore.plot(args.symbol, args.series, args.table, args.market, args.column, args.start, args.height)
+        return 0
+    if args.cmd == "snapshot":
+        from . import snapshot
+
+        if args.info:
+            i = snapshot.info()
+            print("no snapshot in the repository (make snapshot creates one)" if not i else
+                  f"snapshot of {i['created_at']}: {i['files']} files in {i['parts']} chunks, {i['bytes'] / 1e6:,.0f} MB (raw {i['raw_bytes'] / 1e6:,.0f} MB), "
+                  f"{(i['rows'] or 0):,} rows, data up to {i['last_data_date']}")
+        else:
+            snapshot.create()
+        return 0
+    if args.cmd == "restore":
+        from . import snapshot
+
+        snapshot.restore(force=args.force)
+        return 0
+    if args.cmd == "api":
+        import json as _json
+
+        from . import api
+
+        try:
+            params = _json.loads(args.params)
+        except ValueError:
+            sys.exit("params must be a JSON object, e.g. '{\"table\": \"future_ohlcv_1d\"}'")
+        res = api.call(args.endpoint, params)
+        print(api.dumps(res))
+        return 0 if res["ok"] else 1
+    if args.cmd == "serve":
+        from . import api
+
+        api.serve(args.host, args.port)
+        return 0
     if args.cmd == "agents":
         from .install import AGENTS, detected
         for k, ag in AGENTS.items():
@@ -149,6 +253,7 @@ def main(argv: list[str] | None = None) -> int:
 
         issues = validate(args.tables or None)
         print(report(issues))
+        _save_validation(issues, bool(args.tables))
         errs = [i for i in issues if i.level == "ERROR"]
         return 1 if errs or (args.strict and issues) else 0
     elif args.cmd == "stats":
@@ -194,10 +299,17 @@ def main(argv: list[str] | None = None) -> int:
 
             CACHE_DIR.mkdir(parents=True, exist_ok=True)
             if _data_missing():
-                print(f"\ndata: {DATA_DIR} is empty -> downloading everything (hours; resumable: re-run `dh update`; skip with --no-data)")
-                from .refresh import refresh
+                from . import snapshot
 
-                refresh([], all_=True)
+                if snapshot.info():
+                    print(f"\ndata: {DATA_DIR} is empty -> restoring the snapshot that ships with this repository")
+                    snapshot.restore()
+                    print("data: restored. `dh update` brings it to today (incremental, minutes instead of hours).")
+                else:
+                    print(f"\ndata: {DATA_DIR} is empty and the repository has no snapshot -> downloading everything (hours; resumable: re-run `dh update`; skip with --no-data)")
+                    from .refresh import refresh
+
+                    refresh([], all_=True)
             else:
                 print(f"\ndata: {DATA_DIR} already populated (`dh update` refreshes it)")
         return code

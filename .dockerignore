@@ -1,0 +1,13 @@
+.git
+.venv
+.cache
+data
+docs
+tests
+**/__pycache__
+**/*.pyc
+web/node_modules
+web/.next
+web/next-env.d.ts
+runs
+snapshot

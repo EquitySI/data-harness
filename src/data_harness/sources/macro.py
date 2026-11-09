@@ -669,3 +669,52 @@ def fred(log=print) -> tuple[pl.DataFrame, pl.DataFrame]:
         return pl.DataFrame(), pl.DataFrame()
     m = pl.DataFrame(list(meta.values()), infer_schema_length=None).select(META_COLS)
     return with_available(_obs(rows), m), m
+
+
+# ------------------------------------------------------------------------------------------------ OECD (SDMX, anonymous)
+OECD_API = "https://sdmx.oecd.org/public/rest/data/"
+OECD = [  # series slug, dataflow/key, name, topic, unit, sa, lag_days, description, filter on columns
+    ("unemployment_rate", "OECD.SDD.TPS,DSD_LFS@DF_IALFS_UNE_M,1.0/.UNE_LF_M.PT_LF_SUB._Z.Y._T.Y_GE15._Z.M", "Unemployment rate, 15+ (OECD)", "labor", "percent", "sa", 45,
+     "Harmonised monthly unemployment rate, % of labour force, seasonally adjusted."),
+    ("cpi_yoy", "OECD.SDD.TPS,DSD_PRICES@DF_PRICES_ALL,1.0/.M.N.CPI.PA._T.N.GY", "CPI inflation, year on year (OECD)", "inflation", "percent", "nsa", 20,
+     "Consumer price index, all items, growth rate on the same period of the previous year."),
+    ("cli", "OECD.SDD.STES,DSD_STES@DF_CLI,4.1/.M.LI.IX._Z.AA.IX._Z.H", "Composite leading indicator (OECD)", "growth", "index", "sa", 35,
+     "Amplitude-adjusted composite leading indicator; 100 = long-run average. Signals turning points about 6 months ahead."),
+]
+
+
+def _iso3_map() -> dict[str, str]:
+    ctry = http.get_json("https://api.worldbank.org/v2/country", params={"format": "json", "per_page": 400})[1]
+    m = {c["id"]: c["iso2Code"].lower() for c in ctry if c["region"]["id"] != "NA" and len(c["iso2Code"]) == 2}
+    m["EA20"] = m["EA19"] = m["EU27_2020"] = "eu"
+    return m
+
+
+def oecd(log=print) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """OECD unemployment, CPI inflation and composite leading indicators for OECD members and partners (official statistics)."""
+    iso = _iso3_map()
+    rows, metas = [], []
+    for slug, key, name, topic, unit, sa, lag, desc in OECD:
+        try:
+            raw = http.get(OECD_API + key, params={"startPeriod": "1990-01", "dimensionAtObservation": "AllDimensions"},
+                           headers={"Accept": "application/vnd.sdmx.data+csv"}, timeout=240).content
+        except Exception as e:
+            log(f"    oecd {slug}: {type(e).__name__}: {str(e)[:80]}")
+            continue
+        d = pl.read_csv(io.BytesIO(raw), infer_schema_length=0).filter(pl.col("OBS_VALUE").is_not_null())
+        d = d.with_columns(pl.col("REF_AREA").replace_strict(iso, default=None).alias("market")).drop_nulls("market")
+        for r in d.select("market", "TIME_PERIOD", "OBS_VALUE").iter_rows():
+            per = _per_end(r[1])
+            if per is None:
+                continue
+            try:
+                rows.append((r[0], f"{r[0]}.{topic}.{slug}_oecd", per, float(r[2])))
+            except ValueError:
+                continue
+        for mk in d["market"].unique():
+            metas.append(meta_row(f"{mk}.{topic}.{slug}_oecd", mk, name, topic, "1m", unit, sa, lag, "oecd", key.split("/")[0], desc))
+        log(f"    oecd {slug}: {d['market'].n_unique()} markets, {d.height:,} observations")
+    meta = pl.DataFrame(metas, infer_schema_length=None).select(META_COLS) if metas else pl.DataFrame()
+    if not rows:
+        return pl.DataFrame(), meta
+    return with_available(_obs(rows).unique(["market", "series_id", "date"], keep="last"), meta), meta

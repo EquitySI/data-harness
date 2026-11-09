@@ -144,6 +144,7 @@ a vendor creation timestamp as available_at where plausible - see the point-in-t
 | `accession` | str |  | Regulator filing id (SEC accession number). |
 
 **Caveats**
+- US (SEC): facts without a fiscal period, and facts filed before the period they report (an EDGAR data error), are dropped at download; about 0.01% of rows.
 - Restatements: the same (concept, period_end) can appear in several filings (different accession). For PIT use the latest row with available_at <= t (helper: dh.fundamentals_asof).
 - vn mixes QUARTER (single quarter) and QUARTER2/ANNUAL2 (alternative consolidation basis) and analyst ESTIMATION rows were dropped on import. Keep ONE basis.
 - Units: SEC values in reporting currency units (USD), vn values in VND.
@@ -183,7 +184,7 @@ without thinking about frequency and `available_at`.
 - **grain** (unique key): `market, series_id, date`
 - **time**: column `date` (reference_period_end); available: available_at; see macro_series_meta.lag_days; point-in-time safe: approximately: values are the latest revised vintage, not first release
 - **refresh**: live - `dh refresh macro_series`
-- **sources**: `fred`, `worldbank`, `worldbank_pinksheet`, `bis`, `ecb`, `eurostat`, `bls`, `nyfed`, `boc`, `boe`, `vndirect_widata_snapshot`, `treasury`
+- **sources**: `fred`, `oecd`, `worldbank`, `worldbank_pinksheet`, `bis`, `ecb`, `eurostat`, `bls`, `nyfed`, `boc`, `boe`, `vndirect_widata_snapshot`, `treasury`
 - **see also**: `macro_series_meta`, `yield_curve_1d`, `policy_rate_decisions`
 
 | column | type | unit | meaning |
@@ -210,7 +211,7 @@ Metadata (name, sector, currency) is NOT repeated here: join `instruments` / `cl
 - **grain** (unique key): `market, symbol, date`
 - **time**: column `date` (session_date); available: after the local session close; use date+1 session for signals executed at the open; point-in-time safe: True
 - **refresh**: live - `dh refresh equity_ohlcv_1d`
-- **sources**: `yahoo`, `vndirect`
+- **sources**: `exchange_listings`, `screener`, `yahoo`, `vndirect`, `wikipedia`
 - **see also**: `instruments`, `corporate_actions`, `fundamental_facts`
 
 | column | type | unit | meaning |

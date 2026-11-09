@@ -15,12 +15,13 @@ MARKET_CURRENCY = {
     "us": "USD", "jp": "JPY", "gb": "GBp", "de": "EUR", "fr": "EUR", "nl": "EUR", "es": "EUR", "it": "EUR", "be": "EUR", "at": "EUR", "ie": "EUR",
     "pt": "EUR", "fi": "EUR", "ch": "CHF", "se": "SEK", "dk": "DKK", "no": "NOK", "pl": "PLN", "hk": "HKD", "cn": "CNY", "kr": "KRW", "tw": "TWD",
     "in": "INR", "au": "AUD", "nz": "NZD", "ca": "CAD", "br": "BRL", "mx": "MXN", "sg": "SGD", "th": "THB", "id": "IDR", "my": "MYR", "il": "ILa",
-    "za": "ZAc", "tr": "TRY", "sa": "SAR", "vn": "VND",
+    "za": "ZAc", "tr": "TRY", "sa": "SAR", "vn": "VND", "gr": "EUR", "hu": "HUF", "cz": "CZK", "ar": "ARS", "cl": "CLP", "co": "COP", "eg": "EGP",
 }
 
 # constituent lists enabled by default (current members; sp400/sp600 are opt-in because of size: `--only us_sp400`)
 DEFAULT_LISTS = ["sp500", "ftse100", "dax", "cac40", "aex", "ibex35", "ftsemib", "smi", "omxs30", "hsi", "nifty50", "asx200", "tsx60",
-                 "kospi200", "sti", "csi300", "bovespa"]
+                 "kospi200", "sti", "csi300", "bovespa", "eurostoxx50", "mdax", "sensex", "niftynext50", "set50", "lq45", "klci", "ta35", "obx",
+                 "omxc25", "omxh25", "bel20", "iseq20", "nzx50", "cacnext20", "hscei"]
 OPTIONAL_LISTS = ["sp400", "sp600"]
 
 
@@ -40,9 +41,9 @@ def equity_universe(lists: list[str] | None = None, log=print) -> tuple[pl.DataF
             log(f"    ! constituents {key}: {str(e)[:80]}")
             continue
         for r in d.iter_rows(named=True):
-            rows.append({"market": yahoo_market(r["symbol"]) if r["market"] == "us" else r["market"], "symbol": r["symbol"], "name": r["name"],
-                         "sector": r["sector"], "source": "wikipedia"})
-            mem.append({"market": r["market"], "index": r["index"], "symbol": r["symbol"]})
+            mk = yahoo_market(r["symbol"]) if r["market"] in ("us", "eu") else r["market"]  # multi-country lists: the suffix decides
+            rows.append({"market": mk, "symbol": r["symbol"], "name": r["name"], "sector": r["sector"], "source": "wikipedia"})
+            mem.append({"market": mk, "index": r["index"], "symbol": r["symbol"]})
         log(f"    constituents {key}: {d.height}")
     for sym, (name, sector) in load_yaml("equity_extra")["items"].items():
         rows.append({"market": yahoo_market(sym), "symbol": sym, "name": name, "sector": sector, "source": "curated"})

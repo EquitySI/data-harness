@@ -5,6 +5,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `federalreserve.gov` - Federal Reserve Board
 
+- **trust**: official
 - **url**: https://www.federalreserve.gov
 - **provides**: FOMC statements and other communications (JSON feeds), policy-rate decisions parsed from statement text.
 - **cadence**: per meeting
@@ -14,6 +15,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `fred` - St. Louis Fed FRED API
 
+- **trust**: official
 - **url**: https://fred.stlouisfed.org/docs/api/fred/
 - **provides**: Optional series listed in catalog/universes/fred.yaml (WTI, Brent, Henry Hub, gasoline, payrolls, CPI, credit spreads...).
 - **cadence**: daily-monthly
@@ -24,6 +26,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `cftc` - CFTC Commitments of Traders
 
+- **trust**: official
 - **url**: https://www.cftc.gov/MarketReports/CommitmentsofTraders
 - **provides**: Traders in Financial Futures (financial) and Disaggregated Futures-Only (energy, metals, agriculture) positions by trader class.
 - **cadence**: weekly (Friday 15:30 New York for Tuesday positions)
@@ -31,8 +34,20 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **auth**: none
 - **feeds**: `commodity_positioning_1w`, `positioning_1w`
 
+## `oecd` - OECD Data Explorer (SDMX API)
+
+- **trust**: official
+- **url**: https://sdmx.oecd.org/public/rest
+- **provides**: Monthly harmonised unemployment rate, CPI inflation (year on year) and the composite leading indicator for OECD members and key partners, from 1990.
+- **cadence**: monthly, 3-6 weeks after the reference month
+- **terms**: OECD terms and conditions (attribution).
+- **notes**: One bulk request per dataflow (the API is rate limited).
+- **auth**: none
+- **feeds**: `macro_series`
+
 ## `worldbank` - World Bank Open Data API
 
+- **trust**: official
 - **url**: https://api.worldbank.org/v2
 - **provides**: ~30 annual development indicators for ~190 countries (GDP, inflation, unemployment, trade, debt).
 - **cadence**: annual, ~9 months lag
@@ -42,6 +57,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `worldbank_pinksheet` - World Bank Commodity Price Data (The Pink Sheet)
 
+- **trust**: official
 - **url**: https://www.worldbank.org/en/research/commodity-markets
 - **provides**: ~70 monthly commodity prices since 1960 - crude oil (Brent, WTI, Dubai), coal, natural gas (US, Europe), LNG, gold, silver, platinum, copper, aluminium, grains, oils, softs, fertilisers.
 - **cadence**: monthly, published on the 2nd-3rd business day of the next month
@@ -51,6 +67,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `bis` - Bank for International Settlements bulk data
 
+- **trust**: official
 - **url**: https://data.bis.org
 - **provides**: Policy rates, effective exchange rates, credit to the private sector, property prices, debt service ratios, cross-border banking.
 - **cadence**: monthly / quarterly
@@ -60,6 +77,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `ecb` - ECB Data Portal
 
+- **trust**: official
 - **url**: https://data-api.ecb.europa.eu
 - **provides**: Euro-area rates, money supply, HICP, exchange rates.
 - **cadence**: daily-monthly
@@ -69,6 +87,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `eurostat` - Eurostat dissemination API
 
+- **trust**: official
 - **url**: https://ec.europa.eu/eurostat
 - **provides**: Euro-area and EU country GDP, HICP, unemployment, industrial production.
 - **cadence**: monthly / quarterly
@@ -78,6 +97,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `bls` - US Bureau of Labor Statistics (API v1)
 
+- **trust**: official
 - **url**: https://api.bls.gov/publicAPI/v1
 - **provides**: CPI, payrolls, unemployment, wages, PPI.
 - **cadence**: monthly
@@ -87,6 +107,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `nyfed` - New York Fed markets data
 
+- **trust**: official
 - **url**: https://markets.newyorkfed.org
 - **provides**: SOFR, EFFR and other reference rates.
 - **cadence**: daily
@@ -96,6 +117,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `boc` - Bank of Canada Valet
 
+- **trust**: official
 - **url**: https://www.bankofcanada.ca/valet
 - **provides**: Canadian policy rate, yields, FX.
 - **cadence**: daily
@@ -105,6 +127,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `boe` - Bank of England IADB
 
+- **trust**: official
 - **url**: https://www.bankofengland.co.uk/boeapps/database
 - **provides**: Bank Rate, gilt yields, SONIA.
 - **cadence**: daily
@@ -114,6 +137,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `vndirect_widata_snapshot` - Vendor macro series snapshot (vn.*)
 
+- **trust**: aggregator
 - **url**: https://wichart.vn
 - **provides**: Vietnam macro series (CPI, IIP, trade, FDI, credit, retail, interbank rates) up to the snapshot date.
 - **cadence**: snapshot - not refreshed by this repo
@@ -123,6 +147,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `treasury` - US Treasury Daily Yield Curve
 
+- **trust**: official
 - **url**: https://home.treasury.gov/resource-center/data-chart-center/interest-rates
 - **provides**: Nominal and real par yield curve, 1 month to 30 years.
 - **cadence**: daily

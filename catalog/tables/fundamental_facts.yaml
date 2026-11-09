@@ -20,6 +20,7 @@ time: {column: period_end, kind: reference_period_end, available: "available_at 
 sources: [sec_xbrl, vndirect, vietstock_snapshot]
 refresh: {mode: live, command: "dh refresh fundamental_facts"}
 caveats:
+  - "US (SEC): facts without a fiscal period, and facts filed before the period they report (an EDGAR data error), are dropped at download; about 0.01% of rows."
   - "Restatements: the same (concept, period_end) can appear in several filings (different accession). For PIT use the latest row with available_at <= t (helper: dh.fundamentals_asof)."
   - "vn mixes QUARTER (single quarter) and QUARTER2/ANNUAL2 (alternative consolidation basis) and analyst ESTIMATION rows were dropped on import. Keep ONE basis."
   - "Units: SEC values in reporting currency units (USD), vn values in VND."

@@ -5,6 +5,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `binance` - Binance public market data
 
+- **trust**: institutional
 - **url**: https://api.binance.com
 - **provides**: Spot daily klines (top-100 USDT pairs) and USD-M perpetual funding rates.
 - **cadence**: daily / every 8 hours
@@ -14,6 +15,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `yahoo` - Yahoo Finance (via yfinance)
 
+- **trust**: aggregator
 - **url**: https://finance.yahoo.com
 - **provides**: Daily OHLCV for stocks, indices, ETFs, FX, futures, crypto; dividends and splits; company info snapshot (sector, market cap, ratios).
 - **cadence**: daily after the close (incomplete current-day bars are dropped)

@@ -14,7 +14,7 @@ description: Macroeconomic, rates and central-bank data across ~190 countries in
 | `policy_rate_decisions` | Fed decisions: announcement time (UTC), range before/after, bps change |
 | `central_bank_comms` | FOMC statements, minutes, speeches, testimony (full text) |
 
-Sources: BIS (policy rates, long CPI, residential property prices, effective exchange rates for ~60 countries), World Bank (24 annual indicators for ~190 countries),
+Sources: OECD (monthly unemployment rate, CPI inflation y/y and the composite leading indicator for ~50 countries, from 1990), BIS (policy rates, long CPI, residential property prices, effective exchange rates for ~60 countries), World Bank (24 annual indicators for ~190 countries),
 ECB (rates, AAA euro yield curve, M3), Eurostat (HICP, unemployment, GDP, industrial production for EU states), BLS (US CPI/PPI/jobs), NY Fed (SOFR/EFFR),
 Bank of Canada, Bank of England, US Treasury, and a migrated vendor snapshot for Vietnam and FRED-derived US series.
 
@@ -25,7 +25,7 @@ dh find inflation vn
 dh sql "select topic, frequency, count(*) from macro_series_meta group by 1,2 order by 3 desc"
 dh sql "select market, count(*) from macro_series_meta where name ilike '%unemployment%' group by 1 order by 2 desc limit 20"
 ```
-Naming `<market>.<topic>.<name>[_source]`; several sources for one concept coexist (`us.labor.unemployment_rate_sa`-style FRED names and `us.labor.unemployment_rate_bls`; `*_wb` annual World Bank; `*_bis`; `*_eurostat`). Do not average different sources; choose one and note it.
+Naming `<market>.<topic>.<name>[_source]`; several sources for one concept coexist (`us.labor.unemployment_rate_sa`-style FRED names and `us.labor.unemployment_rate_bls`; `*_wb` annual World Bank; `*_bis`; `*_eurostat`; `*_oecd`). Do not average different sources; choose one and note it.
 
 ## Load and align
 ```python
@@ -61,7 +61,7 @@ Minutes publish 3 weeks after the meeting; speeches are timestamped when posted.
 ## Caveats
 - Revised vintages, not first releases (`macro_series` caveat). `available_at` is `date + lag_days` where the source has no release time - a conservative estimate; the `lag_days` per series is in the dictionary.
 - Vietnam series (`vn.*`, source `vendor_snapshot`) are not refreshed automatically; World Bank VN annual series are.
-- FRED is optional: set `DH_FRED_API_KEY` (free key) and `dh update --skill macro` also pulls the series in `catalog/universes/fred.yaml`. OECD and IMF were not reachable. US series come from BLS, NY Fed, Treasury, BIS and the earlier FRED set (`us.*` ids with FRED codes in `source_code`, not refreshable without the key).
+- FRED is optional: set `DH_FRED_API_KEY` (free key) and `dh update --skill macro` also pulls the series in `catalog/universes/fred.yaml`. OECD is included (SDMX API, anonymous). IMF's data API refuses anonymous bulk access and its WEO mixes forecasts with actuals, so it is not loaded. US series come from BLS, NY Fed, Treasury, BIS and the earlier FRED set (`us.*` ids with FRED codes in `source_code`, not refreshable without the key).
 - Commodity benchmark prices (crude oil, gas, gold, ...) are `global.commodity.*` monthly series from the World Bank Pink Sheet - see `/dh:commodities`.
 
 <!-- dh:generated:start -->

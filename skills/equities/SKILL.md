@@ -12,8 +12,14 @@ description: Stocks across all markets in data-harness - equity_ohlcv_1d, instru
 | `instruments` | name, exchange, currency, country, sector, industry, status (filter `asset_class='equity'`) |
 | `classification` | `gics` level 1 for non-vn (S&P names carry the real GICS sector), `icb` levels 1-4 for vn |
 | `corporate_actions` | dividends (`amount`) and splits (`ratio`) by ex-date |
-| `index_membership` | current constituents (S&P 500, FTSE 100, DAX, CAC 40, HSI, Nifty 50, ASX 200, TSX 60, KOSPI 200, CSI 300, ...) and VN history |
+| `index_membership` | current constituents of ~35 indices (S&P 500, FTSE 100, DAX, MDAX, CAC 40, EURO STOXX 50, HSI, Nifty 50, Sensex, ASX 200, TSX 60, KOSPI 200, CSI 300, SET50, LQ45, KLCI, TA-35, OBX, OMX 25 ...) and VN history |
 | `fundamental_snapshot` / `fundamental_facts` | valuation snapshot / statements (see `/dh:fundamentals`) |
+
+## Where the universe comes from
+Whole-exchange lists from the **exchanges themselves** (`exchange_listings`, trust: official): Nasdaq Trader (every US-listed ordinary share), Japan Exchange Group (Prime/Standard/Growth),
+Taiwan TWSE + TPEx, ASX, Korea Exchange (KOSPI/KOSDAQ), Shenzhen. Exchanges without a reachable official list (Hong Kong, India NSE/BSE, London, Xetra, Euronext, Milan, Madrid, Nordics, SIX, Toronto/TSX-V/CSE, Sao Paulo, Mexico, Johannesburg, Singapore, Malaysia, Thailand, Indonesia, Tel Aviv, Istanbul, Warsaw, Shanghai, NZ, Saudi, Argentina, Chile ... ~35 job keys) are listed completely through Yahoo's screener (`screener`, trust: aggregator; every company with a market cap, no warrants/certificates), `instruments.source = 'screener'`. Index lists (`wikipedia`, community) and a curated large-cap list add names and `index_membership`.
+`dh refresh equity_ohlcv_1d --only listings` (or `--only jp,tw,hk`) refreshes the exchange lists; a symbol Yahoo has no bars for is not asked again for 30 days.
+`instruments.source` says which: `exchange`, `wikipedia`, `curated`, `yahoo`. Prices are always Yahoo (aggregator): cross-check before money decisions.
 
 ## Select a universe
 ```python

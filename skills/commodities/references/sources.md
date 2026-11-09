@@ -5,6 +5,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `cftc` - CFTC Commitments of Traders
 
+- **trust**: official
 - **url**: https://www.cftc.gov/MarketReports/CommitmentsofTraders
 - **provides**: Traders in Financial Futures (financial) and Disaggregated Futures-Only (energy, metals, agriculture) positions by trader class.
 - **cadence**: weekly (Friday 15:30 New York for Tuesday positions)
@@ -14,6 +15,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `yahoo` - Yahoo Finance (via yfinance)
 
+- **trust**: aggregator
 - **url**: https://finance.yahoo.com
 - **provides**: Daily OHLCV for stocks, indices, ETFs, FX, futures, crypto; dividends and splits; company info snapshot (sector, market cap, ratios).
 - **cadence**: daily after the close (incomplete current-day bars are dropped)
@@ -24,6 +26,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `vndirect` - VNDirect finfo / dchart / widata APIs
 
+- **trust**: aggregator
 - **url**: https://finfo-api.vndirect.com.vn
 - **provides**: Vietnam stocks, indices, VN30F1M, financial statements with publication timestamps, ratios, foreign and order flow, shareholders, subsidiaries, capital events, ICB classification.
 - **cadence**: daily; statements when published

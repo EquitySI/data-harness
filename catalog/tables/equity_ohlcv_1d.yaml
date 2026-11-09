@@ -11,7 +11,7 @@ column_notes:
   close: "Yahoo markets: split-adjusted, not dividend-adjusted. vn: vendor series adjusted for corporate actions (check vs corporate_actions)."
 freq: 1d
 time: {column: date, kind: session_date, available: "after the local session close; use date+1 session for signals executed at the open", pit_safe: true}
-sources: [yahoo, vndirect]
+sources: [exchange_listings, screener, yahoo, vndirect, wikipedia]
 refresh: {mode: live, command: "dh refresh equity_ohlcv_1d"}
 caveats:
   - "Universes are today's constituents/listings: survivorship-biased (delisted names are absent). Never use them to estimate historical hit rates of 'what survived'."

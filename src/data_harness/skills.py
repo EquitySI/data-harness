@@ -83,7 +83,7 @@ def sources_md(skill: str) -> str:
     for i in ids:
         d = src.get(i, {})
         L += [f"## `{i}` - {d.get('name', i)}", ""]
-        for k, label in (("url", "url"), ("provides", "provides"), ("cadence", "cadence"), ("terms", "terms"), ("notes", "notes")):
+        for k, label in (("trust", "trust"), ("url", "url"), ("provides", "provides"), ("cadence", "cadence"), ("terms", "terms"), ("notes", "notes")):
             if d.get(k):
                 L.append(f"- **{label}**: {d[k]}")
         auth = d.get("auth", "none")
@@ -108,7 +108,7 @@ import subprocess
 import sys
 
 if not shutil.which("dh"):
-    sys.exit("`dh` not found: run `make install` in the data-harness repository (see /dh:dh)")
+    sys.exit("`dh` not found: run `make install` in the data-harness repository (see /dh:manager)")
 sys.exit(subprocess.call(["dh", "update", "--skill", "{skill}", *sys.argv[1:]]))
 '''
 
@@ -124,7 +124,7 @@ import subprocess
 import sys
 
 if not shutil.which("dh"):
-    sys.exit("`dh` not found: run `make install` in the data-harness repository (see /dh:dh)")
+    sys.exit("`dh` not found: run `make install` in the data-harness repository (see /dh:manager)")
 sys.exit(subprocess.call(["dh", "get", *sys.argv[1:]]))
 '''
 

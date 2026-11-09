@@ -7,7 +7,7 @@ from data_harness import install, skills
 from data_harness.paths import ROOT
 from data_harness.schema import all_specs
 
-CORE = {"dh", "catalog", "load", "conventions", "point-in-time", "panel", "validate", "ingest"}
+CORE = {"manager", "catalog", "load", "conventions", "point-in-time", "panel", "validate", "ingest"}
 DATA = set(skills.DATA_SKILLS)
 
 
@@ -72,7 +72,7 @@ def test_prefixed_copy_for_harnesses_without_plugins(tmp_path):
     agent = install.Agent("t", str(tmp_path), "x")
     n = install.install_skills(agent, "user", tmp_path, install.skill_names(), dry=False)
     assert n == len(install.skill_names())
-    assert (tmp_path / "dh" / "SKILL.md").exists() and (tmp_path / "dh-commodities" / "scripts" / "update.py").exists()
+    assert (tmp_path / "dh-manager" / "SKILL.md").exists() and (tmp_path / "dh-commodities" / "scripts" / "update.py").exists()
     text = (tmp_path / "dh-commodities" / "SKILL.md").read_text()
     assert text.startswith("---\nname: dh-commodities\n") and not re.search(r"/dh:[a-z]", text)
     assert install.uninstall_skills(agent, "user", tmp_path, dry=False) == n

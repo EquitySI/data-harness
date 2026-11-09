@@ -52,7 +52,7 @@ snap = dh.load("fundamental_snapshot", market="us").sort("snapshot_date").unique
 Snapshots are for live screening (cheap = low `pe_trailing`, high `roe`), **not backtests**. For backtests, compute valuation from price + `fundamental_facts`.
 
 ## Caveats
-- us coverage: top ~150 US companies by market cap (S&P 500 members), `us-gaap` tags only (IFRS filers / foreign issuers excluded), 2009+. Extend `US_FACTS_N` in `refresh.py`.
+- us coverage: every US-listed company in the lake that the SEC knows by ticker (about 4-5 thousand), `us-gaap` tags only (IFRS filers / foreign issuers excluded), 2009+. The refresh fetches one SEC document per company (about 20 minutes).
 - Restatements: same `(concept, period_end)` appears for several filings; `fundamentals_asof` takes the newest period known and the latest restatement published by then.
 - vn: ~400 most liquid HOSE/HNX stocks; statements since 2016. Bank/securities/insurance forms use different `concept` codes than non-financials - screens must be per `company_form` (see taxonomy `name_en`).
 - Units: us values in reporting currency units (USD), vn in VND (not thousands). Per-share items (EPS) are per share.

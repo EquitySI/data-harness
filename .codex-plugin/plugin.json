@@ -10,7 +10,7 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "data-harness",
-    "shortDescription": "Market data lake skills: start with $dh:dh",
+    "shortDescription": "Market data lake skills: start with $dh:manager",
     "longDescription": "Uniform multi-market data lake as agent skills: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows and text, with download/update scripts and point-in-time joins. Start with /dh.",
     "developerName": "EquitySI",
     "category": "Developer Tools"

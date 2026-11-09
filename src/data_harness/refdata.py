@@ -9,6 +9,7 @@ SUFFIX_MARKET = {
     "OL": "no", "LS": "pt", "VI": "at", "IR": "ie", "WA": "pl", "TW": "tw", "TWO": "tw", "NS": "in", "BO": "in",
     "AX": "au", "NZ": "nz", "TO": "ca", "V": "ca", "SA": "br", "MX": "mx", "SI": "sg", "BK": "th", "JK": "id",
     "KL": "my", "TA": "il", "JO": "za", "IS": "tr", "SR": "sa", "CA": "eg", "VN": "vn",
+    "CN": "ca", "AT": "gr", "BD": "hu", "PR": "cz", "BA": "ar", "SN": "cl", "CL": "co",
 }
 
 COUNTRY_ISO = {

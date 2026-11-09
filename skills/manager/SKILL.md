@@ -1,9 +1,9 @@
 ---
-name: dh
-description: Start here. The data-harness market data lake - multi-market prices, commodities (oil, gas, gold...), macro, fundamentals, flows, text - as Parquet under ~/.cache/equitysi-dh, reachable through the `dh` command and these /dh:<skill> skills. Use before touching any market, commodity, macro, fundamental, flow or text data, or when asked to download or update data.
+name: manager
+description: Start here - the manager of all data-harness skills. The data-harness market data lake - multi-market prices, commodities (oil, gas, gold...), macro, fundamentals, flows, text - as Parquet under ~/.cache/equitysi-dh, reachable through the `dh` command and these /dh:<skill> skills. Use before touching any market, commodity, macro, fundamental, flow or text data, or when asked to download or update data.
 ---
 
-# dh: one uniform market data lake
+# manager: one uniform market data lake (`/dh:manager`)
 
 `data-harness` is the single place where market data lives. Projects **consume** it with the `dh` command, the `data_harness` Python
 package, or plain DuckDB/Polars over the Parquet files; they never download or re-format data themselves.
@@ -18,7 +18,7 @@ package, or plain DuckDB/Polars over the Parquet files; they never download or r
 
 ```bash
 dh doctor            # is the lake there? how big? which skills are installed where?
-dh list              # tables, rows, coverage
+dh                   # overview: size, coverage by asset class, trust of sources, stale tables
 dh update            # download the latest data for everything (incremental) -- or per skill: see the data skills below
 ```
 Not installed yet: clone the repository, run `make install` (installs the command, the skills into every agent harness found and the
@@ -32,6 +32,11 @@ data into `~/.cache/equitysi-dh`), `make uninstall` / `dh uninstall` removes all
    `available_at` (when the public could first know it, UTC), `snapshot_date` (when a snapshot was taken) -> skill `point-in-time`.
 4. **Facts about instruments live in dimension tables**, not on every price row: `instruments`, `classification`, `index_membership`.
 5. **Real data only.** Nothing simulated, interpolated or zero-filled; missing is `null`. Every table's `caveats` say what is not safe.
+
+## What the manager does
+`/dh:manager` is the single entry point for every other skill. Given a request it (1) checks the lake is installed and fresh (`dh doctor`, `dh`),
+(2) picks the skill below that owns the data or the method, (3) loads it, and (4) keeps the hard rules in force while that skill works.
+To refresh data, run the owning data skill's `scripts/update.py` (or `dh update --skill <name>`); to understand data, read its `references/`.
 
 ## Find your way
 | You want to... | Skill |
@@ -53,7 +58,25 @@ data into `~/.cache/equitysi-dh`), `make uninstall` / `dh uninstall` removes all
 | Vietnam: units, free float, foreign flow, ownership | `/dh:vietnam-market` |
 | filings, Fed text, social posts | `/dh:events-text` |
 
-(Agents without plugin namespaces see the same skills as `dh-<skill>`; the entry skill is `dh`.)
+(Agents without plugin namespaces see the same skills as `dh-<skill>`; the manager is `dh-manager`.)
+
+## Explore from the terminal (or the web dashboard)
+```bash
+dh watch                         # latest level and 1d / 1w / 1m / ytd / 1y change of oil, gas, gold, indices, FX, crypto ...
+dh markets [country]             # coverage by market: stocks, indices, ETFs, fundamentals, macro series
+dh instruments "vinamilk"        # find a ticker (name, sector, exchange); --market vn --class equity
+dh macro unemployment --market us   # find macro series;   dh plot --series us.labor.unemployment_rate_oecd
+dh plot CL=F --start 2025-01-01  # chart in the terminal;  dh find / describe / get / sql for tables and rows
+dh api overview                  # the same as JSON (what the dashboard reads);  dh serve = JSON over HTTP on localhost
+```
+A web dashboard (Next.js, in `web/`) shows the same: `make up` runs it in Docker on http://localhost:3200, or `make web` from source.
+It is a client of the CLI/API only; it never reads the Parquet files itself and never writes.
+
+## Trust
+Every source has a trust tier (each data skill's `references/sources.md`, `catalog/sources.yaml`, the dashboard's Sources page):
+**official** (statistical offices, central banks, exchanges, regulators: SEC, BIS, ECB, OECD, World Bank, CFTC, Treasury ...),
+**institutional**, **aggregator** (vendor prices such as Yahoo: fine for research, cross-check before money decisions), **community** (reference only).
+Stock universes come from **official exchange listings** (US, JP, TW, AU, KR, CN-Shenzhen) plus index lists; prices from the vendor.
 
 ## 60-second tour
 ```python

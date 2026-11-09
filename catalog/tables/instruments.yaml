@@ -8,12 +8,12 @@ grain: [asset_class, market, symbol]
 columns: [asset_class, market, symbol, name, name_local, exchange, currency, country, sector, industry, category, base, quote, isin, listed_date, status, source]
 freq: static
 time: {column: null, kind: static}
-sources: [yahoo, vndirect, binance, wikipedia]
+sources: [exchange_listings, screener, yahoo, vndirect, binance, wikipedia]
 refresh: {mode: derived, command: "updated by every price refresh"}
 nullable_ok: [name_local, base, quote, isin, listed_date, industry, category, exchange, status, country, sector, currency]
 caveats:
   - "sector/industry here are a convenience copy. The authoritative multi-level scheme is in `classification`."
   - "Membership is as of the last refresh; delisted names are missing from the Yahoo universes (survivorship)."
-skills: [dh, catalog]
+skills: [manager, catalog]
 tags: [symbols, tickers, universe, names]
 see_also: [classification, index_membership]

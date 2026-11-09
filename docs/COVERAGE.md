@@ -1,6 +1,6 @@
-# Coverage (generated 2026-11-09T09:49:31Z by `dh coverage --write`)
+# Coverage (generated 2026-11-09T17:25:16Z by `dh coverage --write`)
 
-35 tables, 31,713,817 rows.
+35 tables, 173,048,436 rows.
 
 ## events
 
@@ -26,7 +26,7 @@
 | table | rows | partitions | symbols | from | to | MB |
 |---|---:|---|---:|---|---|---:|
 | `fundamental_concepts` | 2,002 | us, vn |  |  |  | 0.0 |
-| `fundamental_facts` | 7,590,245 | us, vn | 544 | 2009-01-25 | 2026-09-30 | 20.3 |
+| `fundamental_facts` | 18,942,046 | us, vn | 5496 | 2009-01-01 | 2026-10-10 | 72.9 |
 | `fundamental_ratios` | 6,132,341 | vn | 529 | 2017-12-15 | 2026-11-06 | 23.8 |
 | `fundamental_snapshot` | 764 | 12 partitions | 761 | 2026-10-25 | 2026-11-09 | 0.1 |
 
@@ -34,17 +34,17 @@
 
 | table | rows | partitions | symbols | from | to | MB |
 |---|---:|---|---:|---|---|---:|
-| `macro_series` | 1,512,220 | 221 partitions |  | 1913-01-31 | 2026-11-09 | 10.8 |
-| `macro_series_meta` | 5,074 | _ |  |  |  | 0.1 |
+| `macro_series` | 1,554,043 | 221 partitions |  | 1913-01-31 | 2026-11-09 | 11.5 |
+| `macro_series_meta` | 5,178 | _ |  |  |  | 0.1 |
 | `yield_curve_1d` | 127,693 | us |  | 1990-01-02 | 2026-11-06 | 0.3 |
 
 ## prices
 
 | table | rows | partitions | symbols | from | to | MB |
 |---|---:|---|---:|---|---|---:|
-| `corporate_actions` | 66,484 | 19 partitions | 1947 | 2010-01-04 | 2026-11-06 | 0.3 |
+| `corporate_actions` | 622,652 | 41 partitions | 37691 | 2010-01-04 | 2026-11-08 | 2.6 |
 | `crypto_ohlcv_1d` | 187,600 | crypto | 125 | 2014-09-17 | 2026-11-08 | 6.3 |
-| `equity_ohlcv_1d` | 11,208,368 | 20 partitions | 3426 | 2010-01-04 | 2026-11-06 | 163.4 |
+| `equity_ohlcv_1d` | 140,545,365 | 42 partitions | 50085 | 2010-01-01 | 2026-11-08 | 1934.8 |
 | `etf_ohlcv_1d` | 646,266 | tw, us, vn | 171 | 2010-01-04 | 2026-11-06 | 11.6 |
 | `factor_returns_1d` | 386,217 | asia_pacific_ex_japan, developed, europe, japan, us |  | 1926-11-03 | 2026-09-30 | 1.1 |
 | `future_ohlcv_1d` | 239,523 | eu, global, us, vn | 41 | 1997-10-29 | 2026-11-06 | 3.9 |
@@ -56,10 +56,10 @@
 
 | table | rows | partitions | symbols | from | to | MB |
 |---|---:|---|---:|---|---|---:|
-| `classification` | 9,366 | 16 partitions | 3567 |  |  | 0.0 |
+| `classification` | 9,755 | 24 partitions | 3956 |  |  | 0.0 |
 | `classification_nodes` | 185 | _ |  |  |  | 0.0 |
-| `index_membership` | 56,939 | 18 partitions | 3235 | 2019-08-05 | 2026-11-09 | 0.1 |
-| `instruments` | 4,374 | _ | 4290 |  |  | 0.1 |
+| `index_membership` | 57,617 | 28 partitions | 3687 | 2019-08-05 | 2026-11-10 | 0.1 |
+| `instruments` | 51,033 | _ | 50644 |  |  | 0.7 |
 
 ## structure
 

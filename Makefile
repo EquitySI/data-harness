@@ -4,7 +4,11 @@
 #   make install SKIP_DATA=1   everything except the (hours-long) data download; fetch later with `dh update`
 #   make install AGENT=claude,codex      only these harnesses (`dh agents` lists all 55);  ALL=1 = every known harness
 #   make update                download the latest data (incremental)
+#   make snapshot              pack the lake into snapshot/ (gzip chunks < 90 MB + checksums) to commit; make install unpacks it
+#   make restore               unpack snapshot/ over the lake (FORCE=1 to overwrite existing data)
 #   make uninstall             remove skills, plugins, the data lake and the command
+#   make up                    web dashboard + CLI in Docker on http://localhost:3200 (reads the lake in ~/.cache/equitysi-dh);  make down
+#   make web                   dashboard from source for development (needs node >= 22): http://localhost:3000
 #   make status | test | validate | generate
 #
 # Nothing to configure: data lives in ~/.cache/equitysi-dh. Environment variables exist only for data sources that need an
@@ -14,14 +18,14 @@ BIN   := $(shell uv tool dir --bin 2>/dev/null || echo $(HOME)/.local/bin)
 DH    := $(BIN)/dh
 FLAGS := $(if $(ALL),--all,$(if $(AGENT),--agent $(AGENT),--detected)) $(if $(SKIP_DATA),--no-data) $(if $(NO_PLUGIN),--no-plugin) $(if $(DRY_RUN),--dry-run)
 
-.PHONY: install uninstall update status test validate generate agents
+.PHONY: install uninstall update status test validate generate agents up down web snapshot restore
 
 install:
 	@command -v uv >/dev/null || { echo "uv is required: https://docs.astral.sh/uv/"; exit 1; }
 	uv tool install --force --editable .
 	$(DH) skills generate >/dev/null
 	$(DH) install $(FLAGS)
-	@echo; echo "installed. Try:  dh doctor   |   /dh in your agent   |   dh find 'brent crude'"
+	@echo; echo "installed. Try:  dh doctor   |   /dh:manager in your agent   |   dh find 'brent crude'"
 	@case ":$$PATH:" in *":$(BIN):"*) ;; *) echo "note: add $(BIN) to PATH to use the dh command";; esac
 
 uninstall:
@@ -29,6 +33,12 @@ uninstall:
 
 update:
 	$(DH) update
+
+snapshot:
+	@if [ -x "$(DH)" ]; then $(DH) snapshot; else uv run dh snapshot; fi
+
+restore:
+	@if [ -x "$(DH)" ]; then $(DH) restore $(if $(FORCE),--force); else uv run dh restore $(if $(FORCE),--force); fi
 
 status:
 	$(DH) doctor
@@ -44,3 +54,15 @@ agents:
 
 test:
 	uv run pytest -q
+
+up:
+	docker compose up -d --build
+	@echo; echo "dashboard: http://localhost:$${DH_PORT:-3200}   |   CLI inside: docker compose exec dh dh watch"
+
+down:
+	docker compose down
+
+web:
+	@command -v node >/dev/null || { echo "node >= 22 is required (or use: make up)"; exit 1; }
+	cd web && npm install --no-audit --no-fund
+	( uv run dh serve --port 8787 & echo $$! > .cache/serve.pid; trap 'kill $$(cat .cache/serve.pid)' EXIT; cd web && npm run dev )

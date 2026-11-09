@@ -5,6 +5,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `sec_xbrl` - SEC EDGAR XBRL company facts
 
+- **trust**: official
 - **url**: https://data.sec.gov/api/xbrl/companyfacts
 - **provides**: As-reported US-GAAP financial statement facts with filing dates, per company.
 - **cadence**: when companies file
@@ -14,6 +15,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `vndirect` - VNDirect finfo / dchart / widata APIs
 
+- **trust**: aggregator
 - **url**: https://finfo-api.vndirect.com.vn
 - **provides**: Vietnam stocks, indices, VN30F1M, financial statements with publication timestamps, ratios, foreign and order flow, shareholders, subsidiaries, capital events, ICB classification.
 - **cadence**: daily; statements when published
@@ -23,6 +25,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `vietstock_snapshot` - Vendor results-announcement snapshot
 
+- **trust**: aggregator
 - **url**: https://vietstock.vn
 - **provides**: Dates when Vietnamese companies announced results (basis=results_announcement).
 - **cadence**: snapshot - not refreshed by this repo
@@ -32,6 +35,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 ## `yahoo` - Yahoo Finance (via yfinance)
 
+- **trust**: aggregator
 - **url**: https://finance.yahoo.com
 - **provides**: Daily OHLCV for stocks, indices, ETFs, FX, futures, crypto; dividends and splits; company info snapshot (sector, market cap, ratios).
 - **cadence**: daily after the close (incomplete current-day bars are dropped)

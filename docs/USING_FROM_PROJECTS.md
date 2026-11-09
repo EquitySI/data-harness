@@ -9,7 +9,7 @@ git clone https://github.com/EquitySI/data-harness && cd data-harness
 make install            # `dh` command + skills in every detected agent harness + data in ~/.cache/equitysi-dh
 ```
 ## 2. Use it
-**From an agent** (Claude Code `/dh`, `/dh:<skill>`; Codex `$dh:dh`; others `dh`, `dh-<skill>`): start with `/dh`.
+**From an agent** (Claude Code `/dh:manager`, `/dh:<skill>`; Codex `$dh:manager`; others `dh-manager`, `dh-<skill>`): start with `/dh:manager`.
 
 **From Python** in any project (the lake path is fixed, nothing to configure):
 ```bash
@@ -26,3 +26,8 @@ px = dh.load("equity_ohlcv_1d", market="vn", symbols=["VCB", "FPT"], start="2018
 - Pipelines call `dh.load/scan/sql` and the point-in-time helpers; they never hand-roll a join on a scrape time, `report_date` or `fiscal_date`.
 - If a needed dataset is missing, add it to data-harness (`/dh:ingest`), not to the consuming project.
 - Keep the lake current with `dh update` (a cron job is fine: it is incremental).
+
+## Data comes with the repository
+`snapshot/` holds a compressed copy of the lake (gzip, chunks under 90 MB, `MANIFEST.json` with checksums). `make install` unpacks it into
+`~/.cache/equitysi-dh`; `dh update` then brings it to today. A maintainer refreshes it with `dh update && dh validate && make snapshot`
+and commits `snapshot/`. Unchanged Parquet files compress to identical chunks, so a data update only adds the chunks of what changed.

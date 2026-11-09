@@ -78,7 +78,7 @@ Metadata (name, sector, currency) is NOT repeated here: join `instruments` / `cl
 - **grain** (unique key): `market, symbol, date`
 - **time**: column `date` (session_date); available: after the local session close; use date+1 session for signals executed at the open; point-in-time safe: True
 - **refresh**: live - `dh refresh equity_ohlcv_1d`
-- **sources**: `yahoo`, `vndirect`
+- **sources**: `exchange_listings`, `screener`, `yahoo`, `vndirect`, `wikipedia`
 - **see also**: `instruments`, `corporate_actions`, `fundamental_facts`
 
 | column | type | unit | meaning |

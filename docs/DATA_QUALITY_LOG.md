@@ -30,3 +30,13 @@ Written when the first lake (70 loose files, 3.1M rows) was converted into the 3
 - ownership_network_*: NOT copied. The legacy builder substituted 50% (subsidiaries) / 1% (holders) when ownership was unknown, which fabricated ~half of the subsidiary edge weights; both tables are rebuilt from ownership_holders + ownership_subsidiaries with NULL for unknown
 - fundamental_facts(vn): 1,008,139 statement rows -> 1,004,794; dropped 2,530 analyst ESTIMATION rows (no publication date; forecasts mixed with actuals), 5 keys whose duplicate vendor models disagree, and 805+ repeated rows
 - fundamental_ratios: legacy `year`/`quarter` were the calendar quarter of report_date (redundant) and are dropped; ratio names moved to fundamental_concepts
+
+## 2026-11-10 - whole exchanges, official lists, trust tiers, snapshot
+- Coverage was "largest names only" outside US/VN/JP/TW/AU/KR/CN-SZ (India 112, UK 100, Hong Kong 95, Germany 86, Canada 59 ... index constituents). Now whole exchanges: 49,798 stocks in 42 markets (was 3,885 in 20). Official lists where reachable (Nasdaq Trader, JPX, TWSE/TPEx, ASX, KRX, SZSE); Yahoo's screener (trust: aggregator, only companies with a market cap, so no warrants or certificates) for the rest - Hong Kong 2,551, India 6,921, UK 2,587, Canada 1,860 (TSX + TSX Venture + CSE), Germany 1,072, Brazil 1,408 ...
+- The Yahoo screener throttles bursts with empty answers: the downloader now backs off and retries; failed exchanges are re-run with `--only <market>`.
+- BUG: Norway's market code `no` was read as the boolean `false` by YAML, creating a market named "false" (index OSEBX.OL). Quoted in the universe; lake repaired; validate now rejects YAML-boolean partition names.
+- BUG: US fundamentals covered 15 companies (the join with an incomplete snapshot table). Now every US-listed company the SEC knows by ticker: 4,967 companies, 11.4M facts. 962 facts dropped as invalid (no fiscal period, or filed before the period they report).
+- BUG: incremental price downloads started every batch at the oldest last-bar date of any symbol in it, so one delisted ticker re-downloaded years for 400 others. Symbols are now grouped by recency.
+- New source OECD (unemployment, CPI inflation, composite leading indicator; 104 series, ~50 countries). IMF is not loaded: the anonymous API is blocked and WEO mixes forecasts with actuals.
+- Every source now has a trust tier (official / institutional / aggregator / community) in `catalog/sources.yaml`.
+- Remaining limits: no official list was reachable for HKEX, NSE/BSE, TMX, LSE, Deutsche Boerse, Euronext (screener used); prices are always Yahoo (aggregator); constituents of indices are current members only (survivorship).

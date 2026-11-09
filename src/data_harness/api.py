@@ -1,0 +1,607 @@
+"""Read-only JSON API over the lake, for UIs and scripts.
+
+    dh api <endpoint> ['{"param": "value"}']     one JSON document on stdout:  {"ok": true, "data": ...}
+    dh serve [--port 8787]                        the same endpoints over HTTP on localhost (keeps Python and DuckDB warm)
+
+Every function takes a params dict and returns JSON-ready data. Nothing here writes to the lake. The web dashboard (web/) is a thin client of these
+endpoints; so is `dh overview`, `dh markets`, `dh watch` and `dh plot`.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from functools import lru_cache
+from typing import Any, Callable
+
+import polars as pl
+import yaml
+
+from . import catalog, store
+from .paths import CACHE_DIR, CATALOG_DIR, DATA_DIR, HOME, ROOT
+from .schema import all_specs
+
+MAX_ROWS = 5000
+PRICE_TABLES = {"equity": "equity_ohlcv_1d", "index": "index_ohlcv_1d", "volatility": "index_ohlcv_1d", "rate": "index_ohlcv_1d", "etf": "etf_ohlcv_1d",
+                "fx": "fx_ohlcv_1d", "future": "future_ohlcv_1d", "crypto": "crypto_ohlcv_1d"}
+
+
+# ------------------------------------------------------------------------------------------------ JSON helpers
+def _enc(o: Any):
+    if isinstance(o, (datetime, date)):
+        return o.isoformat()
+    if isinstance(o, Decimal):
+        return float(o)
+    if isinstance(o, (set, tuple)):
+        return list(o)
+    raise TypeError(f"not JSON serialisable: {type(o)}")
+
+
+def _clean(x: Any) -> Any:
+    """NaN / inf -> None (JSON has neither), recursively."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: _clean(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_clean(v) for v in x]
+    return x
+
+
+def dumps(obj: Any) -> str:
+    return json.dumps(_clean(obj), default=_enc, ensure_ascii=False, separators=(",", ":"))
+
+
+def _rows(df: pl.DataFrame) -> list[dict]:
+    return _clean(df.to_dicts())
+
+
+def _p(params: dict, key: str, default=None):
+    v = params.get(key, default)
+    return default if v in ("", None) else v
+
+
+def _list(v) -> list[str] | None:
+    if v in (None, ""):
+        return None
+    return [s for s in (v if isinstance(v, list) else str(v).split(",")) if s != ""]
+
+
+def _int(params: dict, key: str, default: int, lo: int = 1, hi: int = MAX_ROWS) -> int:
+    try:
+        return max(lo, min(hi, int(params.get(key, default))))
+    except (TypeError, ValueError):
+        return default
+
+
+# ------------------------------------------------------------------------------------------------ reference data
+@lru_cache(maxsize=1)
+def _sources() -> dict:
+    return yaml.safe_load((CATALOG_DIR / "sources.yaml").read_text()) or {}
+
+
+@lru_cache(maxsize=1)
+def _watchlist() -> dict:
+    return yaml.safe_load((CATALOG_DIR / "watchlist.yaml").read_text())["groups"]
+
+
+_NAMES: dict[str, str] | None = None
+_FIXED = {"eu": "Euro area", "global": "Global", "crypto": "Crypto", "vn": "Vietnam", "us": "United States", "gb": "United Kingdom", "kr": "South Korea",
+          "tw": "Taiwan", "hk": "Hong Kong", "ru": "Russia", "ir": "Iran", "sy": "Syria", "ve": "Venezuela", "la": "Laos", "eg": "Egypt"}
+
+
+def market_names() -> dict[str, str]:
+    """market code -> display name. World Bank country list, cached on disk; offline falls back to the built-in names."""
+    global _NAMES
+    if _NAMES is not None:
+        return _NAMES
+    f = CACHE_DIR / "country_names.json"
+    names: dict[str, str] = {}
+    try:
+        names = json.loads(f.read_text())
+    except (OSError, ValueError):
+        try:
+            from .sources import http
+
+            ctry = http.get_json("https://api.worldbank.org/v2/country", params={"format": "json", "per_page": 400}, timeout=8)[1]
+            names = {c["iso2Code"].lower(): c["name"] for c in ctry if c["region"]["id"] != "NA" and len(c["iso2Code"]) == 2}
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(names))
+        except Exception:
+            from .refdata import COUNTRY_ISO
+
+            for k, v in COUNTRY_ISO.items():
+                if len(k) > 3:
+                    names.setdefault(v, k)
+    _NAMES = {**names, **_FIXED}
+    return _NAMES
+
+
+def _has_data() -> bool:
+    return DATA_DIR.exists() and any(DATA_DIR.rglob("*.parquet"))
+
+
+# ------------------------------------------------------------------------------------------------ catalog endpoints
+def health(params: dict) -> dict:
+    return {"ok": True, "data_home": str(HOME), "has_data": _has_data(), "now": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+
+def _table_stats(tid: str) -> dict:
+    t = catalog.stats().get("tables", {}).get(tid, {})
+    parts = t.get("partitions", {})
+    mins = [p["min"] for p in parts.values() if p.get("min")]
+    maxs = [p["max"] for p in parts.values() if p.get("max")]
+    return {"rows": t.get("rows", 0), "partitions": len(parts), "mb": round(sum(p.get("mb", 0) for p in parts.values()), 1),
+            "symbols": sum(p.get("symbols") or 0 for p in parts.values()), "from": min(mins) if mins else None, "to": max(maxs) if maxs else None}
+
+
+def _trust(source_ids: list[str]) -> list[dict]:
+    src = _sources()
+    return [{"id": i, "name": src.get(i, {}).get("name", i), "trust": src.get(i, {}).get("trust", "unknown"), "url": src.get(i, {}).get("url")} for i in source_ids]
+
+
+def tables(params: dict) -> list[dict]:
+    out = []
+    for tid, s in all_specs().items():
+        if _p(params, "domain") and s.domain != params["domain"]:
+            continue
+        out.append({"id": tid, "title": s.title, "domain": s.domain, "freq": s.freq, "grain": s.grain, "partition": s.partition,
+                    "time_column": s.time.get("column"), "time_kind": s.time.get("kind"), "skills": s.skills, "tags": s.tags,
+                    "sources": _trust(s.sources), "columns": len(s.columns), **_table_stats(tid)})
+    return sorted(out, key=lambda r: (r["domain"], r["id"]))
+
+
+def table(params: dict) -> dict:
+    tid = params["id"]
+    s = store.spec_of(tid)
+    st = catalog.stats().get("tables", {}).get(tid, {})
+    parts = [{"partition": k, **v} for k, v in sorted(st.get("partitions", {}).items(), key=lambda kv: -(kv[1].get("rows") or 0))]
+    return {"id": tid, "title": s.title, "domain": s.domain, "description": s.description, "freq": s.freq, "grain": s.grain, "partition": s.partition,
+            "path": f"{s.dir_name}/" + (f"{s.partition}=<{s.partition}>/part.parquet" if s.partition else "part.parquet"),
+            "time": s.time, "refresh": s.refresh, "caveats": s.caveats, "see_also": s.see_also, "skills": s.skills, "tags": s.tags,
+            "fks": s.fks, "checks": [c.get("name") or c.get("type") or str(c)[:60] for c in s.checks],
+            "columns": [{"name": c.name, "type": c.type, "unit": c.unit, "desc": c.desc, "note": c.note, "key": c.name in s.grain} for c in s.columns],
+            "sources": _trust(s.sources), "partitions_detail": parts, **_table_stats(tid)}
+
+
+def search(params: dict) -> list[dict]:
+    q = str(_p(params, "q", "")).strip()
+    if not q:
+        return []
+    return _rows(catalog.find(q, limit=_int(params, "limit", 25, 1, 100)))
+
+
+def sources(params: dict) -> list[dict]:
+    used: dict[str, list[str]] = {}
+    for tid, s in all_specs().items():
+        for x in s.sources:
+            used.setdefault(x, []).append(tid)
+    return [{"id": k, "name": v.get("name", k), "trust": v.get("trust", "unknown"), "url": v.get("url"), "provides": v.get("provides"), "auth": v.get("auth", "none"),
+             "env": v.get("env", []), "terms": v.get("terms"), "cadence": v.get("cadence"), "notes": v.get("notes"), "tables": used.get(k, [])}
+            for k, v in _sources().items()]
+
+
+# ------------------------------------------------------------------------------------------------ overview / markets
+def overview(params: dict) -> dict:
+    st = catalog.stats()
+    tbl = tables({})
+    doms: dict[str, dict] = {}
+    for t in tbl:
+        d = doms.setdefault(t["domain"], {"domain": t["domain"], "tables": 0, "rows": 0, "mb": 0.0})
+        d["tables"] += 1
+        d["rows"] += t["rows"]
+        d["mb"] = round(d["mb"] + t["mb"], 1)
+    by_id = {t["id"]: t for t in tbl}
+    sym = lambda t: by_id.get(t, {}).get("symbols", 0)  # noqa: E731
+    markets = set()
+    for tid, s in all_specs().items():
+        if s.partition == "market":
+            markets |= set(st.get("tables", {}).get(tid, {}).get("partitions", {}))
+    macro_series = by_id.get("macro_series_meta", {}).get("rows", 0)
+    return {"generated_at": st.get("generated_at"), "tables": len(tbl), "tables_with_data": sum(1 for t in tbl if t["rows"]), "rows": sum(t["rows"] for t in tbl),
+            "mb": round(sum(t["mb"] for t in tbl), 1), "markets": len(markets - {"global", "crypto"}), "domains": sorted(doms.values(), key=lambda d: -d["rows"]),
+            "counts": {"equities": sym("equity_ohlcv_1d"), "indices": sym("index_ohlcv_1d"), "etfs": sym("etf_ohlcv_1d"), "fx_pairs": sym("fx_ohlcv_1d"),
+                       "futures": sym("future_ohlcv_1d"), "crypto": sym("crypto_ohlcv_1d"), "macro_series": macro_series},
+            "has_data": _has_data(), "data_home": str(HOME), "trust": _trust_mix()}
+
+
+def _trust_mix() -> dict[str, int]:
+    mix: dict[str, int] = {}
+    src = _sources()
+    used = {x for s in all_specs().values() for x in s.sources}
+    for i in used:
+        t = src.get(i, {}).get("trust", "unknown")
+        mix[t] = mix.get(t, 0) + 1
+    return mix
+
+
+MARKET_TABLES = [("equity_ohlcv_1d", "equities"), ("index_ohlcv_1d", "indices"), ("etf_ohlcv_1d", "etfs"), ("fundamental_facts", "fundamentals"),
+                 ("free_float", "free_float"), ("foreign_flow_1d", "flows")]
+
+
+def markets(params: dict) -> list[dict]:
+    st = catalog.stats().get("tables", {})
+    names = market_names()
+    rows: dict[str, dict] = {}
+    for tid, label in MARKET_TABLES:
+        for m, p in st.get(tid, {}).get("partitions", {}).items():
+            r = rows.setdefault(m, {"market": m, "name": names.get(m, m.upper()), "first": None, "last": None})
+            r[label] = p.get("symbols") or 0
+            if label in ("equities", "indices"):
+                r["first"] = min(filter(None, [r["first"], p.get("min")]), default=None)
+                r["last"] = max(filter(None, [r["last"], p.get("max")]), default=None)
+    if "macro_series_meta" in all_specs() and store.partition_files("macro_series_meta"):
+        m = store.load("macro_series_meta").group_by("market").len()
+        for mk, n in m.iter_rows():
+            r = rows.setdefault(mk, {"market": mk, "name": names.get(mk, mk.upper()), "first": None, "last": None})
+            r["macro_series"] = n
+    for tid in ("commodity_positioning_1w", "positioning_1w", "yield_curve_1d", "central_bank_comms", "filings"):
+        for m, p in st.get(tid, {}).get("partitions", {}).items():
+            rows.setdefault(m, {"market": m, "name": names.get(m, m.upper()), "first": None, "last": None})[tid] = p.get("rows") or 0
+    out = list(rows.values())
+    for r in out:
+        r["datasets"] = sum(1 for k, v in r.items() if k not in ("market", "name", "first", "last") and v)
+    return sorted(out, key=lambda r: (-(r.get("equities") or 0), -r["datasets"], r["market"]))
+
+
+# ------------------------------------------------------------------------------------------------ instruments / rows / series
+def instruments(params: dict) -> list[dict]:
+    q = str(_p(params, "q", "")).lower().split()
+    df = store.load("instruments")
+    if _p(params, "market"):
+        df = df.filter(pl.col("market").is_in(_list(params["market"])))
+    if _p(params, "asset_class"):
+        df = df.filter(pl.col("asset_class").is_in(_list(params["asset_class"])))
+    if q:
+        text = pl.concat_str([pl.col(c).fill_null("") for c in ("symbol", "name", "sector", "exchange", "category")], separator=" ").str.to_lowercase()
+        for w in q:
+            df = df.filter(text.str.contains(w, literal=True))
+    df = df.with_columns(pl.col("asset_class").replace_strict(PRICE_TABLES, default=None).alias("table"))
+    exact = pl.col("symbol").str.to_lowercase().is_in(q) if q else pl.col("symbol").is_null()
+    df = df.sort(exact, pl.col("asset_class") != "equity", pl.col("symbol"), descending=[True, False, False])
+    return _rows(df.select("asset_class", "market", "symbol", "name", "exchange", "sector", "currency", "table").head(_int(params, "limit", 50, 1, 500)))
+
+
+def _filters(params: dict) -> dict:
+    f = {}
+    for item in _list(params.get("filter")) or []:
+        k, _, v = item.partition("=")
+        if k and v:
+            f[k] = v.split("|")
+    return f
+
+
+def rows(params: dict) -> dict:
+    tid = params["table"]
+    s = store.spec_of(tid)
+    cols = _list(params.get("columns"))
+    lf = store.scan(tid, market=_list(params.get("market")), symbols=_list(params.get("symbols") or params.get("symbol")),
+                    start=_p(params, "start"), end=_p(params, "end"), **_filters(params))
+    tcol = s.time.get("column")
+    total = lf.select(pl.len()).collect().item()
+    if tcol and params.get("order", "desc") != "none":
+        lf = lf.sort(tcol, descending=params.get("order", "desc") == "desc", nulls_last=True)
+    df = lf.head(_int(params, "limit", 100)).collect()
+    if cols:
+        df = df.select([c for c in cols if c in df.columns])
+    return {"table": tid, "total": total, "returned": df.height, "columns": [{"name": c, "type": str(df.schema[c])} for c in df.columns], "rows": _rows(df)}
+
+
+def _default_cols(tid: str) -> list[str]:
+    names = store.spec_of(tid).names
+    return [c for c in ("close", "adj_close", "volume") if c in names] or [c for c in names if c in ("value", "mm_net", "rate", "ownership_pct", "free_float_pct")][:1]
+
+
+def series(params: dict) -> dict:
+    """Column-oriented time series for charts: {dates:[...], <column>:[...]}."""
+    tid = params["table"]
+    s = store.spec_of(tid)
+    tcol = s.time.get("column") or "date"
+    cols = _list(params.get("columns")) or _default_cols(tid)
+    flt = _filters(params)
+    if tid == "macro_series" and _p(params, "series_id"):
+        flt["series_id"] = [params["series_id"]]
+    lf = store.scan(tid, market=_list(params.get("market")), symbols=_list(params.get("symbol")), start=_p(params, "start"), end=_p(params, "end"), **flt)
+    df = lf.select([tcol] + cols).drop_nulls(tcol).sort(tcol).collect()
+    n, cap = df.height, _int(params, "max_points", 2500, 50, 20000)
+    step = max(1, math.ceil(n / cap))
+    if step > 1:
+        df = df.gather_every(step)
+    out = {"table": tid, "points": n, "step": step, "dates": [v.isoformat() for v in df[tcol].to_list()]}
+    for c in cols:
+        out[c] = _clean(df[c].to_list())
+    if len(df):
+        last = df.row(-1, named=True)
+        out["last"] = {k: v for k, v in last.items() if k != tcol}
+        out["last_date"] = out["dates"][-1]
+    return out
+
+
+def _closes(item: dict, start: str | None) -> pl.DataFrame:
+    col = item.get("column") or ("adj_close" if "adj_close" in store.spec_of(item["table"]).names else "close")
+    flt = {"series_id": [item["series_id"]]} if item["table"] == "macro_series" else {}
+    tcol = store.spec_of(item["table"]).time.get("column") or "date"
+    sym = None if item["table"] == "macro_series" else item["symbol"]
+    df = store.scan(item["table"], market=_list(item.get("market")), symbols=sym, start=start, **flt).select(tcol, col).drop_nulls().collect()
+    if item["table"] != "macro_series":
+        df = df.filter(pl.col(col) > 0)
+    return df.rename({tcol: "date", col: "v"}).with_columns(pl.col("date").cast(pl.Date)).unique("date").sort("date")
+
+
+def compare(params: dict) -> dict:
+    """Overlay of 2-6 series rebased to 100 at the first common date, return correlations and the lead-lag profile of the first pair."""
+    items = params["items"]
+    start = _p(params, "start")
+    frames = []
+    for i, it in enumerate(items[:6]):
+        d = _closes(it, start)
+        if d.is_empty():
+            raise ValueError(f"no data for {it}")
+        frames.append(d.rename({"v": f"s{i}"}))
+    j = frames[0]
+    for f in frames[1:]:
+        j = j.join(f, on="date", how="full", coalesce=True)
+    j = j.sort("date")
+    names = [f"s{i}" for i in range(len(frames))]
+    common = j.drop_nulls(names)
+    if common.height < 20:
+        raise ValueError("fewer than 20 dates in common")
+    rebased = {n: _clean((common[n] / common[n][0] * 100).to_list()) for n in names}
+    ret = common.select([pl.col(n).log().diff().alias(n) for n in names]).drop_nulls()
+    corr = [[_clean(ret.select(pl.corr(a, b)).item()) for b in names] for a in names]
+    out: dict[str, Any] = {"dates": [d.isoformat() for d in common["date"].to_list()], "rebased": rebased, "names": names, "corr": corr, "common_days": common.height}
+    if len(names) >= 2:
+        a, b = ret["s0"].to_numpy(), ret["s1"].to_numpy()
+        lags = []
+        for k in range(-20, 21):
+            x, y = (a[:len(a) - k], b[k:]) if k >= 0 else (a[-k:], b[:len(b) + k])
+            lags.append({"lag": k, "corr": _clean(float(pl.DataFrame({"x": x, "y": y}).select(pl.corr("x", "y")).item())) if len(x) > 30 else None})
+        out["lead_lag"] = lags  # lag k > 0: series 1 follows series 0 by k observations
+    return out
+
+
+def relations(params: dict) -> dict:
+    """Pairwise relations inside a basket of 2-30 series: correlation of daily returns (pairwise-complete) and the lead-lag profile of every pair.
+
+    Exploration, not evidence: calendar-day alignment makes a lag of 1 between regions (Asia closes before the US) partly a time-zone artefact.
+    """
+    import numpy as np
+
+    items = params["items"][:30]
+    start = _p(params, "start")
+    maxlag = _int(params, "max_lag", 5, 1, 20)
+    rets: dict[str, pl.DataFrame] = {}
+    labels = []
+    for it in items:
+        label = it.get("label") or it.get("symbol") or it.get("series_id")
+        d = _closes(it, start)
+        if d.height < 30:
+            continue
+        labels.append(label)
+        rets[label] = d.select("date", (pl.col("v") / pl.col("v").shift(1) - 1).alias(label) if it["table"] != "macro_series" else pl.col("v").diff().alias(label)).drop_nulls()
+    if len(labels) < 2:
+        raise ValueError("need at least two series with data")
+    j = rets[labels[0]]
+    for lb in labels[1:]:
+        j = j.join(rets[lb], on="date", how="full", coalesce=True)
+    j = j.sort("date")
+    X = j.select(labels).to_numpy().astype(float)
+    n = len(labels)
+    corr = [[None] * n for _ in range(n)]
+    pairs = []
+    for a in range(n):
+        corr[a][a] = 1.0
+        for b in range(a + 1, n):
+            x, y = X[:, a], X[:, b]
+            m = ~(np.isnan(x) | np.isnan(y))
+            if m.sum() < 30:
+                continue
+            c0 = float(np.corrcoef(x[m], y[m])[0, 1])
+            corr[a][b] = corr[b][a] = c0
+            best_k, best_c = None, 0.0  # strongest correlation at a non-zero lag: lag k > 0 = b follows a by k observations
+            for k in range(-maxlag, maxlag + 1):
+                if k == 0:
+                    continue
+                xa, yb = (x[:len(x) - k], y[k:]) if k > 0 else (x[-k:], y[:len(y) + k])
+                mk = ~(np.isnan(xa) | np.isnan(yb))
+                if mk.sum() >= 30:
+                    ck = float(np.corrcoef(xa[mk], yb[mk])[0, 1])
+                    if best_k is None or abs(ck) > abs(best_c):
+                        best_k, best_c = k, ck
+            pairs.append({"a": labels[a], "b": labels[b], "ia": a, "ib": b, "corr": c0, "n": int(m.sum()), "best_lag": best_k, "best_lag_corr": best_c if best_k else None,
+                          "lag_beats_same_day": bool(best_k and abs(best_c) > abs(c0))})
+    pairs.sort(key=lambda p: -abs(p["corr"]))
+    used = [{k: it.get(k) for k in ("table", "market", "symbol", "series_id", "label")} for it in items]
+    return {"labels": labels, "corr": corr, "pairs": pairs, "days": j.height, "start": str(j["date"][0]), "end": str(j["date"][-1]), "items": used, "max_lag": maxlag}
+
+
+def watch(params: dict) -> list[dict]:
+    """Headline series: last value, changes over 1d / 1w / 1m / ytd / 1y and a sparkline of the last ~120 observations."""
+    out = []
+    since = date.today() - timedelta(days=400)
+    for group, items in _watchlist().items():
+        entries = []
+        for label, tid, market, symbol in items:
+            try:
+                df = store.scan(tid, market=market, symbols=symbol, start=since, columns=["date", "close"]).drop_nulls().sort("date").collect()
+            except Exception:
+                continue
+            if df.height < 2:
+                continue
+            closes, dates = df["close"].to_list(), df["date"].to_list()
+            last, d1 = closes[-1], dates[-1]
+
+            def chg(days: int):
+                ref = [c for c, d in zip(closes, dates) if d <= d1 - timedelta(days=days)]
+                return (last / ref[-1] - 1) * 100 if ref and ref[-1] else None
+
+            ytd = [c for c, d in zip(closes, dates) if d < date(d1.year, 1, 1)]
+            entries.append({"label": label, "table": tid, "market": market, "symbol": symbol, "last": last, "date": d1,
+                            "d1": (last / closes[-2] - 1) * 100 if closes[-2] else None, "w1": chg(7), "m1": chg(30), "y1": chg(365),
+                            "ytd": (last / ytd[-1] - 1) * 100 if ytd and ytd[-1] else None, "spark": closes[-120:]})
+        out.append({"group": group, "items": entries})
+    return _clean(out)
+
+
+# ------------------------------------------------------------------------------------------------ macro
+def macro_list(params: dict) -> dict:
+    df = store.load("macro_series_meta")
+    for k in ("market", "topic", "source", "frequency"):
+        if _p(params, k):
+            df = df.filter(pl.col(k).is_in(_list(params[k])))
+    q = str(_p(params, "q", "")).lower().split()
+    if q:
+        text = pl.concat_str([pl.col(c).fill_null("") for c in ("series_id", "name", "topic", "source", "description")], separator=" ").str.to_lowercase()
+        for w in q:
+            df = df.filter(text.str.contains(w, literal=True))
+    facets = {k: _rows(df.group_by(k).len().sort("len", descending=True).head(40).rename({k: "value", "len": "n"})) for k in ("topic", "source", "frequency")}
+    return {"total": df.height, "facets": facets, "series": _rows(df.sort("series_id").head(_int(params, "limit", 100, 1, 1000)))}
+
+
+def macro(params: dict) -> dict:
+    sid = params["series_id"]
+    meta = store.load("macro_series_meta", series_id=sid)
+    if meta.is_empty():
+        raise KeyError(f"unknown series '{sid}'. Try: dh find <words>")
+    mk = meta["market"][0]
+    return {"meta": _rows(meta)[0], "series": series({"table": "macro_series", "series_id": sid, "market": mk, "columns": "value", "start": params.get("start")})}
+
+
+# ------------------------------------------------------------------------------------------------ SQL (read-only)
+_FORBIDDEN = re.compile(r"\b(attach|detach|copy|export|import|install|load|pragma|call|set|create|drop|alter|insert|update|delete|truncate|vacuum|checkpoint|"
+                        r"read_[a-z_]+|glob|write_[a-z_]+|parquet_[a-z_]+|sniff_csv|getenv|current_setting|duckdb_[a-z_]+)\b", re.I)
+
+
+def check_sql(query: str) -> str:
+    q = query.strip().rstrip(";").strip()
+    if not q or ";" in q:
+        raise ValueError("one statement at a time")
+    if not re.match(r"^(select|with|from|describe|show|summarize|explain)\b", q, re.I):
+        raise ValueError("read-only: the statement must start with SELECT, WITH, FROM, DESCRIBE, SHOW or SUMMARIZE")
+    stripped = re.sub(r"'[^']*'", "''", q)  # string literals may contain any word
+    bad = _FORBIDDEN.search(stripped)
+    if bad:
+        raise ValueError(f"'{bad.group(0)}' is not allowed in a read-only query (tables are views named like their ids; see Catalog)")
+    return q
+
+
+def sql(params: dict) -> dict:
+    q = check_sql(str(params.get("query", "")))
+    limit = _int(params, "limit", 1000)
+    df = store.sql(f"SELECT * FROM ({q}) LIMIT {limit + 1}")
+    more = df.height > limit
+    df = df.head(limit)
+    return {"columns": [{"name": c, "type": str(df.schema[c])} for c in df.columns], "rows": _rows(df), "returned": df.height, "truncated": more}
+
+
+# ------------------------------------------------------------------------------------------------ skills / quality
+SKILLS_DIR = ROOT / "skills"
+
+
+def _skill_meta(d) -> dict:
+    txt = (d / "SKILL.md").read_text()
+    m = re.match(r"^---\n(.*?)\n---\n(.*)$", txt, re.S)
+    fm = yaml.safe_load(m.group(1)) if m else {}
+    return {"name": d.name, "description": (fm or {}).get("description", ""), "body": m.group(2) if m else txt, "data": (d / "scripts" / "update.py").exists()}
+
+
+def skills(params: dict) -> list[dict]:
+    out = []
+    for d in sorted(SKILLS_DIR.glob("*/SKILL.md")):
+        m = _skill_meta(d.parent)
+        out.append({k: m[k] for k in ("name", "description", "data")})
+    return out
+
+
+def skill(params: dict) -> dict:
+    name = re.sub(r"[^a-z0-9-]", "", str(params["name"]))
+    d = SKILLS_DIR / name
+    if not (d / "SKILL.md").exists():
+        raise KeyError(f"unknown skill '{name}'")
+    m = _skill_meta(d)
+    refs = {f.name: f.read_text() for f in sorted((d / "references").glob("*.md"))} if (d / "references").exists() else {}
+    return {**m, "references": refs}
+
+
+def quality(params: dict) -> dict:
+    f = HOME / "validate.json"
+    report = json.loads(f.read_text()) if f.exists() else None
+    fresh = []
+    today = date.today()
+    expected = {"1d": 5, "1w": 10, "8h": 2, "1m": 45, "event": None, "snap": None, "mixed": None}
+    for t in tables({}):
+        if not t["to"] or t["time_kind"] == "static":
+            continue
+        try:
+            age = (today - date.fromisoformat(str(t["to"])[:10])).days
+        except ValueError:
+            continue
+        limit = expected.get(t["freq"])
+        fresh.append({"table": t["id"], "last": str(t["to"])[:10], "age_days": max(age, 0), "future_dated": age < 0, "freq": t["freq"],
+                      "stale": bool(limit and age > limit)})
+    return {"validate": report, "freshness": sorted(fresh, key=lambda r: -r["age_days"])}
+
+
+# ------------------------------------------------------------------------------------------------ dispatch
+ENDPOINTS: dict[str, Callable[[dict], Any]] = {
+    "health": health, "overview": overview, "tables": tables, "table": table, "search": search, "sources": sources, "markets": markets,
+    "instruments": instruments, "rows": rows, "series": series, "compare": compare, "relations": relations, "watch": watch, "macro_list": macro_list, "macro": macro,
+    "sql": sql, "skills": skills, "skill": skill, "quality": quality,
+}
+
+
+def call(endpoint: str, params: dict | None = None) -> dict:
+    """-> {"ok": True, "data": ...} or {"ok": False, "error": ...}. Never raises."""
+    fn = ENDPOINTS.get(endpoint)
+    if fn is None:
+        return {"ok": False, "error": f"unknown endpoint '{endpoint}'. Endpoints: {', '.join(ENDPOINTS)}"}
+    try:
+        return {"ok": True, "data": fn(params or {})}
+    except KeyError as e:
+        return {"ok": False, "error": str(e.args[0]) if e.args else "not found"}
+    except Exception as e:  # a UI must get a message, not a stack trace
+        return {"ok": False, "error": f"{type(e).__name__}: {str(e)[:400]}"}
+
+
+# ------------------------------------------------------------------------------------------------ HTTP (dh serve)
+def serve(host: str = "127.0.0.1", port: int = 8787) -> None:
+    """Tiny local HTTP server: GET /<endpoint>?a=b  or  POST /<endpoint> with a JSON body. Read-only by construction (see ENDPOINTS)."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlparse
+
+    class H(BaseHTTPRequestHandler):
+        def _reply(self, status: int, body: dict) -> None:
+            raw = dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _run(self, params: dict) -> None:
+            ep = urlparse(self.path).path.strip("/").removeprefix("api/")
+            res = call(ep, params)
+            self._reply(200 if res["ok"] else (404 if ep not in ENDPOINTS else 400), res)
+
+        def do_GET(self):  # noqa: N802
+            q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+            self._run(q)
+
+        def do_POST(self):  # noqa: N802
+            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except ValueError:
+                return self._reply(400, {"ok": False, "error": "body must be JSON"})
+            self._run(body if isinstance(body, dict) else {})
+
+        def log_message(self, *a):  # quiet
+            pass
+
+    srv = ThreadingHTTPServer((host, port), H)
+    print(f"dh serve: http://{host}:{port}/<endpoint>   endpoints: {', '.join(ENDPOINTS)}", flush=True)
+    srv.serve_forever()

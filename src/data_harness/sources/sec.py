@@ -132,6 +132,11 @@ def company_facts(cik_by_symbol: dict[str, int], since: date = date(2009, 1, 1),
                                    "filed_date", "accession", "accepted_at"], orient="row", infer_schema_length=None)
     if df.is_empty():
         return df
+    # a fact without a fiscal period cannot be keyed, and a filing dated before the period it reports is an EDGAR data error: drop, never repair
+    bad = df.filter(pl.col("fiscal_period").is_null() | (pl.col("fiscal_period") == "") | (pl.col("filed_date") < pl.col("period_end"))).height
+    if bad:
+        log(f"    dropped {bad:,} facts without fiscal period or filed before their period end")
+        df = df.filter(~(pl.col("fiscal_period").is_null() | (pl.col("fiscal_period") == "") | (pl.col("filed_date") < pl.col("period_end"))))
     # exact EDGAR acceptance time when the submissions index has it; else the END of the filing day (conservative upper bound)
     safe = pl.col("filed_date").cast(pl.Datetime("ms")) + pl.duration(days=1)
     exact = pl.col("accepted_at").cast(pl.Datetime("ms"))

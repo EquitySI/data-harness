@@ -62,3 +62,18 @@ def test_commodities_oil_gas_gold_are_covered():
     assert {"global.commodity.crude_oil_brent", "global.commodity.natural_gas_us", "global.commodity.gold"} <= ser
     pos = set(dh.sql("select distinct contract_code from commodity_positioning_1w").to_series())
     assert {"067651", "023651", "088691"} <= pos  # WTI, Henry Hub gas, gold
+
+
+def test_markets_hold_whole_exchanges_not_only_the_largest_names():
+    """A market with an index list only (100 names) must not pass for 'covered': whole-exchange lists are loaded."""
+    n = dict(dh.sql("select market, count(distinct symbol) n from equity_ohlcv_1d group by 1").iter_rows())
+    floors = {"us": 5000, "jp": 3500, "cn": 5000, "kr": 2400, "hk": 2400, "tw": 1900, "gb": 2400, "in": 6000, "ca": 1700, "au": 1600, "de": 1000,
+              "br": 1300, "th": 1500, "fr": 550, "se": 700, "id": 800, "my": 1000, "pl": 600, "tr": 600, "sg": 450, "it": 350, "ch": 250, "vn": 1400}
+    short = {m: (n.get(m, 0), f) for m, f in floors.items() if n.get(m, 0) < f}
+    assert not short, f"markets below their whole-exchange floor (have, need): {short}"
+    assert len(n) >= 40
+
+
+def test_us_fundamentals_cover_the_whole_us_market():
+    n = dh.sql("select count(distinct symbol) n from fundamental_facts where market = 'us'")["n"][0]
+    assert n >= 4000

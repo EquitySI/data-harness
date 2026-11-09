@@ -6,20 +6,22 @@
 ## Use it through skills
 | agent | entry | another skill |
 |---|---|---|
-| Claude Code | `/dh` | `/dh:<skill>` |
-| Codex | `$dh:dh` | `$dh:<skill>` |
-| oh-my-pi (omp) | `/skill:dh` | `/skill:<skill>` |
+| Claude Code | `/dh:manager` | `/dh:<skill>` |
+| Codex | `$dh:manager` | `$dh:<skill>` |
+| oh-my-pi (omp) | `/skill:manager` | `/skill:<skill>` |
 | Hermes, OpenCode, Gemini CLI, Cursor, ... (any skills directory) | `dh` | `dh-<skill>` |
 
-Start with **`/dh`**. Core skills: `dh` `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest`.
+Start with **`/dh:manager`** (it manages and routes to every other skill). Core skills: `manager` `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest`.
 Data skills (each one downloads, retrieves and explains its tables - `scripts/` + `references/`): `equities` `indices-etf-factors`
 `commodities` `fx-crypto` `macro` `fundamentals` `vietnam-market` `events-text`.
 
 ## Install / remove (no environment setup)
 ```bash
-make install              # `dh` command, skills in every detected harness, data in ~/.cache/equitysi-dh (SKIP_DATA=1 to skip the download)
+make install              # `dh` command, skills in every detected harness, data in ~/.cache/equitysi-dh (unpacked from snapshot/; downloads only if the repo has no snapshot; SKIP_DATA=1 to skip)
 make update               # download the latest data (incremental)
+make snapshot             # pack the lake into snapshot/ (gzip chunks < 90 MB, MANIFEST.json with sha256) - commit it; `make install` / `dh restore` unpack it
 make uninstall            # remove skills, plugins, the data lake and the command  (also: dh uninstall)
+make up                   # web dashboard + dh CLI in Docker on http://localhost:3200 (make down); `make web` runs it from source
 ```
 Environment variables exist only for data sources that need an account: `DH_FRED_API_KEY` (optional), `DH_SEC_CONTACT` (optional
 courtesy contact for SEC). Nothing else is configurable; the data path is fixed.
@@ -30,8 +32,9 @@ courtesy contact for SEC). Nothing else is configurable; the data path is fixed.
 3. **Point-in-time.** Join slow facts on `effective_date` / `available_at`, never on a scrape time or a reference date that precedes publication. Read `/dh:point-in-time`.
 4. **No hand edits of the lake.** Change data through a source module + `dh refresh` / `dh update`.
 5. **Document what you learn.** New caveat -> the table spec's `caveats`; new table/source -> spec + `sources.yaml` + `dh skills generate` + test.
-6. **Research code does not live here.** Studies, models and papers belong in the consuming project; this repo has data, tools, skills.
-7. **Skills are generated where they can be.** `skills/<data-skill>/references/*` and `scripts/*` come from the catalog (`dh skills generate`); only edit the hand-written parts of `SKILL.md`.
+6. **Say how far to trust a source.** Every id in a table spec's `sources:` has a `trust` tier (official / institutional / aggregator / community) in `catalog/sources.yaml`. Prefer the producer of the number (statistical office, central bank, exchange, regulator).
+7. **Research code does not live here.** Studies, models and papers belong in the consuming project; this repo has data, tools, skills.
+8. **Skills are generated where they can be.** `skills/<data-skill>/references/*` and `scripts/*` come from the catalog (`dh skills generate`); only edit the hand-written parts of `SKILL.md`.
 
 ## Layout
 ```
@@ -40,7 +43,11 @@ catalog/tables/*.yaml       one spec per table: grain, columns, time semantics, 
 catalog/sources.yaml        where each source's data comes from (url, terms, cadence, credentials)
 catalog/universes/*.yaml    editable symbol lists (ETFs, indices, FX, futures, crypto, curated equities, FRED series)
 skills/<skill>/SKILL.md     the agent skills (canonical); data skills add scripts/ and references/
-src/data_harness/           store (read/write), catalog (find/describe), pit (as-of joins), validate, refresh, install, sources/*, build/*, cli
+snapshot/                   versioned, chunked, compressed copy of the lake (written by `make snapshot`; the lake itself stays plain Parquet in the cache)
+catalog/watchlist.yaml      headline series of `dh watch` and the dashboard home page
+src/data_harness/           store (read/write), catalog (find/describe), pit (as-of joins), validate, refresh, install, sources/*, build/*, cli,
+                            api (read-only JSON endpoints, `dh api` / `dh serve`), explore (terminal views)
+web/                        Next.js dashboard: a client of `dh api` only (never reads Parquet, never writes); Dockerfile + docker-compose.yml at the root
 ~/.cache/equitysi-dh/       data/<domain>/<table>/<partition>=<value>/part.parquet (zstd, hive), cache/, stats.json
 docs/                       COVERAGE.md (generated), DATA_QUALITY_LOG.md, USING_FROM_PROJECTS.md
 tests/                      pytest (unit on temp lakes + integration on the real lake)
@@ -48,10 +55,13 @@ tests/                      pytest (unit on temp lakes + integration on the real
 
 ## Commands
 ```bash
+dh | watch | markets | instruments WORDS | macro WORDS | plot SYMBOL                   # explore (terminal charts, coverage, find tickers)
 dh doctor | list | describe T | find WORDS | sample T | get T ... | sql "..."      # discover and query
+dh api ENDPOINT ['{"k":"v"}']   dh serve                                            # JSON for UIs (read-only; the dashboard uses it)
 dh update [--skill S] [--full]    dh refresh T... [--only vn,yahoo] [--full]       # download latest data
 dh validate [T...]                                                                  # quality gate
 dh stats && dh coverage --write   dh skills generate                                # derived files
 dh install [--agent claude,codex] [--no-data]   dh uninstall [--yes] [--keep-data]  # packaging
+dh snapshot [--info]   dh restore [--force]                                         # data snapshot kept in git (chunks < 90 MB)
 uv run pytest -q
 ```

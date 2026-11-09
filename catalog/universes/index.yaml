@@ -39,7 +39,7 @@ items:
   ^AEX: [AEX, nl, index, EUR]
   ^BFX: [BEL 20, be, index, EUR]
   ^OMXC25: [OMX Copenhagen 25, dk, index, DKK]
-  OSEBX.OL: [Oslo Bors All-Share, no, index, NOK]
+  OSEBX.OL: [Oslo Bors All-Share, "no", index, NOK]
   ^ATX: [ATX Vienna, at, index, EUR]
   XU100.IS: [BIST 100, tr, index, TRY]
   # Asia-Pacific

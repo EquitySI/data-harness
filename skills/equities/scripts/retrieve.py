@@ -10,5 +10,5 @@ import subprocess
 import sys
 
 if not shutil.which("dh"):
-    sys.exit("`dh` not found: run `make install` in the data-harness repository (see /dh:dh)")
+    sys.exit("`dh` not found: run `make install` in the data-harness repository (see /dh:manager)")
 sys.exit(subprocess.call(["dh", "get", *sys.argv[1:]]))

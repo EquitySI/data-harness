@@ -65,6 +65,7 @@ a vendor creation timestamp as available_at where plausible - see the point-in-t
 | `accession` | str |  | Regulator filing id (SEC accession number). |
 
 **Caveats**
+- US (SEC): facts without a fiscal period, and facts filed before the period they report (an EDGAR data error), are dropped at download; about 0.01% of rows.
 - Restatements: the same (concept, period_end) can appear in several filings (different accession). For PIT use the latest row with available_at <= t (helper: dh.fundamentals_asof).
 - vn mixes QUARTER (single quarter) and QUARTER2/ANNUAL2 (alternative consolidation basis) and analyst ESTIMATION rows were dropped on import. Keep ONE basis.
 - Units: SEC values in reporting currency units (USD), vn values in VND.

@@ -60,6 +60,16 @@ def _cn(s):
     d = re.sub(r"\D", "", str(s)).zfill(6)
     return d + (".SS" if d.startswith(("6", "9")) else ".SZ")
 def _sg(s): return _sfx(".SI")(s)
+def _id(s):  # ticker already carries its Yahoo suffix (EURO STOXX 50, SENSEX)
+    return _clean(s)
+def _sp(suffix):  # tickers with a share-class letter after a space: 'MAERSK B' -> 'MAERSK-B.CO'
+    def f(s):
+        t = re.sub(r"^[A-Za-z ]+:", "", str(s).replace("\xa0", " ")).strip().replace(" ", "-").replace(".", "-")
+        return t + suffix if t and t.lower() != "nan" else ""
+    return f
+def _my(s):
+    d = re.sub(r"\D", "", str(s))
+    return d.zfill(4) + ".KL" if d else ""
 
 
 LISTS = {
@@ -81,6 +91,22 @@ LISTS = {
     "kospi200": ("https://en.wikipedia.org/wiki/KOSPI_200", "kr", "symbol", "company", "gics sector", _kr, "KOSPI200"),
     "sti": ("https://en.wikipedia.org/wiki/Straits_Times_Index", "sg", "stock symbol", "company", None, _sg, "STI"),
     "csi300": ("https://en.wikipedia.org/wiki/CSI_300_Index", "cn", "ticker", "company", "segment", _cn, "CSI300"),
+    "eurostoxx50": ("https://en.wikipedia.org/wiki/EURO_STOXX_50", "eu", "ticker", "name", "sector", _id, "SX5E"),
+    "mdax": ("https://en.wikipedia.org/wiki/MDAX", "de", "symbol", "name", "industry", _sfx(".DE"), "MDAX"),
+    "sensex": ("https://en.wikipedia.org/wiki/BSE_SENSEX", "in", "symbol", "company", "industry", _id, "SENSEX"),
+    "niftynext50": ("https://en.wikipedia.org/wiki/NIFTY_Next_50", "in", "symbol", "company name", "sector", _sfx(".NS"), "NIFTYNEXT50"),
+    "set50": ("https://en.wikipedia.org/wiki/SET50_Index_and_SET100_Index", "th", "symbol", "securities name", "sector", _sfx(".BK"), "SET50"),
+    "lq45": ("https://en.wikipedia.org/wiki/LQ45", "id", "ticker", "company", None, _sfx(".JK"), "LQ45"),
+    "klci": ("https://en.wikipedia.org/wiki/FTSE_Bursa_Malaysia_KLCI", "my", "stock code", "constituent name", "sector", _my, "KLCI"),
+    "ta35": ("https://en.wikipedia.org/wiki/TA-35_Index", "il", "ticker", "corporation", "industry", _sfx(".TA"), "TA35"),
+    "obx": ("https://en.wikipedia.org/wiki/OBX_Index", "no", "ticker symbol", "company", "icb subsector", _sp(".OL"), "OBX"),
+    "omxc25": ("https://en.wikipedia.org/wiki/OMX_Copenhagen_25", "dk", "ticker symbol", "company", "icb sector", _sp(".CO"), "OMXC25"),
+    "omxh25": ("https://en.wikipedia.org/wiki/OMX_Helsinki_25", "fi", "ticker", "company", "gics sector", _id, "OMXH25"),
+    "bel20": ("https://en.wikipedia.org/wiki/BEL_20", "be", "ticker symbol", "company", "icb sector", _sp(".BR"), "BEL20"),
+    "iseq20": ("https://en.wikipedia.org/wiki/ISEQ_20", "ie", "mnem code", "company", None, _sp(".IR"), "ISEQ20"),
+    "nzx50": ("https://en.wikipedia.org/wiki/S%26P/NZX_50_Index", "nz", "ticker symbol", "company", "sector", _sfx(".NZ"), "NZX50"),
+    "cacnext20": ("https://en.wikipedia.org/wiki/CAC_Next_20", "fr", "ticker symbol", "company", "icb sector", _sp(".PA"), "CACNEXT20"),
+    "hscei": ("https://en.wikipedia.org/wiki/Hang_Seng_China_Enterprises_Index", "hk", "ticker", "name", "industry", _hk, "HSCEI"),
     "bovespa": ("https://en.wikipedia.org/wiki/List_of_companies_listed_on_B3", "br", "ticker", "company", "industry", _sfx(".SA", False), "IBOV"),
 }
 

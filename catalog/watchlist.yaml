@@ -1,0 +1,32 @@
+# Headline series shown by `dh watch` and the dashboard home page. [label, table, market, symbol]
+groups:
+  Equity indices:
+    - [S&P 500, index_ohlcv_1d, us, ^GSPC]
+    - [Nasdaq Composite, index_ohlcv_1d, us, ^IXIC]
+    - [Euro Stoxx 50, index_ohlcv_1d, eu, ^STOXX50E]
+    - [FTSE 100, index_ohlcv_1d, gb, ^FTSE]
+    - [DAX 40, index_ohlcv_1d, de, ^GDAXI]
+    - [Nikkei 225, index_ohlcv_1d, jp, ^N225]
+    - [Hang Seng, index_ohlcv_1d, hk, ^HSI]
+    - [KOSPI, index_ohlcv_1d, kr, ^KS11]
+    - [VN-Index, index_ohlcv_1d, vn, VNINDEX]
+  Energy:
+    - [WTI crude oil, future_ohlcv_1d, global, CL=F]
+    - [Brent crude oil, future_ohlcv_1d, global, BZ=F]
+    - [Natural gas (Henry Hub), future_ohlcv_1d, global, NG=F]
+    - [S&P GSCI commodities, index_ohlcv_1d, global, ^SPGSCI]
+  Metals & agriculture:
+    - [Gold, future_ohlcv_1d, global, GC=F]
+    - [Silver, future_ohlcv_1d, global, SI=F]
+    - [Copper, future_ohlcv_1d, global, HG=F]
+    - [Wheat, future_ohlcv_1d, global, ZW=F]
+    - [Corn, future_ohlcv_1d, global, ZC=F]
+  FX, rates & volatility:
+    - [EUR/USD, fx_ohlcv_1d, global, EURUSD=X]
+    - [USD/JPY, fx_ohlcv_1d, global, USDJPY=X]
+    - [US dollar index, index_ohlcv_1d, us, DX-Y.NYB]
+    - [US 10y yield, index_ohlcv_1d, us, ^TNX]
+    - [VIX, index_ohlcv_1d, us, ^VIX]
+  Crypto:
+    - [Bitcoin, crypto_ohlcv_1d, crypto, BTC-USD]
+    - [Ethereum, crypto_ohlcv_1d, crypto, ETH-USD]

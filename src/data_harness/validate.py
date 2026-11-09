@@ -14,6 +14,8 @@ from .schema import all_specs
 from .store import partition_files, table_dir
 
 MARKET_RE = re.compile(r"^[a-z][a-z0-9_]{1,24}$")
+# YAML 1.1 reads an unquoted `no` (Norway) as False; such values must never become partition names
+YAML_BOOLEANS = {"false", "true", "none", "null", "nan", "yes", "on", "off"}
 
 
 @dataclass
@@ -66,8 +68,8 @@ def validate(tables: list[str] | None = None, *, freshness_days: int = 10) -> li
         if s.partition:
             vals = [p.parent.name.split("=", 1)[1] for p in files if "=" in p.parent.name]
             for v in vals:
-                if not MARKET_RE.match(v):
-                    issues.append(Issue(tid, "ERROR", "partition_value", f"'{v}' is not a lowercase slug"))
+                if not MARKET_RE.match(v) or v in YAML_BOOLEANS:
+                    issues.append(Issue(tid, "ERROR", "partition_value", f"'{v}' is not a valid partition (a YAML boolean? quote `no` for Norway)"))
             if len(vals) != len(files):
                 issues.append(Issue(tid, "ERROR", "layout", "file outside a partition directory"))
         # --- 2. grain uniqueness

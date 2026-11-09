@@ -160,7 +160,7 @@ without thinking about frequency and `available_at`.
 - **grain** (unique key): `market, series_id, date`
 - **time**: column `date` (reference_period_end); available: available_at; see macro_series_meta.lag_days; point-in-time safe: approximately: values are the latest revised vintage, not first release
 - **refresh**: live - `dh refresh macro_series`
-- **sources**: `fred`, `worldbank`, `worldbank_pinksheet`, `bis`, `ecb`, `eurostat`, `bls`, `nyfed`, `boc`, `boe`, `vndirect_widata_snapshot`, `treasury`
+- **sources**: `fred`, `oecd`, `worldbank`, `worldbank_pinksheet`, `bis`, `ecb`, `eurostat`, `bls`, `nyfed`, `boc`, `boe`, `vndirect_widata_snapshot`, `treasury`
 - **see also**: `macro_series_meta`, `yield_curve_1d`, `policy_rate_decisions`
 
 | column | type | unit | meaning |

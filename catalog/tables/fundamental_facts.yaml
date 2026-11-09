@@ -1,0 +1,32 @@
+id: fundamental_facts
+title: Financial statement facts (long format)
+domain: fundamentals
+description: |
+  Every number from a financial statement or ratio table as one row: (market, symbol, concept, period, value).
+  `concept` codes are explained in `fundamental_concepts` (statement, English/local names, standard_concept mapping).
+  US rows come from SEC XBRL company facts WITH the real filing time; Vietnamese rows come from VNDirect and have NO
+  a vendor creation timestamp as available_at where plausible - see the point-in-time skill for the lag rule.
+partition: market
+grain: [market, symbol, concept, period_end, period_start, fiscal_period, basis, accession]
+columns: [market, symbol, concept, period_start, period_end, fiscal_year, fiscal_period, basis, value, currency, filed_at, available_at, revised_at, form, accession]
+column_notes:
+  period_end: "Last day of the period. Balance-sheet items are instants at period_end."
+  period_start: "Flow facts only (SEC). duration = period_end - period_start (3 months quarter, 6/9-month YTD, 12 months FY)."
+  basis: "us: 10-K | 10-Q | 20-F | 40-F (+/A amended). vn: QUARTER | QUARTER2 | ANNUAL | ANNUAL2 | results_announcement. Pick ONE basis per analysis."
+  available_at: "us: the SEC acceptance time of the filing. vn: the vendor's createdDate (median 30 days after period end) when it is plausible (0-120 days after period_end), else null -> apply period_end + 45d quarterly / 90d annual. results_announcement rows carry the announcement date."
+  revised_at: "vn: vendor modifiedDate. A value with revised_at > available_at was restated; the stored value is the LATEST vintage."
+freq: event
+time: {column: period_end, kind: reference_period_end, available: "available_at when present, else period_end + lag (quarter 45d, year 90d)", pit_safe: "us yes; vn only with the lag rule"}
+sources: [sec_xbrl, vndirect, vietstock_snapshot]
+refresh: {mode: live, command: "dh refresh fundamental_facts"}
+caveats:
+  - "Restatements: the same (concept, period_end) can appear in several filings (different accession). For PIT use the latest row with available_at <= t (helper: dh.fundamentals_asof)."
+  - "vn mixes QUARTER (single quarter) and QUARTER2/ANNUAL2 (alternative consolidation basis) and analyst ESTIMATION rows were dropped on import. Keep ONE basis."
+  - "Units: SEC values in reporting currency units (USD), vn values in VND."
+nullable_ok: [available_at, filed_at, revised_at, form, accession, period_start]
+checks:
+  - {name: filing_after_period, violation: "filed_at IS NOT NULL AND filed_at::DATE < period_end", max_frac: 0.001}
+  - {name: end_not_before_start, violation: "period_start IS NOT NULL AND period_end < period_start", max_frac: 0.0}
+skills: [fundamentals, point-in-time, vietnam-market]
+tags: [financial statements, balance sheet, income statement, cash flow, sec, xbrl]
+see_also: [fundamental_concepts, fundamental_snapshot]

@@ -1,0 +1,16 @@
+id: macro_series_meta
+title: Macro series dictionary
+domain: macro
+description: "One row per series_id: what it measures, unit, frequency, source and the typical publication lag. Search it with `dh find`."
+grain: [series_id]
+columns: [series_id, market, name, topic, frequency, unit, seasonal_adj, lag_days, source, source_code, description]
+freq: static
+time: {column: null, kind: static}
+sources: [fred, worldbank, worldbank_pinksheet, bis, ecb, eurostat, bls, nyfed, boc, boe, vndirect_widata_snapshot]
+refresh: {mode: derived, command: "written together with macro_series"}
+nullable_ok: [description]
+checks:
+  - {name: has_observations, violation: "series_id NOT IN (SELECT series_id FROM macro_series)", max_frac: 0.0}
+skills: [macro]
+tags: [macro, dictionary]
+see_also: [macro_series]

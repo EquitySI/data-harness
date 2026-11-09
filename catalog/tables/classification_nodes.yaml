@@ -1,0 +1,14 @@
+id: classification_nodes
+title: Classification taxonomy nodes
+domain: reference
+description: "The nodes of each classification scheme (code, level, parent, English and local names). 185 ICB nodes for Vietnam."
+grain: [scheme, code]
+columns: [scheme, code, level, parent_code, name_en, name_local]
+freq: static
+time: {column: null, kind: static}
+sources: [vndirect]
+refresh: {mode: live, command: "dh refresh classification"}
+nullable_ok: [parent_code, name_local]
+skills: [equities, vietnam-market]
+tags: [icb, taxonomy]
+see_also: [classification]

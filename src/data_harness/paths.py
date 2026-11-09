@@ -1,0 +1,14 @@
+"""Where things live. No configuration: the code (catalog, skills) is the repository, the data is under ~/.cache/equitysi-dh."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]           # source checkout (editable install): catalog/, skills/, docs/
+HOME = Path.home() / ".cache" / "equitysi-dh"        # everything `make install` creates and `dh uninstall` removes
+DATA_DIR = HOME / "data"                             # the parquet lake, hive partitioned
+CACHE_DIR = HOME / "cache"                           # download scratch, logs
+STATS_FILE = HOME / "stats.json"                     # row counts / coverage of the local lake (dh stats)
+CATALOG_DIR = ROOT / "catalog"
+TABLES_DIR = CATALOG_DIR / "tables"
+COLUMNS_FILE = CATALOG_DIR / "columns.yaml"

@@ -1,0 +1,18 @@
+id: fundamental_snapshot
+title: Current valuation/quality snapshot (Yahoo)
+domain: fundamentals
+description: "A cross-section of today's valuation and quality metrics for listed equities (Yahoo `info`). Each refresh adds a new snapshot_date; history before the first snapshot does NOT exist."
+partition: market
+grain: [market, symbol, snapshot_date]
+columns: [market, symbol, snapshot_date, market_cap, enterprise_value, pe_trailing, pe_forward, ps_ratio, ev_to_ebitda, profit_margin, operating_margin, roe, roa, debt_to_equity, dividend_yield, free_cashflow, beta]
+freq: snap
+time: {column: snapshot_date, kind: snapshot, available: "snapshot_date", pit_safe: "only from snapshot_date onwards"}
+sources: [yahoo]
+refresh: {mode: live, command: "dh refresh fundamental_snapshot"}
+caveats:
+  - "NOT usable for historical backtests: the metrics are as of snapshot_date."
+  - "Rates are ratios (0.25 = 25%) except pe_*, ev_to_ebitda, beta which are multiples."
+nullable_ok: [pe_trailing, pe_forward, ev_to_ebitda, roe, roa, debt_to_equity, free_cashflow, beta, dividend_yield, profit_margin, operating_margin, ps_ratio, enterprise_value]
+skills: [fundamentals]
+tags: [screening, valuation, snapshot]
+see_also: [fundamental_facts]

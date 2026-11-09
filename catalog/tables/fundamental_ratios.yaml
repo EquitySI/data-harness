@@ -1,0 +1,18 @@
+id: fundamental_ratios
+title: Vendor-computed fundamental ratios
+domain: fundamentals
+description: "Ratios (P/E, P/B, ROE, margins, ...) computed by the vendor per report. `concept` is the ratio code, described in fundamental_concepts with statement='ratio'."
+partition: market
+grain: [market, symbol, concept, date]
+columns: [market, symbol, concept, date, value]
+column_notes:
+  date: "Computation date from the vendor (NOT the fiscal period end). Valuation ratios (P/E, P/B, market cap) are daily; the others are refreshed quarterly."
+freq: event
+time: {column: date, kind: observation_day, available: "date (vendor computed it that day)", pit_safe: "yes for date >= the filing; the vendor may recompute history"}
+sources: [vndirect]
+refresh: {mode: live, command: "dh refresh fundamental_ratios"}
+caveats:
+  - "Ratios that embed price (P/E, P/B, market cap) are as of `date`, not of the fiscal period."
+skills: [fundamentals, vietnam-market]
+tags: [ratios, valuation]
+see_also: [fundamental_facts, fundamental_concepts]

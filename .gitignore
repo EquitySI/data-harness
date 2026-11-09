@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.cache/
+*.egg-info/
+dist/
+.DS_Store
+*.log
+.env
+# the data lake lives in ~/.cache/equitysi-dh (make install), never in the repository
+data/

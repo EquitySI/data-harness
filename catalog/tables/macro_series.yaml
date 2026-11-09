@@ -1,0 +1,28 @@
+id: macro_series
+title: Macro and cross-sectional time series (long format)
+domain: macro
+description: |
+  Every macroeconomic / rates / monetary / trade series of every country in ONE long table: (market, series_id, date, value).
+  What a series is (name, unit, frequency, source code, publication lag) lives in `macro_series_meta`. Find series with
+  `dh find "<words>"`. Frequencies mix (daily rates, monthly CPI, annual World Bank); never join two series on `date`
+  without thinking about frequency and `available_at`.
+partition: market
+grain: [market, series_id, date]
+columns: [market, series_id, date, value, available_at]
+column_notes:
+  date: "Reference-period END for flow/index series (CPI for March -> 2026-03-31); the observation day for market rates."
+  available_at: "Real publication instant when the source gives one; otherwise date + macro_series_meta.lag_days at 00:00 (an approximation, marked in meta)."
+freq: mixed
+time: {column: date, kind: reference_period_end, available: "available_at; see macro_series_meta.lag_days", pit_safe: "approximately: values are the latest revised vintage, not first release"}
+sources: [fred, worldbank, worldbank_pinksheet, bis, ecb, eurostat, bls, nyfed, boc, boe, vndirect_widata_snapshot, treasury]
+refresh: {mode: live, command: "dh refresh macro_series"}
+caveats:
+  - "FRED/World Bank/BIS/ECB serve REVISED data, not real-time vintages. GDP, payrolls and CPI can change after first release."
+  - "available_at is an estimate (date + lag). For backtests that must be conservative, add margin."
+  - "vn.* series migrated from a vendor snapshot are not refreshed automatically."
+checks:
+  - {name: has_meta, violation: "series_id NOT IN (SELECT series_id FROM macro_series_meta)", max_frac: 0.0}
+nullable_ok: []
+skills: [macro, point-in-time, vietnam-market]
+tags: [macro, rates, cpi, gdp, unemployment, policy rate]
+see_also: [macro_series_meta, yield_curve_1d, policy_rate_decisions]

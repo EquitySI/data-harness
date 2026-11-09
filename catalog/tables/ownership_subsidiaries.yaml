@@ -1,0 +1,15 @@
+id: ownership_subsidiaries
+title: Subsidiaries, associates, affiliates, auditors
+domain: structure
+description: "Corporate relations of listed companies as disclosed in annual reports (subsidiary, associate, joint venture, auditor)."
+partition: market
+grain: [market, symbol, relation_type, relation_name, effective_date]
+columns: [market, symbol, relation_type, relation_name, relation_name_local, relation_id, effective_date, fiscal_year, ownership_pct, investment_capital, unit]
+freq: event
+time: {column: effective_date, kind: effective, available: "no disclosure time; annual report season, assume effective_date + 90d", pit_safe: "approximately"}
+sources: [vndirect]
+refresh: {mode: live, command: "dh refresh ownership_subsidiaries"}
+nullable_ok: [relation_name_local, ownership_pct, investment_capital, relation_id, unit, fiscal_year, effective_date]
+skills: [vietnam-market]
+tags: [subsidiaries, affiliates, network]
+see_also: [ownership_holders, ownership_network_edges]

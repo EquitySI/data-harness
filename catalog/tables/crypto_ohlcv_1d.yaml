@@ -1,0 +1,25 @@
+id: crypto_ohlcv_1d
+title: Crypto daily OHLCV
+domain: prices
+description: |
+  Daily bars of crypto assets quoted in USD(T). Two sources: Yahoo (symbol BTC-USD, USD) and Binance spot
+  (symbol BTCUSDT, richer volume fields). Both appear in `instruments` with their `source`; do not mix them in one series.
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, open, high, low, close, adj_close, volume, quote_volume, trades, taker_buy_volume]
+freq: 1d
+nullable_ok: [quote_volume, trades, taker_buy_volume, adj_close]
+time: {column: date, kind: session_date, available: "after 00:00 UTC of date+1 (the daily bar covers date 00:00-24:00 UTC)", pit_safe: true}
+sources: [yahoo, binance]
+refresh: {mode: live, command: "dh refresh crypto_ohlcv_1d"}
+caveats:
+  - "24/7 market: date is the UTC day. Align to equity sessions by date with care (weekends exist)."
+  - "quote_volume/trades/taker_buy_volume exist only for Binance symbols."
+  - "Survivorship: only coins that are listed today."
+checks:
+  - {name: ohlc_high_ge_low, violation: "high < low", max_frac: 0.002}
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'crypto'"}
+skills: [fx-crypto]
+tags: [crypto, bitcoin, binance]
+see_also: [instruments]

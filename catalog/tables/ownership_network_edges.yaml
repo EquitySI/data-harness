@@ -1,0 +1,17 @@
+id: ownership_network_edges
+title: Corporate ownership network - edges (derived snapshot)
+domain: structure
+description: "Directed edges built from ownership_holders + ownership_subsidiaries. Snapshot of CURRENT structure, not point-in-time."
+partition: market
+grain: [market, source_id, target_id, relationship_type]
+columns: [market, source_id, source_name, source_type, target_id, target_name, target_type, relationship_type, ownership_pct, capital_value_vnd, effective_date, weight, is_directed]
+freq: snap
+time: {column: effective_date, kind: effective, available: "snapshot", pit_safe: false}
+sources: [derived]
+refresh: {mode: derived, command: "dh refresh ownership_network_edges"}
+nullable_ok: [capital_value_vnd, effective_date]
+caveats:
+  - "Not PIT: use only for cross-sectional/graph features of the present, never in a historical backtest."
+skills: [vietnam-market]
+tags: [network, graph, ownership]
+see_also: [ownership_network_nodes]

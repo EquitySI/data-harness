@@ -1,0 +1,19 @@
+id: capital_events
+title: Capital events (rights, bonus shares, issuance, charter capital)
+domain: events
+description: "Share issuance and charter-capital events of Vietnamese listed companies, with disclosure, effective, trading-start and actual execution dates."
+partition: market
+grain: [market, symbol, event_id]
+columns: [market, symbol, event_id, event_type, type_desc, note, price, ratio, number_of_shares, available_at, effective_date, trading_start_date, actual_date]
+column_notes:
+  available_at: "Disclosure date at 00:00 UTC (date precision only; the intraday time is not in the source)."
+freq: event
+time: {column: effective_date, kind: effective, available: "available_at", pit_safe: true}
+sources: [vndirect]
+refresh: {mode: live, command: "dh refresh capital_events"}
+nullable_ok: [price, ratio, number_of_shares, effective_date, trading_start_date, actual_date, note]
+caveats:
+  - "effective_date can be in the future (planned events) up to 2036; filter on actual_date IS NOT NULL for executed events."
+skills: [vietnam-market, equities]
+tags: [rights issue, bonus shares, charter capital]
+see_also: [corporate_actions, free_float]

@@ -1,0 +1,16 @@
+id: policy_rate_decisions
+title: Central-bank policy rate decisions
+domain: events
+description: "One row per policy decision with the exact announcement instant (UTC), effective date, and the rate before/after. Currently Fed FOMC."
+partition: market
+grain: [market, bank, meeting_date]
+columns: [market, bank, meeting_date, available_at, effective_date, action, change_bps, rate_before, rate_after, rate_low_after, title, url]
+freq: event
+time: {column: meeting_date, kind: event, available: "available_at (official release instant, UTC)", pit_safe: true}
+sources: [federalreserve.gov, fred]
+refresh: {mode: derived, command: "dh refresh policy_rate_decisions (needs central_bank_comms and macro_series)"}
+checks:
+  - {name: available_before_effective, violation: "available_at::DATE > effective_date", max_frac: 0.0}
+skills: [macro, point-in-time]
+tags: [fomc, fed, rate decision]
+see_also: [central_bank_comms, macro_series]

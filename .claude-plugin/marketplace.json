@@ -1,0 +1,17 @@
+{
+  "name": "dh-skills",
+  "owner": {
+    "name": "EquitySI"
+  },
+  "metadata": {
+    "description": "data-harness skills"
+  },
+  "plugins": [
+    {
+      "name": "dh",
+      "source": "./",
+      "description": "Uniform multi-market data lake as agent skills: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows and text, with download/update scripts and point-in-time joins. Start with /dh. Every other skill is /dh:<skill>.",
+      "category": "development"
+    }
+  ]
+}

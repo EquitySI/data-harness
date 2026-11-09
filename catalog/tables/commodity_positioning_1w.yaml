@@ -1,0 +1,30 @@
+id: commodity_positioning_1w
+title: Commodity futures positioning by trader class (CFTC Disaggregated Futures-Only)
+domain: flows
+description: |
+  Weekly long/short positions of producers/merchants (commercial hedgers), swap dealers, managed money (CTAs and hedge funds),
+  other reportables and small traders in US-listed physical commodity futures: crude oil (WTI, Brent), natural gas (Henry Hub),
+  gasoline, heating oil, gold, silver, copper, platinum, grains, softs, livestock, dairy and power/gas basis contracts.
+  `date` is the Tuesday the positions are measured at; the public release is the following Friday (available_at).
+  The financial-futures twin (equity indices, rates, FX) is `positioning_1w`.
+partition: market
+grain: [market, contract_code, date]
+columns: [market, contract_code, date, available_at, contract, commodity, commodity_group, open_interest, prod_merc_long, prod_merc_short, swap_long, swap_short, m_money_long, m_money_short, other_rept_long, other_rept_short, nonrept_long, nonrept_short]
+column_notes:
+  commodity: "Contract name without the exchange suffix, e.g. 'WTI-PHYSICAL', 'GOLD', 'NATURAL GAS'."
+  commodity_group: "Derived keyword grouping: energy / metals / grains / softs / livestock / other. Check `contract` when it matters."
+  m_money_long: "Managed money = the speculative class; net = m_money_long - m_money_short."
+freq: 1w
+time: {column: date, kind: reference_period_end, available: "available_at = date + 3 days 20:30 UTC (Friday 15:30 New York)", pit_safe: true}
+sources: [cftc]
+refresh: {mode: live, command: "dh refresh commodity_positioning_1w"}
+nullable_ok: [commodity, commodity_group, other_rept_long, other_rept_short, nonrept_long, nonrept_short, swap_long, swap_short, prod_merc_long, prod_merc_short, m_money_long, m_money_short]
+caveats:
+  - "Holidays delay the release by a day or more; available_at is the regular schedule, add 1 day margin for safety."
+  - "Contract names/codes change when exchanges re-list products; join to prices through the commodity name, not through the code."
+  - "Futures-only report (no options). Reportable positions only, so the classes do not add up to open interest."
+checks:
+  - {name: available_after_date, violation: "available_at::DATE < date", max_frac: 0.0}
+skills: [commodities, macro]
+tags: [cot, cftc, commodities, oil, gas, gold, positioning, managed money]
+see_also: [future_ohlcv_1d, positioning_1w, macro_series]

@@ -1,0 +1,19 @@
+id: classification
+title: Instrument classification (multi-level)
+domain: reference
+description: "Long table mapping each instrument to every level of a classification scheme (ICB 4 levels for Vietnam, GICS sector for US, vendor sector/industry elsewhere)."
+partition: market
+grain: [market, symbol, scheme, level]
+columns: [market, symbol, scheme, level, code, name_en, name_local]
+freq: snap
+time: {column: null, kind: snapshot}
+sources: [vndirect, wikipedia, yahoo]
+refresh: {mode: live, command: "dh refresh classification"}
+caveats:
+  - "Current classification only - companies change industry; no history. Do not use it to rebuild past sector weights without a caveat."
+nullable_ok: [name_local]
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'"}
+skills: [equities, vietnam-market]
+tags: [sector, industry, icb, gics]
+see_also: [classification_nodes, instruments]

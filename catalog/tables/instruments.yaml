@@ -1,0 +1,19 @@
+id: instruments
+title: Instrument master (symbol dictionary)
+domain: reference
+description: |
+  One row per (asset_class, market, symbol): name, exchange, currency, country, sector, industry, category. Replaces the
+  company/sector/country columns that used to be repeated on every price row. Search names with `dh find "<words>"`.
+grain: [asset_class, market, symbol]
+columns: [asset_class, market, symbol, name, name_local, exchange, currency, country, sector, industry, category, base, quote, isin, listed_date, status, source]
+freq: static
+time: {column: null, kind: static}
+sources: [yahoo, vndirect, binance, wikipedia]
+refresh: {mode: derived, command: "updated by every price refresh"}
+nullable_ok: [name_local, base, quote, isin, listed_date, industry, category, exchange, status, country, sector, currency]
+caveats:
+  - "sector/industry here are a convenience copy. The authoritative multi-level scheme is in `classification`."
+  - "Membership is as of the last refresh; delisted names are missing from the Yahoo universes (survivorship)."
+skills: [dh, catalog]
+tags: [symbols, tickers, universe, names]
+see_also: [classification, index_membership]

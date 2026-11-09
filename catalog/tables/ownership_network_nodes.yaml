@@ -1,0 +1,15 @@
+id: ownership_network_nodes
+title: Corporate ownership network - nodes (derived snapshot)
+domain: structure
+description: "Nodes of the ownership graph with degree and PageRank centrality. Snapshot, not PIT."
+partition: market
+grain: [market, node_id]
+columns: [market, node_id, node_name, node_type, sector, in_degree, out_degree, total_degree, pagerank]
+freq: snap
+time: {column: null, kind: snapshot}
+sources: [derived]
+refresh: {mode: derived, command: "dh refresh ownership_network_edges"}
+nullable_ok: [sector]
+skills: [vietnam-market]
+tags: [network, centrality]
+see_also: [ownership_network_edges]

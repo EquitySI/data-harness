@@ -1,0 +1,21 @@
+id: text_posts
+title: Public text posts (social, forums, Q&A)
+domain: text
+description: |
+  Raw public posts from several sources in one schema: truth_social (Donald Trump), hackernews (finance-related stories),
+  mastodon (finance hashtags), stackexchange_money / _economics / _quant. Partitioned by `source`.
+partition: source
+grain: [source, post_id]
+columns: [source, post_id, available_at, date, author, title, text, url, lang, tags, matched_query, score, n_replies, n_reposts, n_views, n_answers, has_media]
+freq: event
+time: {column: date, kind: publication, available: "available_at (UTC)", pit_safe: true}
+sources: [truth_social_archive, hn_algolia, mastodon, stackexchange]
+refresh: {mode: live, command: "dh refresh text_posts"}
+nullable_ok: [author, title, text, url, lang, tags, matched_query, matched_query, score, n_replies, n_reposts, n_views, n_answers, has_media]
+caveats:
+  - "Engagement counters (score, replies, reposts) are as of download time, not as of posting time: do not use them as features at post time."
+  - "Posts can be deleted at the source later; the archive is a one-time capture."
+  - "Selection: hackernews/mastodon were collected with finance keyword queries (`tags` records which)."
+skills: [events-text]
+tags: [nlp, sentiment, trump, hackernews, mastodon, social]
+see_also: [central_bank_comms, filings]

@@ -1,0 +1,23 @@
+id: index_membership
+title: Index membership snapshots
+domain: reference
+description: |
+  Constituent lists of indices as dated snapshots: for each (index, effective_date) the full list of symbols.
+  Vietnam: exchange basket-change notices (VN30, VNX50, HNX30 ...) with the true announcement time. Other markets: today's
+  constituent list from public sources with effective_date = snapshot day (history is NOT implied).
+partition: market
+grain: [market, index, symbol, effective_date]
+columns: [market, index, symbol, effective_date, available_at, available_basis, quality, source]
+column_notes:
+  effective_date: "As-of key. The list is valid from this date until the next snapshot of the same index."
+freq: event
+time: {column: effective_date, kind: effective, available: "available_at; null -> assume effective_date", pit_safe: true}
+sources: [hnx_vsd_notices, wikipedia]
+refresh: {mode: mixed, command: "dh refresh index_membership"}
+nullable_ok: [available_at, available_basis, quality]
+caveats:
+  - "For us/gb/de/... only the CURRENT list exists: backtests that start earlier suffer survivorship bias."
+  - "Some vn snapshots are 'variable_count_unverified_completeness' in the source; membership may be partial."
+skills: [indices-etf-factors, point-in-time, vietnam-market]
+tags: [constituents, basket, vn30, s&p500]
+see_also: [free_float, instruments]

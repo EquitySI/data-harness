@@ -1,0 +1,617 @@
+"""`dh refresh <table...>`: re-download live sources into the catalog tables.
+
+Incremental by default (last stored date - 7 days per symbol; new symbols get their full history); `--full` re-downloads all.
+`--only a,b` restricts a job to some sources / markets (e.g. `--only vn`, `--only us,jp`, `--only worldbank,bis`).
+Side effects are documented per job: price jobs also update `instruments`, `corporate_actions`, `classification`, `index_membership`.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime, timedelta, timezone
+
+import polars as pl
+
+from . import store, universe
+from .catalog import build_stats
+from .refdata import iso, norm_sector, yahoo_market
+from .sources import binance, community, macro, sec, vnd, yahoo
+from .universe import MARKET_CURRENCY
+
+START_EQUITY = "2010-01-01"   # equities / ETFs: 16+ years keeps the biggest partition under ~80 MB
+START_LONG = None              # indices, FX, futures, crypto: full vendor history
+DEEP_N = 400                   # Vietnamese stocks that get flows / ownership / fundamentals (most liquid)
+US_FACTS_N = 150               # US companies with XBRL fundamentals
+OVERLAP_DAYS = 7
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def _want(only, *labels) -> bool:
+    return only is None or any(l in only for l in labels)
+
+
+def _exists(table: str) -> bool:
+    return bool(store.partition_files(table))
+
+
+def purge_incomplete() -> None:
+    """Remove bars dated today (UTC) or later from price tables: they may be partial (the vendor serves forming candles)."""
+    today = datetime.now(timezone.utc).date()
+    for t in ("equity_ohlcv_1d", "index_ohlcv_1d", "etf_ohlcv_1d", "fx_ohlcv_1d", "future_ohlcv_1d", "crypto_ohlcv_1d", "corporate_actions"):
+        for f in store.partition_files(t):
+            df = pl.read_parquet(f)
+            mx = df["date"].max() if "date" in df.columns and df.height else None
+            if mx is not None and mx >= today:
+                kept = df.filter(pl.col("date") < today)
+                if kept.is_empty():
+                    f.unlink()
+                    if not any(f.parent.iterdir()):
+                        f.parent.rmdir()
+                else:
+                    kept.write_parquet(f, compression="zstd", statistics=True, row_group_size=262_144)
+                log(f"  purged {df.height - kept.height} incomplete rows from {t}/{f.parent.name}")
+
+
+# ----------------------------------------------------------------------------------------------- helpers
+def _last_dates(table: str, col: str = "date") -> dict[tuple[str, str], date]:
+    if not _exists(table):
+        return {}
+    d = store.scan(table, columns=["market", "symbol", col]).group_by("market", "symbol").agg(pl.col(col).max()).collect()
+    return {(r["market"], r["symbol"]): r[col] for r in d.iter_rows(named=True)}
+
+
+def _merge_instruments(new: pl.DataFrame) -> None:
+    """Upsert instrument rows; new non-null fields win, old values are kept where new is null."""
+    spec = store.spec_of("instruments")
+    new = store.conform(new, spec, strict=False)
+    if _exists("instruments"):
+        old = store.load("instruments")
+        both = pl.concat([new.with_columns(pl.lit(0).alias("_p")), old.with_columns(pl.lit(1).alias("_p"))]).sort("_p")
+        keys = spec.grain
+        both = both.group_by(keys, maintain_order=True).agg([pl.col(c).drop_nulls().first() for c in spec.names if c not in keys])
+        new = both
+    store.write_table("instruments", new, mode="replace")
+
+
+def _rebuild_gics() -> None:
+    inst = store.load("instruments").filter((pl.col("asset_class") == "equity") & (pl.col("market") != "vn") & pl.col("sector").is_not_null())
+    cls = inst.select("market", "symbol", pl.lit("gics").alias("scheme"), pl.lit(1, dtype=pl.Int32).alias("level"), pl.col("sector").alias("code"),
+                      pl.col("sector").alias("name_en"), pl.lit(None, dtype=pl.String).alias("name_local"))
+    store.write_table("classification", cls, mode="upsert")
+
+
+def _write_prices(table: str, bars: pl.DataFrame, market_of: dict[str, str]) -> None:
+    if bars.is_empty():
+        return
+    df = bars.with_columns(pl.col("symbol").replace_strict(market_of, default=None).alias("market")).drop_nulls("market")
+    df = df.filter(pl.col("close").is_not_null())
+    if table != "future_ohlcv_1d":  # a zero/negative price is a vendor placeholder (e.g. VN ticker VNX 2013-2018), not a price; WTI futures can be negative
+        bad = df.filter(pl.col("close") <= 0).height
+        if bad:
+            log(f"  dropped {bad:,} bars with close <= 0 (vendor placeholders)")
+        df = df.filter(pl.col("close") > 0)
+    res = store.write_table(table, df, mode="upsert")
+    log(f"  -> {table}: +{res['rows']:,} rows in {len(res['partitions'])} partitions")
+
+
+def _download_yahoo(table: str, symbols: list[str], market_of: dict[str, str], *, full: bool, start_full: str | None) -> tuple[pl.DataFrame, pl.DataFrame, list[str]]:
+    """Incremental where possible: stored symbols from (last date - OVERLAP), unseen symbols from start_full."""
+    last = {} if full else _last_dates(table)
+    seen = {s: last[(market_of[s], s)] for s in symbols if (market_of.get(s), s) in last}
+    fresh = [s for s in symbols if s not in seen]
+    bars, acts, failed = [], [], []
+    if fresh:
+        log(f"  {len(fresh)} symbols: full history" + (f" from {start_full}" if start_full else ""))
+        b, a, f = yahoo.download(fresh, start=start_full, log=log)
+        bars.append(b); acts.append(a); failed += f
+    if seen:
+        start = (min(seen.values()) - timedelta(days=OVERLAP_DAYS)).isoformat()
+        log(f"  {len(seen)} symbols: incremental from {start}")
+        b, a, f = yahoo.download(list(seen), start=start, log=log)
+        bars.append(b); acts.append(a); failed += f
+    bars = [b for b in bars if not b.is_empty()]
+    acts = [a for a in acts if not a.is_empty()]
+    if failed:
+        log(f"  no data for {len(failed)} symbols: {failed[:12]}{'...' if len(failed) > 12 else ''}")
+    return (pl.concat(bars) if bars else yahoo.EMPTY_BARS), (pl.concat(acts) if acts else yahoo.EMPTY_ACTIONS), failed
+
+
+def _write_actions(acts: pl.DataFrame, market_of: dict[str, str]) -> None:
+    if acts.is_empty():
+        return
+    df = acts.with_columns(pl.col("symbol").replace_strict(market_of, default=None).alias("market")).drop_nulls("market")
+    res = store.write_table("corporate_actions", df, mode="upsert")
+    log(f"  -> corporate_actions: +{res['rows']:,} rows")
+
+
+# ------------------------------------------------------------------------------------------------- prices
+def refresh_equity(full: bool, only) -> None:
+    if _want(only, "yahoo", "global") or (only and any(k in only for k in universe.DEFAULT_LISTS + universe.OPTIONAL_LISTS)) or \
+            (only and any(len(o) == 2 and o != "vn" for o in only)) or only is None:
+        lists = list(universe.DEFAULT_LISTS) + [k for k in universe.OPTIONAL_LISTS if only and k in only]
+        log("equity: building universe (Wikipedia constituent lists + curated)")
+        uni, mem = universe.equity_universe(lists, log=log)
+        if _exists("instruments"):  # keep everything already in the lake
+            keep = store.load("instruments").filter((pl.col("asset_class") == "equity") & (pl.col("market") != "vn")).select("market", "symbol", "name", "sector")
+            uni = pl.concat([uni.with_columns(pl.lit(0).alias("_p")), keep.with_columns(pl.lit("lake").alias("source"), pl.lit(1).alias("_p"))],
+                            how="diagonal_relaxed").sort("_p").unique(["market", "symbol"], keep="first").drop("_p")
+        mk = [o for o in (only or []) if len(o) == 2 and o != "vn"]
+        if mk:
+            uni = uni.filter(pl.col("market").is_in(mk))
+        market_of = dict(zip(uni["symbol"], uni["market"]))
+        bars, acts, failed = _download_yahoo("equity_ohlcv_1d", uni["symbol"].to_list(), market_of, full=full, start_full=START_EQUITY)
+        _write_prices("equity_ohlcv_1d", bars, market_of)
+        _write_actions(acts, market_of)
+        got = set(bars["symbol"].unique().to_list()) if not bars.is_empty() else set()
+        inst = uni.filter(pl.col("symbol").is_in(list(got))).select(
+            pl.lit("equity").alias("asset_class"), "market", "symbol", "name",
+            pl.col("sector").map_elements(norm_sector, return_dtype=pl.String).alias("sector"),
+            pl.col("market").replace_strict(MARKET_CURRENCY, default=None).alias("currency"), pl.col("market").alias("country"),
+            pl.lit("yahoo").alias("source"))
+        _merge_instruments(inst)
+        _rebuild_gics()
+        if not mem.is_empty():
+            m = mem.filter(pl.col("symbol").is_in(list(got))).with_columns(
+                pl.lit(date.today()).alias("effective_date"), pl.lit(datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)).alias("available_at"),
+                pl.lit("current_constituents_snapshot").alias("available_basis"), pl.lit("wikipedia").alias("quality"), pl.lit("wikipedia").alias("source"))
+            r = store.write_table("index_membership", m, mode="upsert")
+            log(f"  -> index_membership: +{r['rows']:,} current-constituent rows")
+    if _want(only, "vn", "vndirect"):
+        refresh_vn_equity(full)
+
+
+def _vn_master(refresh: bool = True):
+    master, cls, nodes = vnd.stock_master(log=log)
+    return master, cls, nodes
+
+
+def refresh_vn_equity(full: bool) -> None:
+    log("equity (vn): stock master + ICB + prices for every HOSE/HNX/UPCOM ticker, listed and delisted")
+    master, cls, nodes = _vn_master()
+    inst = master.select(pl.lit("equity").alias("asset_class"), pl.lit("vn").alias("market"), "symbol", "name", "name_local", "exchange",
+                         pl.lit("VND").alias("currency"), pl.lit("vn").alias("country"), "sector", "industry", "isin", "listed_date", "status",
+                         pl.lit("vndirect").alias("source"))
+    _merge_instruments(inst)
+    store.write_table("classification", cls, mode="upsert")
+    store.write_table("classification_nodes", nodes.unique(["scheme", "code"]), mode="replace")
+    symbols = master["symbol"].to_list()
+    last = {} if full else _last_dates("equity_ohlcv_1d")
+    seen = {s: last[("vn", s)] for s in symbols if ("vn", s) in last}
+    fresh = [s for s in symbols if s not in seen]
+    frames = []
+    if fresh:
+        log(f"  dchart: {len(fresh)} symbols, full history")
+        frames.append(vnd.bars(fresh, log=log))
+    if seen:
+        start = (min(seen.values()) - timedelta(days=OVERLAP_DAYS)).isoformat()
+        log(f"  dchart: {len(seen)} symbols from {start}")
+        frames.append(vnd.bars(list(seen), start=start, log=log))
+    frames = [f for f in frames if not f.is_empty()]
+    if frames:
+        _write_prices("equity_ohlcv_1d", pl.concat(frames), {s: "vn" for s in symbols})
+
+
+def vn_deep_symbols(n: int = DEEP_N) -> list[str]:
+    """The n most liquid LISTED HOSE/HNX stocks by median traded value over the last 120 sessions (+ the symbols already deep in the lake)."""
+    px = store.scan("equity_ohlcv_1d", market="vn").filter(pl.col("date") >= date.today() - timedelta(days=200)).collect()
+    inst = store.load("instruments", asset_class="equity", market="vn").filter((pl.col("status") == "listed") & pl.col("exchange").is_in(["HOSE", "HNX"]))
+    liq = (px.join(inst.select("symbol"), on="symbol").with_columns((pl.col("close") * pl.col("volume")).alias("tv"))
+           .group_by("symbol").agg(pl.col("tv").median().alias("tv"), pl.len().alias("n")).filter(pl.col("n") >= 60).sort("tv", descending=True))
+    top = liq["symbol"].head(n).to_list()
+    legacy = set(store.scan("fundamental_facts", market="vn").select("symbol").unique().collect()["symbol"]) if _exists("fundamental_facts") else set()
+    return sorted(set(top) | legacy)
+
+
+def refresh_index(full: bool, only) -> None:
+    if _want(only, "yahoo", "global") or (only and any(len(o) == 2 and o != "vn" for o in only)):
+        y = universe.yaml_items("index")
+        mk = [o for o in (only or []) if len(o) == 2 and o != "vn"]
+        if mk:
+            y = y.filter(pl.col("market").is_in(mk))
+        market_of = dict(zip(y["symbol"], y["market"]))
+        log(f"index: {y.height} Yahoo indices")
+        bars, _, _ = _download_yahoo("index_ohlcv_1d", y["symbol"].to_list(), market_of, full=full, start_full=START_LONG)
+        _write_prices("index_ohlcv_1d", bars, market_of)
+        got = set(bars["symbol"].unique().to_list()) if not bars.is_empty() else set()
+        _merge_instruments(y.filter(pl.col("symbol").is_in(list(got))).with_columns(pl.lit("yahoo").alias("source")))
+    if _want(only, "vn", "vndirect"):
+        cands = ["VNINDEX", "VN30", "VN100", "VNALLSHARE", "VNMIDCAP", "VNSMALLCAP", "VNXALLSHARE", "VNX50", "VNDIAMOND", "VNFINLEAD",
+                 "VNFINSELECT", "VNSI", "HNX", "HNX30", "HNXINDEX", "UPCOM", "UPCOMINDEX", "VNCOND", "VNCONS", "VNENE", "VNFIN", "VNHEAL", "VNIND",
+                 "VNIT", "VNMAT", "VNREAL", "VNUTI"]
+        have = set(store.scan("index_ohlcv_1d", market="vn").select("symbol").unique().collect()["symbol"]) if _exists("index_ohlcv_1d") else set()
+        syms = sorted(set(cands) | have)
+        log(f"index (vn): {len(syms)} candidate indices via dchart")
+        last = {} if full else _last_dates("index_ohlcv_1d")
+        old = [s for s in syms if ("vn", s) in last]
+        new = [s for s in syms if ("vn", s) not in last]
+        fr = []
+        if new:
+            fr.append(vnd.bars(new, log=log))
+        if old:
+            fr.append(vnd.bars(old, start=(min(last[("vn", s)] for s in old) - timedelta(days=OVERLAP_DAYS)).isoformat(), log=log))
+        fr = [f for f in fr if not f.is_empty()]
+        if fr:
+            bars = pl.concat(fr)
+            _write_prices("index_ohlcv_1d", bars, {s: "vn" for s in syms})
+            names = {"VNINDEX": "VN-Index", "VN30": "VN30 Index", "HNX": "HNX-Index", "HNX30": "HNX30 Index", "UPCOM": "UPCoM-Index"}
+            _merge_instruments(pl.DataFrame([{"asset_class": "index", "market": "vn", "symbol": s, "name": names.get(s, f"{s} index"), "country": "vn",
+                                              "currency": "VND", "source": "vndirect"} for s in bars["symbol"].unique().to_list()]))
+
+
+def refresh_etf(full: bool, only) -> None:
+    if _want(only, "yahoo", "global", "us"):
+        y = universe.yaml_items("etf")
+        market_of = dict(zip(y["symbol"], y["market"]))
+        log(f"etf: {y.height} US-listed ETFs")
+        bars, acts, _ = _download_yahoo("etf_ohlcv_1d", y["symbol"].to_list(), market_of, full=full, start_full=START_EQUITY)
+        _write_prices("etf_ohlcv_1d", bars, market_of)
+        _write_actions(acts, market_of)
+        got = set(bars["symbol"].unique().to_list()) if not bars.is_empty() else set()
+        _merge_instruments(y.filter(pl.col("symbol").is_in(list(got))).with_columns(pl.lit("yahoo").alias("source"), pl.lit("us").alias("country")))
+    if _want(only, "vn", "vndirect") and _exists("instruments"):
+        etfs = store.load("instruments", asset_class="etf", market="vn")["symbol"].to_list()
+        if etfs:
+            log(f"etf (vn): {len(etfs)} ETFs via dchart")
+            last = {} if full else _last_dates("etf_ohlcv_1d")
+            start = "2000-01-01" if full or not any(("vn", s) in last for s in etfs) else (min(last[("vn", s)] for s in etfs if ("vn", s) in last) - timedelta(days=OVERLAP_DAYS)).isoformat()
+            _write_prices("etf_ohlcv_1d", vnd.bars(etfs, start=start, log=log), {s: "vn" for s in etfs})
+
+
+def _simple_yahoo(table: str, name: str, full: bool, only, extra_instr=None) -> None:
+    if not _want(only, "yahoo", "global"):
+        return
+    y = universe.yaml_items(name)
+    market_of = dict(zip(y["symbol"], y["market"]))
+    log(f"{table}: {y.height} Yahoo symbols")
+    bars, _, _ = _download_yahoo(table, y["symbol"].to_list(), market_of, full=full, start_full=START_LONG)
+    _write_prices(table, bars, market_of)
+    got = set(bars["symbol"].unique().to_list()) if not bars.is_empty() else set()
+    _merge_instruments(y.filter(pl.col("symbol").is_in(list(got))).with_columns(pl.lit("yahoo").alias("source")))
+
+
+def refresh_fx(full, only): _simple_yahoo("fx_ohlcv_1d", "fx", full, only)
+
+
+def refresh_future(full, only):
+    _simple_yahoo("future_ohlcv_1d", "future", full, only)
+    if _want(only, "vn", "vndirect"):
+        last = {} if full else _last_dates("future_ohlcv_1d")
+        start = "2017-01-01" if ("vn", "VN30F1M") not in last else (last[("vn", "VN30F1M")] - timedelta(days=OVERLAP_DAYS)).isoformat()
+        _write_prices("future_ohlcv_1d", vnd.bars(["VN30F1M"], start=start, log=log), {"VN30F1M": "vn"})
+
+
+def refresh_crypto(full: bool, only) -> None:
+    _simple_yahoo("crypto_ohlcv_1d", "crypto", full, only)
+    if _want(only, "binance"):
+        pairs = binance.top_usdt_pairs(100)
+        log(f"crypto: Binance spot, top {pairs.height} USDT pairs by 24h volume")
+        last = {} if full else _last_dates("crypto_ohlcv_1d")
+        syms = pairs["symbol"].to_list()
+        old = [s for s in syms if ("crypto", s) in last]
+        fr = [binance.klines([s for s in syms if s not in old], log=log)]
+        if old:
+            fr.append(binance.klines(old, start=(min(last[("crypto", s)] for s in old) - timedelta(days=OVERLAP_DAYS)).isoformat(), log=log))
+        bars = pl.concat([f for f in fr if not f.is_empty()])
+        _write_prices("crypto_ohlcv_1d", bars, {s: "crypto" for s in syms})
+        _merge_instruments(pairs.select(pl.lit("crypto").alias("asset_class"), pl.lit("crypto").alias("market"), "symbol", (pl.col("base") + "/USDT").alias("name"),
+                                        pl.col("base").alias("base"), pl.lit("USDT").alias("quote"), pl.lit("USDT").alias("currency"),
+                                        pl.lit("binance").alias("source")))
+
+
+def refresh_crypto_funding(full: bool, only) -> None:
+    pairs = binance.top_usdt_pairs(100)["symbol"].to_list()
+    log(f"crypto_funding_8h: {len(pairs)} perpetuals")
+    start = "2019-09-01"
+    if not full and _exists("crypto_funding_8h"):
+        mx = store.scan("crypto_funding_8h", columns=["available_at"]).select(pl.col("available_at").max()).collect().item()
+        start = (mx - timedelta(days=2)).date().isoformat()
+    df = binance.funding(pairs, start=start, log=log)
+    if not df.is_empty():
+        r = store.write_table("crypto_funding_8h", df.with_columns(pl.lit("crypto").alias("market")), mode="upsert")
+        log(f"  -> crypto_funding_8h: +{r['rows']:,} rows")
+
+
+# --------------------------------------------------------------------------------------- fundamentals
+def refresh_fundamental_snapshot(full: bool, only) -> None:
+    eq = store.load("instruments", asset_class="equity").filter(pl.col("market") != "vn")
+    syms = eq["symbol"].to_list()
+    log(f"fundamental_snapshot: Yahoo info for {len(syms)} equities")
+    info = yahoo.info(syms, log=log)
+    if info.is_empty():
+        return
+    mk = dict(zip(eq["symbol"], eq["market"]))
+    today = date.today()
+    snap = info.with_columns(pl.col("symbol").replace_strict(mk, default=None).alias("market"), pl.lit(today).alias("snapshot_date")).drop_nulls("market")
+    r = store.write_table("fundamental_snapshot", snap.select([c for c in store.spec_of("fundamental_snapshot").names if c in snap.columns]), mode="upsert")
+    log(f"  -> fundamental_snapshot: +{r['rows']:,} rows")
+    inst = snap.select(pl.lit("equity").alias("asset_class"), "market", "symbol", "name",
+                       pl.col("sector").map_elements(norm_sector, return_dtype=pl.String).alias("sector"), "industry",
+                       pl.col("country").map_elements(lambda c: iso(c), return_dtype=pl.String).alias("country"), "exchange",
+                       pl.lit("yahoo").alias("source"))
+    # keep curated/wikipedia GICS sector if present: _merge_instruments lets the new non-null win, so only fill gaps
+    cur = store.load("instruments", asset_class="equity").select("market", "symbol", pl.col("sector").alias("sector_old"), pl.col("name").alias("name_old"))
+    inst = inst.join(cur, on=["market", "symbol"], how="left").with_columns(pl.coalesce("sector_old", "sector").alias("sector"),
+                                                                            pl.coalesce("name_old", "name").alias("name")).drop("sector_old", "name_old")
+    _merge_instruments(inst)
+    _rebuild_gics()
+
+
+def refresh_fundamentals_us(full: bool, only) -> None:
+    ciks = sec.cik_map()
+    members = store.load("index_membership", market="us", index="SPX") if _exists("index_membership") else pl.DataFrame()
+    snap = store.load("fundamental_snapshot", market="us") if _exists("fundamental_snapshot") else pl.DataFrame()
+    if not snap.is_empty():
+        snap = snap.sort("snapshot_date").unique("symbol", keep="last")
+        pool = snap.join(members.select("symbol").unique(), on="symbol") if not members.is_empty() else snap
+        syms = pool.sort("market_cap", descending=True, nulls_last=True)["symbol"].head(US_FACTS_N).to_list()
+    else:
+        syms = sorted(members["symbol"].unique().to_list())[:US_FACTS_N]
+    cmap = {s: ciks[s.upper()] for s in syms if s.upper() in ciks}
+    log(f"fundamental_facts (us): SEC XBRL company facts for {len(cmap)} companies")
+    f = sec.company_facts(cmap, log=log)
+    if f.is_empty():
+        return
+    f = f.with_columns(pl.lit("us").alias("market"))
+    r = store.write_table("fundamental_facts", f, mode="upsert")
+    log(f"  -> fundamental_facts: +{r['rows']:,} rows")
+    store.write_table("fundamental_concepts", sec.concept_table(), mode="upsert")
+
+
+def refresh_fundamentals_vn(full: bool, only) -> None:
+    deep = vn_deep_symbols()
+    log(f"fundamental_facts / ratios (vn): {len(deep)} stocks")
+    store.write_table("fundamental_concepts", vnd.statement_taxonomy(log=log), mode="upsert" if True else "replace")
+    st = vnd.statements(deep, log=log)
+    if not st.is_empty():
+        # replace the vn partition's statement rows entirely (vendor restates history); keep results_announcement rows
+        old = store.load("fundamental_facts", market="vn").filter(pl.col("basis") == "results_announcement") if _exists("fundamental_facts") else pl.DataFrame()
+        st = st.with_columns(pl.lit("vn").alias("market"))
+        if not old.is_empty():
+            st = pl.concat([store.conform(st, store.spec_of("fundamental_facts")), old], how="vertical_relaxed")
+        store.write_table("fundamental_facts", st, mode="replace")
+        log(f"  -> fundamental_facts (vn): {st.height:,} rows; available_at from vendor createdDate for "
+            f"{st.filter(pl.col('available_at').is_not_null()).height:,}")
+    ratio_codes = store.load("fundamental_concepts", market="vn", statement="ratio")["concept"].to_list()
+    rt = vnd.ratios(deep, ratio_codes, log=log)
+    if not rt.is_empty():
+        store.write_table("fundamental_ratios", rt.with_columns(pl.lit("vn").alias("market")), mode="replace")
+        log(f"  -> fundamental_ratios (vn): {rt.height:,} rows")
+
+
+# ------------------------------------------------------------------------------------------ VN flows etc.
+def _vn_flow(table: str, fn, full: bool, label: str) -> None:
+    deep = vn_deep_symbols()
+    log(f"{table}: {len(deep)} stocks")
+    df = fn(deep, log=log)
+    if not df.is_empty():
+        r = store.write_table(table, df.with_columns(pl.lit("vn").alias("market")), mode="upsert" if not full else "replace")
+        log(f"  -> {table}: {r['rows']:,} rows")
+
+
+def refresh_foreign_flow(full, only): _vn_flow("foreign_flow_1d", vnd.foreign_flow, full, "foreign")
+def refresh_order_flow(full, only): _vn_flow("order_flow_1d", vnd.order_flow, full, "order")
+def refresh_ownership_holders(full, only): _vn_flow("ownership_holders", vnd.holders, True, "holders")
+def refresh_ownership_subsidiaries(full, only): _vn_flow("ownership_subsidiaries", vnd.relations, True, "relations")
+def refresh_capital_events(full, only): _vn_flow("capital_events", vnd.capital_events, full, "events")
+
+
+def refresh_ownership_network(full, only) -> None:
+    from .build.network import build
+
+    edges, nodes = build()
+    store.write_table("ownership_network_edges", edges, mode="replace")
+    store.write_table("ownership_network_nodes", nodes, mode="replace")
+    log(f"  -> ownership_network: {edges.height:,} edges, {nodes.height:,} nodes")
+
+
+# ----------------------------------------------------------------------------------------- macro & events
+def refresh_yield_curve(full, only) -> None:
+    df = macro.treasury_curves(1990 if full or not _exists("yield_curve_1d") else date.today().year - 1, log=log)
+    if not df.is_empty():
+        r = store.write_table("yield_curve_1d", df, mode="upsert")
+        log(f"  -> yield_curve_1d: +{r['rows']:,} rows")
+
+
+def refresh_factor_returns(full, only) -> None:
+    df = macro.french_factors(log=log)
+    if not df.is_empty():
+        r = store.write_table("factor_returns_1d", df, mode="replace")
+        log(f"  -> factor_returns_1d: {r['rows']:,} rows")
+
+
+def refresh_positioning(full, only) -> None:
+    df = macro.cftc_tff(2010 if full or not _exists("positioning_1w") else date.today().year - 1, log=log)
+    if not df.is_empty():
+        r = store.write_table("positioning_1w", df, mode="upsert")
+        log(f"  -> positioning_1w: +{r['rows']:,} rows")
+
+
+def refresh_commodity_positioning(full, only) -> None:
+    df = macro.cftc_disaggregated(2010 if full or not _exists("commodity_positioning_1w") else date.today().year - 1, log=log)
+    if not df.is_empty():
+        r = store.write_table("commodity_positioning_1w", df, mode="upsert")
+        log(f"  -> commodity_positioning_1w: +{r['rows']:,} rows")
+
+
+MACRO_PROVIDERS = {"worldbank": macro.worldbank, "bis": macro.bis, "ecb": macro.ecb, "eurostat": macro.eurostat, "bls": macro.bls,
+                   "nyfed": macro.nyfed, "boc": macro.boc, "boe": macro.boe, "pinksheet": macro.pinksheet, "fred": macro.fred}
+
+
+def refresh_macro(full, only) -> None:
+    obs_all, meta_all = [], []
+    for name, fn in MACRO_PROVIDERS.items():
+        if not _want(only, name):
+            continue
+        log(f"macro: {name}")
+        try:
+            o, m = fn(log=log)
+        except Exception as e:
+            log(f"  ! {name} failed: {type(e).__name__}: {str(e)[:120]}")
+            continue
+        if not o.is_empty():
+            obs_all.append(o)
+            meta_all.append(m)
+            log(f"  {name}: {o['series_id'].n_unique():,} series, {o.height:,} observations")
+    if not obs_all:
+        return
+    obs = pl.concat(obs_all).unique(["market", "series_id", "date"], keep="last")
+    meta = pl.concat([m.select([pl.col(c).cast(pl.Int32 if c == "lag_days" else pl.String) for c in macro.META_COLS]) for m in meta_all]).unique("series_id", keep="last")
+    # a series must have a dictionary row and vice versa
+    meta = macro.prettify_names(meta.join(obs.select("series_id").unique(), on="series_id", how="semi"))
+    store.write_table("macro_series_meta", meta, mode="upsert")
+    r = store.write_table("macro_series", obs, mode="upsert")
+    log(f"  -> macro_series: +{r['rows']:,} observations in {len(r['partitions'])} markets; meta +{meta.height:,}")
+    prune_macro_meta()
+
+
+def prune_macro_meta() -> None:
+    """macro_series_meta must describe exactly the series that have observations."""
+    have = store.scan("macro_series", columns=["series_id"]).select("series_id").unique().collect()
+    m = store.load("macro_series_meta")
+    kept = macro.prettify_names(m.join(have, on="series_id", how="semi"))
+    if kept.height != m.height or kept["name"].to_list() != m["name"].to_list():
+        store.write_table("macro_series_meta", kept, mode="replace")
+        log(f"  pruned {m.height - kept.height} meta rows without observations")
+
+
+def refresh_filings(full, only) -> None:
+    ciks = sec.cik_map()
+    members = store.load("index_membership", market="us", index="SPX")["symbol"].unique().to_list() if _exists("index_membership") else []
+    syms = members or store.load("instruments", asset_class="equity", market="us")["symbol"].to_list()
+    cmap = {s: ciks[s.upper()] for s in syms if s.upper() in ciks}
+    log(f"filings: 8-K index for {len(cmap)} US companies")
+    df = sec.filings_8k(cmap, log=log)
+    if not df.is_empty():
+        r = store.write_table("filings", df, mode="upsert")
+        log(f"  -> filings: +{r['rows']:,} rows")
+
+
+def refresh_central_bank_comms(full, only) -> None:
+    have = set(store.scan("central_bank_comms", columns=["url"]).collect()["url"]) if _exists("central_bank_comms") and not full else None
+    df = community.fed_communications(have=have, log=log)
+    if not df.is_empty():
+        r = store.write_table("central_bank_comms", df, mode="upsert")
+        log(f"  -> central_bank_comms: +{r['rows']:,} documents")
+
+
+def _fraction(s: str) -> float:
+    s = s.strip()
+    m = re.fullmatch(r"(\d+)-(\d+)/(\d+)", s)
+    if m:
+        return int(m.group(1)) + int(m.group(2)) / int(m.group(3))
+    m = re.fullmatch(r"(\d+)/(\d+)", s)
+    if m:
+        return int(m.group(1)) / int(m.group(2))
+    return float(s)
+
+
+def refresh_policy_rate_decisions(full, only) -> None:
+    """Append FOMC decisions parsed from the official statement text ("... target range for the federal funds rate at 4-1/4 to 4-1/2 percent")."""
+    comms = store.load("central_bank_comms", market="us").filter(pl.col("doc_type") == "press_release", pl.col("title").str.contains("(?i)FOMC statement"))
+    prev = store.load("policy_rate_decisions", market="us").sort("meeting_date")
+    last_date = prev["meeting_date"].max()
+    last_after, last_low = prev["rate_after"][-1], prev["rate_low_after"][-1]
+    rx = re.compile(r"target range for the federal funds rate (?:at|to|of) ([\d\-/\.]+) to ([\d\-/\.]+) percent", re.I)
+    rows = []
+    for r in comms.sort("available_at").iter_rows(named=True):
+        d = r["available_at"].date() - (timedelta(0))
+        # announcements at 14:00 ET = 18:00/19:00 UTC: same calendar day in UTC and New York
+        if d <= last_date:
+            continue
+        m = rx.search(r["text"].replace("\n", " "))
+        if not m:
+            continue
+        lo, hi = _fraction(m.group(1)), _fraction(m.group(2))
+        chg = round((hi - last_after) * 100, 4)
+        rows.append({"market": "us", "bank": "fed", "meeting_date": d, "available_at": r["available_at"], "effective_date": d + timedelta(days=1),
+                     "action": "HIKE" if chg > 0 else "CUT" if chg < 0 else "HOLD", "change_bps": chg, "rate_before": last_after, "rate_after": hi,
+                     "rate_low_after": lo, "title": r["title"], "url": r["url"]})
+        last_after = hi
+    if rows:
+        res = store.write_table("policy_rate_decisions", pl.DataFrame(rows), mode="upsert")
+        log(f"  -> policy_rate_decisions: +{res['rows']} new decisions")
+    else:
+        log("  policy_rate_decisions: up to date")
+
+
+def refresh_text_posts(full, only) -> None:
+    jobs = {"truth_social": community.truth_social, "hackernews": community.hackernews, "stackexchange": community.stackexchange, "mastodon": community.mastodon}
+    for name, fn in jobs.items():
+        if not _want(only, name):
+            continue
+        log(f"text_posts: {name}")
+        df = fn(log=log)
+        if df.is_empty():
+            log(f"  ! {name}: no data")
+            continue
+        r = store.write_table("text_posts", df, mode="upsert")
+        log(f"  -> text_posts: +{r['rows']:,} rows")
+
+
+# ------------------------------------------------------------------------------------------- registry
+JOBS = {
+    # order matters: prices first (they create instruments), then things that read instruments
+    "equity_ohlcv_1d": refresh_equity,
+    "index_ohlcv_1d": refresh_index,
+    "etf_ohlcv_1d": refresh_etf,
+    "fx_ohlcv_1d": refresh_fx,
+    "future_ohlcv_1d": refresh_future,
+    "crypto_ohlcv_1d": refresh_crypto,
+    "crypto_funding_8h": refresh_crypto_funding,
+    "yield_curve_1d": refresh_yield_curve,
+    "factor_returns_1d": refresh_factor_returns,
+    "positioning_1w": refresh_positioning,
+    "commodity_positioning_1w": refresh_commodity_positioning,
+    "macro_series": refresh_macro,
+    "fundamental_snapshot": refresh_fundamental_snapshot,
+    "fundamental_facts": lambda full, only: ((refresh_fundamentals_us(full, only) if _want(only, "us", "sec") else None),
+                                             (refresh_fundamentals_vn(full, only) if _want(only, "vn", "vndirect") else None)),
+    "foreign_flow_1d": refresh_foreign_flow,
+    "order_flow_1d": refresh_order_flow,
+    "ownership_holders": refresh_ownership_holders,
+    "ownership_subsidiaries": refresh_ownership_subsidiaries,
+    "capital_events": refresh_capital_events,
+    "ownership_network_edges": refresh_ownership_network,
+    "filings": refresh_filings,
+    "central_bank_comms": refresh_central_bank_comms,
+    "policy_rate_decisions": refresh_policy_rate_decisions,
+    "text_posts": refresh_text_posts,
+}
+ALIASES = {"corporate_actions": ["equity_ohlcv_1d", "etf_ohlcv_1d"], "instruments": ["equity_ohlcv_1d", "index_ohlcv_1d", "etf_ohlcv_1d"],
+           "classification": ["equity_ohlcv_1d"], "classification_nodes": ["equity_ohlcv_1d"], "index_membership": ["equity_ohlcv_1d"],
+           "fundamental_ratios": ["fundamental_facts"], "fundamental_concepts": ["fundamental_facts"], "macro_series_meta": ["macro_series"],
+           "ownership_network_nodes": ["ownership_network_edges"]}
+SNAPSHOT_ONLY = {"free_float": "migrated vendor/exchange snapshot; no live source in this repo (see skills/vietnam-market)",
+                 "index_valuation_1d": "migrated vendor snapshot; no live source yet"}
+
+
+def refresh(tables: list[str], *, all_: bool = False, only: list[str] | None = None, full: bool = False) -> None:
+    todo: list[str] = []
+    if all_ or not tables:
+        todo = list(JOBS)
+    else:
+        for t in tables:
+            if t in SNAPSHOT_ONLY:
+                log(f"{t}: {SNAPSHOT_ONLY[t]}")
+                continue
+            for j in ALIASES.get(t, [t]):
+                if j not in JOBS:
+                    raise SystemExit(f"no refresh job for '{t}'. Jobs: {', '.join(JOBS)}")
+                if j not in todo:
+                    todo.append(j)
+    t0 = datetime.now()
+    purge_incomplete()
+    for j in todo:
+        log(f"\n=== refresh {j} {'(full)' if full else '(incremental)'} ===")
+        try:
+            JOBS[j](full, only)
+        except Exception as e:  # keep going: one broken source must not block the rest
+            import traceback
+
+            traceback.print_exc()
+            log(f"!!! {j} failed: {type(e).__name__}: {e}")
+    build_stats()
+    log(f"\ndone in {(datetime.now() - t0).seconds}s; catalog/stats.json updated. Next: dh validate")

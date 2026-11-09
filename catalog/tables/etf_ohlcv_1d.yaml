@@ -1,0 +1,23 @@
+id: etf_ohlcv_1d
+title: ETF daily OHLCV
+domain: prices
+description: |
+  Daily bars of exchange-traded funds: asset-class, regional/country, sector (GICS SPDRs), factor/smart-beta, credit/bond,
+  commodity and Vietnamese-listed ETFs. Use `instruments.category` to group them.
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, open, high, low, close, adj_close, volume]
+freq: 1d
+time: {column: date, kind: session_date, available: "after the local session close", pit_safe: true}
+sources: [yahoo, vndirect]
+refresh: {mode: live, command: "dh refresh etf_ohlcv_1d"}
+caveats:
+  - "Use adj_close for returns of distributing ETFs (bond/credit ETFs pay monthly dividends)."
+  - "ETFs launched recently have short histories; check date range per symbol."
+checks:
+  - {name: ohlc_high_ge_low, violation: "high < low", max_frac: 0.002}
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'etf'"}
+skills: [indices-etf-factors]
+tags: [etf, factors, sectors, credit]
+see_also: [instruments, factor_returns_1d]

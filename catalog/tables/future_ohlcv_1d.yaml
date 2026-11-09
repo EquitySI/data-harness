@@ -1,0 +1,24 @@
+id: future_ohlcv_1d
+title: Futures daily OHLCV (continuous contracts)
+domain: prices
+description: |
+  Front-month continuous futures: energy, metals, agriculture, equity-index and Treasury futures, plus VN30F1M.
+  `instruments.category` gives the sector (energy, precious_metals, industrial_metals, agriculture, softs, livestock, equity_index, rates).
+  Monthly benchmark prices since 1960 (crude, coal, natural gas, gold, ...) are in `macro_series` (`global.commodity.*`); trader positioning in `commodity_positioning_1w`.
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, open, high, low, close, adj_close, volume]
+freq: 1d
+time: {column: date, kind: session_date, available: "after settlement", pit_safe: true}
+sources: [yahoo, vndirect]
+refresh: {mode: live, command: "dh refresh future_ohlcv_1d"}
+caveats:
+  - "Continuous front-month series are NOT roll-adjusted: close-to-close returns include roll gaps."
+  - "WTI (CL=F) is genuinely negative on 2020-04-20/21; do not drop those rows as errors."
+checks:
+  - {name: ohlc_high_ge_low, violation: "high < low", max_frac: 0.002}
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'future'"}
+skills: [commodities, vietnam-market]
+tags: [futures, commodities, energy, metals, oil, crude, brent, wti, gas, natural gas, gold, silver, copper, wheat, corn, soybeans, coffee, cattle]
+see_also: [instruments]

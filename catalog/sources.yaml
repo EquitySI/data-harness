@@ -1,0 +1,210 @@
+# Where the data comes from. Every id used in a table spec's `sources:` is described here (shown in skills/<skill>/references/sources.md).
+# auth: none = anonymous HTTP; key = a free account key, read from the env var(s) in `env` (data-skill credentials, the only configuration).
+yahoo:
+  name: Yahoo Finance (via yfinance)
+  url: https://finance.yahoo.com
+  provides: Daily OHLCV for stocks, indices, ETFs, FX, futures, crypto; dividends and splits; company info snapshot (sector, market cap, ratios).
+  auth: none
+  terms: Personal / research use only; unofficial API, can change or throttle without notice.
+  cadence: daily after the close (incomplete current-day bars are dropped)
+  notes: Quotes of some exchanges are in minor units (GBp, ZAc, ILa); see instruments.currency.
+vndirect:
+  name: VNDirect finfo / dchart / widata APIs
+  url: https://finfo-api.vndirect.com.vn
+  provides: Vietnam stocks, indices, VN30F1M, financial statements with publication timestamps, ratios, foreign and order flow, shareholders, subsidiaries, capital events, ICB classification.
+  auth: none
+  terms: Public endpoints used by the broker's website; research use, no redistribution.
+  cadence: daily; statements when published
+wikipedia:
+  name: Wikipedia constituent lists
+  url: https://en.wikipedia.org
+  provides: Current members of 19 indices (S&P 500/400/600, FTSE 100, DAX, CAC 40, AEX, IBEX 35, FTSE MIB, SMI, OMXS30, HSI, Nifty 50, ASX 200, TSX 60, KOSPI 200, STI, CSI 300, Bovespa).
+  auth: none
+  terms: CC BY-SA.
+  cadence: on refresh (current membership only; no history)
+binance:
+  name: Binance public market data
+  url: https://api.binance.com
+  provides: Spot daily klines (top-100 USDT pairs) and USD-M perpetual funding rates.
+  auth: none
+  terms: Public endpoints; rate limited.
+  cadence: daily / every 8 hours
+treasury:
+  name: US Treasury Daily Yield Curve
+  url: https://home.treasury.gov/resource-center/data-chart-center/interest-rates
+  provides: Nominal and real par yield curve, 1 month to 30 years.
+  auth: none
+  terms: US public domain.
+  cadence: daily
+ken_french:
+  name: Kenneth French Data Library
+  url: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html
+  provides: Fama-French 3/5 factors and momentum for US, Europe, Japan, Asia-Pacific ex Japan, North America.
+  auth: none
+  terms: Free for research with attribution.
+  cadence: monthly (daily factors, published with ~1-2 month lag)
+worldbank:
+  name: World Bank Open Data API
+  url: https://api.worldbank.org/v2
+  provides: ~30 annual development indicators for ~190 countries (GDP, inflation, unemployment, trade, debt).
+  auth: none
+  terms: CC BY 4.0.
+  cadence: annual, ~9 months lag
+worldbank_pinksheet:
+  name: World Bank Commodity Price Data (The Pink Sheet)
+  url: https://www.worldbank.org/en/research/commodity-markets
+  provides: ~70 monthly commodity prices since 1960 - crude oil (Brent, WTI, Dubai), coal, natural gas (US, Europe), LNG, gold, silver, platinum, copper, aluminium, grains, oils, softs, fertilisers.
+  auth: none
+  terms: CC BY 4.0.
+  cadence: monthly, published on the 2nd-3rd business day of the next month
+bis:
+  name: Bank for International Settlements bulk data
+  url: https://data.bis.org
+  provides: Policy rates, effective exchange rates, credit to the private sector, property prices, debt service ratios, cross-border banking.
+  auth: none
+  terms: BIS terms of use (attribution).
+  cadence: monthly / quarterly
+ecb:
+  name: ECB Data Portal
+  url: https://data-api.ecb.europa.eu
+  provides: Euro-area rates, money supply, HICP, exchange rates.
+  auth: none
+  terms: ECB reuse policy (attribution).
+  cadence: daily-monthly
+eurostat:
+  name: Eurostat dissemination API
+  url: https://ec.europa.eu/eurostat
+  provides: Euro-area and EU country GDP, HICP, unemployment, industrial production.
+  auth: none
+  terms: CC BY 4.0.
+  cadence: monthly / quarterly
+bls:
+  name: US Bureau of Labor Statistics (API v1)
+  url: https://api.bls.gov/publicAPI/v1
+  provides: CPI, payrolls, unemployment, wages, PPI.
+  auth: none
+  terms: US public domain; v1 limits 25 queries/day, 10 years per query.
+  cadence: monthly
+nyfed:
+  name: New York Fed markets data
+  url: https://markets.newyorkfed.org
+  provides: SOFR, EFFR and other reference rates.
+  auth: none
+  terms: Public.
+  cadence: daily
+boc:
+  name: Bank of Canada Valet
+  url: https://www.bankofcanada.ca/valet
+  provides: Canadian policy rate, yields, FX.
+  auth: none
+  terms: Bank of Canada terms.
+  cadence: daily
+boe:
+  name: Bank of England IADB
+  url: https://www.bankofengland.co.uk/boeapps/database
+  provides: Bank Rate, gilt yields, SONIA.
+  auth: none
+  terms: BoE terms.
+  cadence: daily
+fred:
+  name: St. Louis Fed FRED API
+  url: https://fred.stlouisfed.org/docs/api/fred/
+  provides: Optional series listed in catalog/universes/fred.yaml (WTI, Brent, Henry Hub, gasoline, payrolls, CPI, credit spreads...).
+  auth: key
+  env: [DH_FRED_API_KEY]
+  terms: Free key, FRED terms of use; some series carry third-party copyright.
+  cadence: daily-monthly
+  notes: Skipped silently when the key is absent; the legacy FRED-derived series stay in the lake but cannot be refreshed without it.
+cftc:
+  name: CFTC Commitments of Traders
+  url: https://www.cftc.gov/MarketReports/CommitmentsofTraders
+  provides: Traders in Financial Futures (financial) and Disaggregated Futures-Only (energy, metals, agriculture) positions by trader class.
+  auth: none
+  terms: US public domain.
+  cadence: weekly (Friday 15:30 New York for Tuesday positions)
+sec_edgar:
+  name: SEC EDGAR submissions
+  url: https://data.sec.gov/submissions
+  provides: 8-K filing index (acceptance time, items).
+  auth: none
+  env: [DH_SEC_CONTACT]
+  terms: SEC fair access - at most 10 requests/second; an optional contact string (DH_SEC_CONTACT) is added to the User-Agent.
+  cadence: real time
+sec_xbrl:
+  name: SEC EDGAR XBRL company facts
+  url: https://data.sec.gov/api/xbrl/companyfacts
+  provides: As-reported US-GAAP financial statement facts with filing dates, per company.
+  auth: none
+  env: [DH_SEC_CONTACT]
+  terms: SEC fair access.
+  cadence: when companies file
+federalreserve.gov:
+  name: Federal Reserve Board
+  url: https://www.federalreserve.gov
+  provides: FOMC statements and other communications (JSON feeds), policy-rate decisions parsed from statement text.
+  auth: none
+  terms: US public domain.
+  cadence: per meeting
+hn_algolia:
+  name: Hacker News (Algolia API)
+  url: https://hn.algolia.com/api
+  provides: Stories and comments matching market topics.
+  auth: none
+  terms: Public API, rate limited.
+  cadence: continuous
+mastodon:
+  name: Mastodon public timelines
+  url: https://mastodon.social
+  provides: Public posts with finance hashtags.
+  auth: none
+  terms: Public timelines; respect instance rules.
+  cadence: continuous
+stackexchange:
+  name: Stack Exchange API
+  url: https://api.stackexchange.com
+  provides: Questions from quantitative finance and personal finance sites.
+  auth: none
+  terms: CC BY-SA; 300 requests/day anonymous.
+  cadence: continuous
+truth_social_archive:
+  name: CNN Truth Social archive
+  url: https://ix.cnn.io/data/truth-social
+  provides: Public posts of a public political account as mirrored by a news archive.
+  auth: none
+  terms: Public archive; check redistribution terms before sharing.
+  cadence: hourly
+hnx_vsd_notices:
+  name: HNX / VSDC / HOSE index review notices (snapshot)
+  url: https://www.hnx.vn
+  provides: Free-float and capping factors of VN30 / VNINDEX family, index membership history.
+  auth: none
+  terms: Public notices.
+  cadence: snapshot - not refreshed by this repo
+vietstock_snapshot:
+  name: Vendor results-announcement snapshot
+  url: https://vietstock.vn
+  provides: Dates when Vietnamese companies announced results (basis=results_announcement).
+  auth: none
+  terms: Vendor data.
+  cadence: snapshot - not refreshed by this repo
+widata_snapshot:
+  name: Index valuation snapshot
+  url: https://wichart.vn
+  provides: Index PE / PB / dividend yield history.
+  auth: none
+  terms: Vendor data.
+  cadence: snapshot - not refreshed by this repo
+vndirect_widata_snapshot:
+  name: Vendor macro series snapshot (vn.*)
+  url: https://wichart.vn
+  provides: Vietnam macro series (CPI, IIP, trade, FDI, credit, retail, interbank rates) up to the snapshot date.
+  auth: none
+  terms: Vendor data.
+  cadence: snapshot - not refreshed by this repo
+derived:
+  name: Derived inside data-harness
+  url: ""
+  provides: Tables computed from other tables (ownership network from holders and subsidiaries).
+  auth: none
+  terms: Inherits the terms of its inputs.
+  cadence: rebuilt on refresh

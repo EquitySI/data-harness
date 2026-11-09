@@ -1,0 +1,32 @@
+id: free_float
+title: Index free-float and capping factors (point-in-time)
+domain: structure
+description: |
+  Free-float factor, capping factor and index shares per (index, symbol) as published in the exchange's periodic index
+  review notices. KEY RULE: join on `effective_date` (the day the factor starts to apply). `available_at` is when the
+  notice was published (about 2 weeks earlier); it is null for rows rebuilt from archived documents, in which case assume
+  availability on `effective_date`. NEVER join on a retrieval/scrape time.
+partition: market
+grain: [market, index, symbol, effective_date]
+columns: [market, index, symbol, effective_date, available_at, available_basis, free_float_factor, capping_factor, index_shares, quality, source_url]
+column_notes:
+  effective_date: "As-of key: the factor applies from this date until the next effective_date of the same (index, symbol)."
+  available_at: "Notice publication instant; null for 'retrieval_only' rows (22% of the migrated data)."
+freq: event
+time: {column: effective_date, kind: effective, available: "available_at if not null else effective_date", pit_safe: true}
+sources: [hnx_vsd_notices]
+refresh: {mode: snapshot, command: "snapshot table: no live source in this repo (exchange notices are PDF/HTML announcements); kept as published"}
+nullable_ok: [available_at, capping_factor, index_shares, source_url]
+checks:
+  - {name: factor_in_unit_interval, violation: "free_float_factor <= 0 OR free_float_factor > 1", max_frac: 0.0}
+  - {name: announced_not_after_effective, violation: "available_at IS NOT NULL AND available_at::DATE > effective_date", max_frac: 0.03}
+caveats:
+  - "About 2% of rows were published AFTER their effective_date (late notices, up to 91 days). dh.free_float_asof(mode='applied') therefore starts a factor at max(effective_date, publication date), never earlier."
+  - "Duplicates in the legacy files (one row per source document) were collapsed: the earliest available_at wins."
+  - "Index composition is time-varying: a symbol appears only for the indices it belonged to on that effective_date."
+  - "Legacy `time` column was 'announced_at, else the 2026-10-12 retrieval time'. It is dropped here because joining on it puts old facts in the future."
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'", max_frac: 0.15}
+skills: [vietnam-market, point-in-time]
+tags: [free float, capping, vn30, index review, effective date]
+see_also: [index_membership, ownership_holders, capital_events]

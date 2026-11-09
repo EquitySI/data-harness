@@ -1,0 +1,18 @@
+{
+  "name": "dh",
+  "version": "0.2.0",
+  "description": "Uniform multi-market data lake as agent skills: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows and text, with download/update scripts and point-in-time joins. Start with /dh.",
+  "author": {
+    "name": "EquitySI"
+  },
+  "homepage": "https://github.com/EquitySI/data-harness",
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "data-harness",
+    "shortDescription": "Market data lake skills: start with $dh:dh",
+    "longDescription": "Uniform multi-market data lake as agent skills: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows and text, with download/update scripts and point-in-time joins. Start with /dh.",
+    "developerName": "EquitySI",
+    "category": "Developer Tools"
+  }
+}

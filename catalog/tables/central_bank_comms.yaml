@@ -1,0 +1,18 @@
+id: central_bank_comms
+title: Central-bank communications (full text)
+domain: events
+description: "FOMC statements, minutes, speeches and testimony of the Federal Reserve with the full text and the UTC release time."
+partition: market
+grain: [market, bank, url]
+columns: [market, bank, doc_type, available_at, title, speaker, venue, url, text]
+freq: event
+time: {column: available_at, kind: publication, available: "available_at", pit_safe: true}
+sources: [federalreserve.gov]
+refresh: {mode: live, command: "dh refresh central_bank_comms"}
+nullable_ok: [speaker, venue]
+caveats:
+  - "Minutes are published 3 weeks after the meeting; the meeting date is NOT available_at."
+  - "Speeches are often scheduled: available_at is the posting time, not the delivery time, and can lag it."
+skills: [events-text, macro]
+tags: [fed, fomc, speeches, minutes, nlp]
+see_also: [policy_rate_decisions]

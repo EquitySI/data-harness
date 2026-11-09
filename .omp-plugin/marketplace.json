@@ -1,0 +1,20 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "dh-skills",
+  "owner": {
+    "name": "EquitySI"
+  },
+  "metadata": {
+    "description": "data-harness skills",
+    "version": "0.2.0"
+  },
+  "plugins": [
+    {
+      "name": "dh",
+      "source": "./",
+      "description": "Uniform multi-market data lake as agent skills: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows and text, with download/update scripts and point-in-time joins. Start with /dh. In omp: /skill:dh.",
+      "category": "development",
+      "homepage": "https://github.com/EquitySI/data-harness"
+    }
+  ]
+}

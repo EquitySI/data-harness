@@ -1,0 +1,15 @@
+id: fundamental_concepts
+title: Fundamental concept dictionary
+domain: fundamentals
+description: "What each `concept` code in fundamental_facts means: statement, English and local name, indentation level and the cross-market `standard_concept` when the mapping is unambiguous."
+partition: market
+grain: [market, concept]
+columns: [market, concept, statement, category, name_en, name_local, display_level, standard_concept]
+freq: static
+time: {column: null, kind: static}
+sources: [sec_xbrl, vndirect]
+refresh: {mode: derived, command: "written together with fundamental_facts"}
+nullable_ok: [name_local, name_en, category, display_level, standard_concept]
+skills: [fundamentals]
+tags: [taxonomy, dictionary]
+see_also: [fundamental_facts]

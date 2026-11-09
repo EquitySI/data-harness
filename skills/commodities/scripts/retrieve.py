@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""Retrieve rows of a `commodities` table to the screen, CSV or Parquet.
+
+    python scripts/retrieve.py commodity_positioning_1w --market us --symbols AAPL --start 2024-01-01
+    python scripts/retrieve.py commodity_positioning_1w --limit 20 --out /tmp/x.csv        (.csv or .parquet)
+Tables: commodity_positioning_1w, positioning_1w, future_ohlcv_1d. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
+"""
+import shutil
+import subprocess
+import sys
+
+if not shutil.which("dh"):
+    sys.exit("`dh` not found: run `make install` in the data-harness repository (see /dh:dh)")
+sys.exit(subprocess.call(["dh", "get", *sys.argv[1:]]))

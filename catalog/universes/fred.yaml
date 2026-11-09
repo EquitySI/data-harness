@@ -1,0 +1,14 @@
+# Optional St. Louis Fed series (need the data-skill credential DH_FRED_API_KEY; skipped without it).
+# code: [market, topic, name, unit, frequency, publication lag in days]
+items:
+  DCOILWTICO: [us, commodity, "WTI crude oil spot (Cushing)", "USD/bbl", 1d, 7]
+  DCOILBRENTEU: [us, commodity, "Brent crude oil spot (Europe)", "USD/bbl", 1d, 7]
+  DHHNGSP: [us, commodity, "Henry Hub natural gas spot", "USD/MMBtu", 1d, 7]
+  GASREGW: [us, commodity, "US regular gasoline retail price", "USD/gal", 1w, 5]
+  DTWEXBGS: [us, rates, "Nominal broad US dollar index", "index", 1d, 7]
+  WALCL: [us, monetary, "Fed total assets", "USD mn", 1w, 5]
+  UNRATE: [us, labor, "US unemployment rate", "%", 1m, 35]
+  CPIAUCSL: [us, prices, "US CPI all urban consumers", "index", 1m, 45]
+  PAYEMS: [us, labor, "US nonfarm payrolls", "thousands", 1m, 35]
+  T10Y2Y: [us, rates, "10y minus 2y Treasury spread", "%", 1d, 2]
+  BAMLH0A0HYM2: [us, credit, "ICE BofA US high yield OAS", "%", 1d, 2]

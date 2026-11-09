@@ -1,0 +1,17 @@
+id: ownership_holders
+title: Major shareholders over time
+domain: structure
+description: "Major shareholder disclosures (name, role, shares, ownership %) with the date each holding became effective."
+partition: market
+grain: [market, symbol, holder_name, role, effective_date]
+columns: [market, symbol, holder_name, holder_type, role, number_of_shares, ownership_pct, group_pct, effective_date]
+freq: event
+time: {column: effective_date, kind: effective, available: "no disclosure time in the source; assume effective_date + 2 trading days", pit_safe: "approximately"}
+sources: [vndirect]
+refresh: {mode: live, command: "dh refresh ownership_holders"}
+nullable_ok: [group_pct, effective_date]
+caveats:
+  - "Some rows carry sentinel dates (1900-01-01) in the vendor feed; they are set to null effective_date and flagged by validate."
+skills: [vietnam-market]
+tags: [shareholders, ownership]
+see_also: [ownership_subsidiaries, ownership_network_edges]

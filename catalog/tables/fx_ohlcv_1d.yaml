@@ -1,0 +1,23 @@
+id: fx_ohlcv_1d
+title: FX daily rates
+domain: prices
+description: |
+  Daily spot FX rates (G10, Asia, EM and crosses). symbol like EURUSD=X means 1 EUR = close USD. Pair parts are in
+  `instruments.base` / `instruments.quote`. Always market='global'.
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, open, high, low, close, adj_close, volume]
+freq: 1d
+time: {column: date, kind: session_date, available: "end of the London/NY day (24h market; Yahoo day boundary ~ 00:00 London)", pit_safe: true}
+sources: [yahoo]
+refresh: {mode: live, command: "dh refresh fx_ohlcv_1d"}
+caveats:
+  - "Yahoo FX bars can have close outside [low, high]; volume is 0/null. Use close only for daily signals."
+  - "Exact timestamp of 'close' is ambiguous across vendors; do not trade intraday on it."
+checks:
+  - {name: positive_close, violation: "close <= 0", max_frac: 0.0}
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'fx'"}
+skills: [fx-crypto]
+tags: [fx, currency, rates]
+see_also: [instruments]

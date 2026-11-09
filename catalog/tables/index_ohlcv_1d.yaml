@@ -1,0 +1,24 @@
+id: index_ohlcv_1d
+title: Index daily OHLCV (equity, volatility and rate indices)
+domain: prices
+description: |
+  Daily bars of benchmark indices: equity indices (^GSPC, ^N225, VNINDEX, VN30, VN sector indices), volatility indices
+  (^VIX, ^VVIX, ^OVX, ^GVZ) and Treasury yield indices (^IRX, ^FVX, ^TNX, ^TYX; "close" is the yield in percent).
+  `instruments.asset_class` is 'index' or 'volatility' or 'rate' for them.
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, open, high, low, close, adj_close, volume]
+freq: 1d
+time: {column: date, kind: session_date, available: "after the local session close", pit_safe: true}
+sources: [yahoo, vndirect]
+refresh: {mode: live, command: "dh refresh index_ohlcv_1d"}
+caveats:
+  - "Price indices, not total-return (except where the instrument name says TR). Volume is often 0/null for Yahoo indices."
+  - "Index levels are not tradable; use etf_ohlcv_1d / future_ohlcv_1d for tradable proxies."
+checks:
+  - {name: ohlc_high_ge_low, violation: "high < low", max_frac: 0.002}
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class IN ('index','volatility','rate')"}
+skills: [indices-etf-factors, vietnam-market]
+tags: [index, benchmark, vix, yield]
+see_also: [instruments, index_membership, index_valuation_1d]

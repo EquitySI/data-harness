@@ -1,0 +1,627 @@
+# The column dictionary: ONE name <-> ONE type <-> ONE meaning, across every table.
+# Table specs (catalog/tables/*.yaml) only list column names from here; `dh validate` rejects anything else.
+#
+# TIME NAMING RULES (the heart of the format)
+#   date          Date      the day the observation is ABOUT (session date, reference-period end for macro).
+#   period_end    Date      fiscal period a fundamental fact covers (end of period).
+#   effective_date Date     the day a fact takes effect (free-float factor, rate change, corporate action, index change).
+#   available_at  Datetime  the first instant the public could know the row. THE point-in-time column.
+#                           UTC, tz-naive, millisecond precision. Null = unknown (the table spec says how to fill it).
+#   snapshot_date Date      the day a snapshot table was taken (no history before it is implied).
+# Anything joined to a signal at time t must satisfy  available_at <= t  (see skill: point-in-time).
+
+# ------------------------------------------------------------------------------------------ keys
+market:
+  type: str
+  desc: "Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates."
+symbol:
+  type: str
+  desc: "Instrument ticker exactly as the vendor serves it (AAPL, 7203.T, ^GSPC, EURUSD=X, BTC-USD, VCB). Unique inside (asset_class, market)."
+asset_class:
+  type: str
+  desc: "equity | index | etf | fx | future | crypto | rate | volatility."
+index:
+  type: str
+  desc: "Index code the row belongs to (VN30, VNX50, HNX30 ...)."
+source:
+  type: str
+  desc: "Where the row came from (vendor / dataset id). Also the partition key of text_posts."
+series_id:
+  type: str
+  desc: "Hierarchical macro series id: <market>.<topic>.<name>, e.g. us.rate.fed_funds, vn.cpi.index. See macro_series_meta."
+# ------------------------------------------------------------------------------------------ time
+date:
+  type: date
+  desc: "Observation date: the local exchange session date for prices, the reference period end for macro series."
+period_end:
+  type: date
+  desc: "Last day of the fiscal period a fundamental fact covers."
+effective_date:
+  type: date
+  desc: "Date the fact takes effect (the as-of key for slowly changing facts such as free-float factors)."
+meeting_date:
+  type: date
+  desc: "Date of the policy meeting (decision day)."
+snapshot_date:
+  type: date
+  desc: "Date the snapshot was taken. Snapshot tables say nothing about earlier dates."
+available_at:
+  type: datetime
+  desc: "UTC instant the row became publicly known. Filter available_at <= t to be point-in-time safe. Null = unknown."
+filed_at:
+  type: datetime
+  desc: "UTC instant the filing/report was accepted by the regulator (subset of available_at semantics)."
+trading_start_date:
+  type: date
+  desc: "First trading date after a corporate action."
+actual_date:
+  type: date
+  desc: "Actual execution date of a corporate action."
+report_date:
+  type: date
+  desc: "Calendar date stated on the filing/report."
+# ------------------------------------------------------------------------------------------ prices
+open:
+  type: f64
+  desc: "Opening price."
+  unit: local currency
+high:
+  type: f64
+  desc: "Session high."
+  unit: local currency
+low:
+  type: f64
+  desc: "Session low."
+  unit: local currency
+close:
+  type: f64
+  desc: "Closing price. Split-adjusted for Yahoo-sourced tables (not dividend-adjusted); vendor-adjusted for vn."
+  unit: local currency
+adj_close:
+  type: f64
+  desc: "Close adjusted for splits AND dividends (total-return basis). Null where the vendor has no adjustment series."
+  unit: local currency
+volume:
+  type: f64
+  desc: "Traded volume in shares/contracts/base units. Null if the vendor does not report it (FX, many indices)."
+quote_volume:
+  type: f64
+  desc: "Traded volume in quote currency (crypto)."
+trades:
+  type: f64
+  desc: "Number of trades in the bar (crypto)."
+taker_buy_volume:
+  type: f64
+  desc: "Base-asset volume bought by takers (aggressive buyers) in the bar (crypto)."
+pe:
+  type: f64
+  desc: "Price / earnings ratio of the index."
+pb:
+  type: f64
+  desc: "Price / book ratio of the index."
+# ------------------------------------------------------------------------------------------ instruments & classification
+name:
+  type: str
+  desc: "Display name (English where available)."
+name_local:
+  type: str
+  desc: "Name in the local language (Vietnamese for vn)."
+exchange:
+  type: str
+  desc: "Exchange / board (HOSE, HNX, UPCOM, NASDAQ, NYSE, TSE ...)."
+currency:
+  type: str
+  desc: "ISO-4217 currency the prices/values are quoted in."
+country:
+  type: str
+  desc: "Country of domicile, lowercase ISO-3166 alpha-2 (may differ from market for ADRs / region listings)."
+sector:
+  type: str
+  desc: "Top-level sector in the scheme given by classification (GICS for US, ICB level-1 for vn, vendor otherwise)."
+industry:
+  type: str
+  desc: "Industry in the same scheme as sector."
+isin:
+  type: str
+  desc: "ISIN if known."
+listed_date:
+  type: date
+  desc: "Listing date."
+status:
+  type: str
+  desc: "listed | delisted | active | inactive."
+base:
+  type: str
+  desc: "Base currency/asset of a pair (EUR in EURUSD)."
+quote:
+  type: str
+  desc: "Quote currency of a pair (USD in EURUSD)."
+category:
+  type: str
+  desc: "Free-form grouping inside an asset class (e.g. 'Energy', 'PoS L1', 'Size / Mid-Cap')."
+scheme:
+  type: str
+  desc: "Classification scheme: icb | gics | vendor."
+level:
+  type: i32
+  desc: "Depth in the classification hierarchy (1 = broadest)."
+code:
+  type: str
+  desc: "Classification code within the scheme."
+parent_code:
+  type: str
+  desc: "Code of the parent node (null at the top)."
+name_en:
+  type: str
+  desc: "English name."
+# ------------------------------------------------------------------------------------------ index membership / free float
+free_float_factor:
+  type: f64
+  desc: "Free-float ratio in (0, 1]: share of outstanding shares counted by the index."
+  unit: ratio
+capping_factor:
+  type: f64
+  desc: "Index capping factor in (0, 1]."
+  unit: ratio
+index_shares:
+  type: i64
+  desc: "Number of shares used by the index calculation."
+  unit: shares
+available_basis:
+  type: str
+  desc: "How available_at was determined (exchange_publication, publication_date_end_of_ICT_day, verified_mirror_publication, disclosure_date, acceptance_time ...)."
+quality:
+  type: str
+  desc: "Extraction quality label from the source pipeline."
+source_url:
+  type: str
+  desc: "URL of the page/document the row was extracted from."
+# ------------------------------------------------------------------------------------------ macro
+value:
+  type: f64
+  desc: "The observation (units in the series meta; see macro_series_meta.unit)."
+factor:
+  type: str
+  desc: "Factor code (mkt_rf, smb, hml, rmw, cma, mom, rf ...)."
+frequency:
+  type: str
+  desc: "1d | 1w | 1m | 1q | 1y | event."
+unit:
+  type: str
+  desc: "Unit of value (percent, index, usd_bn, vnd_bn, ...)."
+topic:
+  type: str
+  desc: "Macro topic bucket: rate, yield, inflation, growth, labor, money, credit, trade, fx, housing, fiscal, sentiment, commodity, other."
+seasonal_adj:
+  type: str
+  desc: "sa | nsa | na."
+lag_days:
+  type: i32
+  desc: "Typical publication lag in days after the reference period end (used to build available_at when the vendor gives none)."
+source_code:
+  type: str
+  desc: "Id of the series at the source (FRED id, World Bank indicator, BIS key ...)."
+description:
+  type: str
+  desc: "Long description."
+curve:
+  type: str
+  desc: "Yield curve id (treasury_par, treasury_real ...)."
+tenor:
+  type: str
+  desc: "Curve tenor (1M, 3M, 2Y, 10Y ...)."
+yield_pct:
+  type: f64
+  desc: "Yield in percent."
+  unit: percent
+bank:
+  type: str
+  desc: "Central bank code (fed, ecb, boj, sbv ...)."
+action:
+  type: str
+  desc: "HIKE | CUT | HOLD for decisions; dividend | split for corporate actions."
+rate_before:
+  type: f64
+  desc: "Policy rate (upper bound of the target range) before the decision."
+  unit: percent
+rate_after:
+  type: f64
+  desc: "Policy rate (upper bound) after the decision."
+  unit: percent
+rate_low_after:
+  type: f64
+  desc: "Lower bound of the target range after the decision (null if the bank targets a point)."
+  unit: percent
+change_bps:
+  type: f64
+  desc: "Change of the policy rate in basis points."
+  unit: bps
+url:
+  type: str
+  desc: "Canonical URL of the document / filing / post."
+# ------------------------------------------------------------------------------------------ corporate actions
+ratio:
+  type: f64
+  desc: "Split ratio (new shares per old share) or issuance ratio."
+amount:
+  type: f64
+  desc: "Cash amount per share (dividends) in the instrument currency."
+  unit: currency per share
+event_id:
+  type: str
+  desc: "Source event id."
+event_type:
+  type: str
+  desc: "Source event type code."
+type_desc:
+  type: str
+  desc: "Human description of the event type (local language)."
+note:
+  type: str
+  desc: "Free-text note from the source."
+price:
+  type: f64
+  desc: "Issue/exercise price."
+  unit: vnd
+number_of_shares:
+  type: f64
+  desc: "Number of shares involved."
+  unit: shares
+# ------------------------------------------------------------------------------------------ fundamentals
+fiscal_year:
+  type: i32
+  desc: "Fiscal year of the period."
+fiscal_period:
+  type: str
+  desc: "Q1 | Q2 | Q3 | Q4 | FY | H1 | H2 | TTM."
+basis:
+  type: str
+  desc: "Reporting basis from the source (QUARTER, ANNUAL, 10-Q, 10-K, results_announcement ...). Keep ONE per analysis."
+concept:
+  type: str
+  desc: "Line-item / ratio code in the source taxonomy (us-gaap tag, vn item_code). Described in fundamental_concepts."
+statement:
+  type: str
+  desc: "balance_sheet | income | cash_flow | ratio | other."
+standard_concept:
+  type: str
+  desc: "Cross-market standard name (revenue, net_income, total_assets ...) when the mapping is unambiguous; else null."
+form:
+  type: str
+  desc: "Regulatory form type (10-K, 10-Q, 8-K ...)."
+accession:
+  type: str
+  desc: "Regulator filing id (SEC accession number)."
+cik:
+  type: i64
+  desc: "SEC Central Index Key."
+items:
+  type: str
+  desc: "Comma-separated 8-K item codes."
+display_level:
+  type: i32
+  desc: "Indentation level of the line item in the statement."
+display_order:
+  type: i32
+  desc: "Order of the line item in the statement."
+company_form:
+  type: str
+  desc: "Reporting form family (NON_FINANCE, BANK, SECURITIES, INSURANCE ...)."
+market_cap:
+  type: f64
+  desc: "Market capitalisation."
+  unit: currency
+enterprise_value:
+  type: f64
+  desc: "Enterprise value."
+  unit: currency
+pe_trailing:
+  type: f64
+  desc: "Trailing price/earnings."
+pe_forward:
+  type: f64
+  desc: "Forward price/earnings."
+ps_ratio:
+  type: f64
+  desc: "Price/sales."
+ev_to_ebitda:
+  type: f64
+  desc: "EV/EBITDA."
+profit_margin:
+  type: f64
+  desc: "Net profit margin (ratio)."
+operating_margin:
+  type: f64
+  desc: "Operating margin (ratio)."
+roe:
+  type: f64
+  desc: "Return on equity (ratio)."
+roa:
+  type: f64
+  desc: "Return on assets (ratio)."
+debt_to_equity:
+  type: f64
+  desc: "Debt / equity."
+dividend_yield:
+  type: f64
+  desc: "Dividend yield (ratio)."
+free_cashflow:
+  type: f64
+  desc: "Free cash flow."
+  unit: currency
+beta:
+  type: f64
+  desc: "Market beta vs the local benchmark."
+# ------------------------------------------------------------------------------------------ ownership / structure
+holder_name:
+  type: str
+  desc: "Shareholder name."
+holder_type:
+  type: str
+  desc: "PERSON | ORGANIZATION."
+role:
+  type: str
+  desc: "Role of the holder (major shareholder, chairman ...), English."
+ownership_pct:
+  type: f64
+  desc: "Ownership in percent of shares outstanding."
+  unit: percent
+group_pct:
+  type: f64
+  desc: "Aggregate ownership of the holder's related group, percent."
+  unit: percent
+relation_type:
+  type: str
+  desc: "SUBSIDIARY | ASSOCIATE | AFFILIATE | AUDITOR ... as given by the source."
+relation_name:
+  type: str
+  desc: "Name of the related entity (English if available else local)."
+relation_name_local:
+  type: str
+  desc: "Name of the related entity in the local language."
+relation_id:
+  type: i64
+  desc: "Source id of the related entity."
+investment_capital:
+  type: f64
+  desc: "Invested capital in the related entity."
+source_id:
+  type: str
+  desc: "Edge source node id."
+source_name:
+  type: str
+  desc: "Edge source node name."
+source_type:
+  type: str
+  desc: "Edge source node type."
+target_id:
+  type: str
+  desc: "Edge target node id."
+target_name:
+  type: str
+  desc: "Edge target node name."
+target_type:
+  type: str
+  desc: "Edge target node type."
+relationship_type:
+  type: str
+  desc: "Edge relationship type."
+capital_value_vnd:
+  type: f64
+  desc: "Capital value of the edge, VND."
+  unit: vnd
+weight:
+  type: f64
+  desc: "Edge weight (ownership fraction)."
+is_directed:
+  type: bool
+  desc: "Whether the edge is directed."
+node_id:
+  type: str
+  desc: "Network node id."
+node_name:
+  type: str
+  desc: "Network node name."
+node_type:
+  type: str
+  desc: "LISTED_EQUITY | SUBSIDIARY | ASSOCIATE | AUDIT_FIRM | PERSON ..."
+in_degree:
+  type: i64
+  desc: "Number of incoming edges."
+out_degree:
+  type: i64
+  desc: "Number of outgoing edges."
+total_degree:
+  type: i64
+  desc: "in_degree + out_degree."
+pagerank:
+  type: f64
+  desc: "PageRank centrality on the ownership graph."
+# ------------------------------------------------------------------------------------------ flows
+buy_val:
+  type: f64
+  desc: "Buy value."
+  unit: vnd
+sell_val:
+  type: f64
+  desc: "Sell value."
+  unit: vnd
+net_val:
+  type: f64
+  desc: "buy_val - sell_val."
+  unit: vnd
+buy_vol:
+  type: f64
+  desc: "Bought volume."
+  unit: shares
+sell_vol:
+  type: f64
+  desc: "Sold volume."
+  unit: shares
+net_vol:
+  type: f64
+  desc: "Net volume (buy - sell, or bid - offer for order flow)."
+  unit: shares
+total_room:
+  type: f64
+  desc: "Total foreign ownership room."
+  unit: shares
+current_room:
+  type: f64
+  desc: "Remaining foreign room."
+  unit: shares
+room_pct:
+  type: f64
+  desc: "current_room / total_room * 100."
+  unit: percent
+bid_order:
+  type: f64
+  desc: "Number of buy orders."
+bid_vol:
+  type: f64
+  desc: "Total volume of buy orders."
+  unit: shares
+offer_order:
+  type: f64
+  desc: "Number of sell orders."
+offer_vol:
+  type: f64
+  desc: "Total volume of sell orders."
+  unit: shares
+avg_bid_vol:
+  type: f64
+  desc: "Average volume per buy order."
+avg_offer_vol:
+  type: f64
+  desc: "Average volume per sell order."
+order_imbalance:
+  type: f64
+  desc: "(bid_vol - offer_vol) / (bid_vol + offer_vol) in [-1, 1]."
+# ------------------------------------------------------------------------------------------ text
+post_id:
+  type: str
+  desc: "Source-native post/document id."
+author:
+  type: str
+  desc: "Author handle."
+title:
+  type: str
+  desc: "Title/headline."
+text:
+  type: str
+  desc: "Full raw text (body)."
+lang:
+  type: str
+  desc: "Language code if known."
+tags:
+  type: str
+  desc: "Comma-separated tags/hashtags/matched queries."
+score:
+  type: i64
+  desc: "Votes / points / likes-equivalent score."
+n_replies:
+  type: i64
+  desc: "Replies / comments."
+n_reposts:
+  type: i64
+  desc: "Reposts / boosts / shares."
+n_views:
+  type: i64
+  desc: "Views."
+n_answers:
+  type: i64
+  desc: "Answer count (Q&A)."
+has_media:
+  type: bool
+  desc: "Post contains media."
+doc_type:
+  type: str
+  desc: "statement | minutes | speech | testimony | press_release ..."
+speaker:
+  type: str
+  desc: "Speaker (speeches/testimony)."
+venue:
+  type: str
+  desc: "Venue / event of a speech."
+document_description:
+  type: str
+  desc: "Filing document description."
+period_start:
+  type: date
+  desc: "First day of the period a flow fact covers (null for instant/balance-sheet facts and sources that do not give it)."
+matched_query:
+  type: str
+  desc: "Search queries / hashtags used to collect the post (selection metadata, NOT author tags)."
+revised_at:
+  type: datetime
+  desc: "Last time the vendor modified the row (restatement). If revised_at > available_at the stored value may differ from the first-published one; use max(available_at, revised_at) to be conservative."
+contract:
+  type: str
+  desc: "Futures contract / market name as published (CFTC: 'E-MINI S&P 500 - CHICAGO MERCANTILE EXCHANGE')."
+contract_code:
+  type: str
+  desc: "Exchange/regulator contract code (CFTC market code)."
+open_interest:
+  type: f64
+  desc: "Open interest (contracts)."
+dealer_long:
+  type: f64
+  desc: "Dealer / intermediary long positions (contracts)."
+dealer_short:
+  type: f64
+  desc: "Dealer / intermediary short positions."
+asset_mgr_long:
+  type: f64
+  desc: "Asset manager / institutional long positions."
+asset_mgr_short:
+  type: f64
+  desc: "Asset manager / institutional short positions."
+lev_money_long:
+  type: f64
+  desc: "Leveraged funds (hedge funds / CTAs) long positions."
+lev_money_short:
+  type: f64
+  desc: "Leveraged funds short positions."
+other_rept_long:
+  type: f64
+  desc: "Other reportable traders long positions."
+other_rept_short:
+  type: f64
+  desc: "Other reportable traders short positions."
+nonrept_long:
+  type: f64
+  desc: "Non-reportable (small) traders long positions."
+nonrept_short:
+  type: f64
+  desc: "Non-reportable (small) traders short positions."
+funding_rate:
+  type: f64
+  desc: "Perpetual-swap funding rate for the 8-hour interval (fraction, 0.0001 = 1 bp)."
+  unit: ratio
+mark_price:
+  type: f64
+  desc: "Perpetual mark price at funding time."
+commodity:
+  type: str
+  desc: "Commodity name as published by the regulator (CFTC: 'CRUDE OIL, LIGHT SWEET', 'GOLD')."
+commodity_group:
+  type: str
+  desc: "Broad commodity group: energy, metals, grains, softs, livestock, other (derived from the CFTC commodity name)."
+prod_merc_long:
+  type: f64
+  desc: "Producer / merchant / processor / user long positions (commercial hedgers), contracts."
+prod_merc_short:
+  type: f64
+  desc: "Producer / merchant / processor / user short positions."
+swap_long:
+  type: f64
+  desc: "Swap dealer long positions."
+swap_short:
+  type: f64
+  desc: "Swap dealer short positions."
+m_money_long:
+  type: f64
+  desc: "Managed money (CTAs, hedge funds) long positions."
+m_money_short:
+  type: f64
+  desc: "Managed money short positions."

@@ -1,0 +1,17 @@
+id: index_valuation_1d
+title: Index valuation multiples
+domain: prices
+description: "Daily valuation multiples of an index (P/E now; P/B when a source provides it). Currently the VN-Index P/E series."
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, pe, pb]
+freq: 1d
+time: {column: date, kind: session_date, available: "after the session close", pit_safe: true}
+sources: [widata_snapshot]
+refresh: {mode: snapshot, command: "snapshot table: no live source yet; kept as published"}
+caveats:
+  - "Trailing P/E uses earnings as known to the vendor on that date, but the exact vintage is not documented: treat as approximately PIT."
+nullable_ok: [pb]
+skills: [indices-etf-factors, vietnam-market]
+tags: [valuation, pe]
+see_also: [index_ohlcv_1d]

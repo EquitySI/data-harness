@@ -1,0 +1,18 @@
+id: order_flow_1d
+title: Order book supply/demand statistics (daily)
+domain: flows
+description: "Daily count and volume of bid vs offer orders ('cung cau') per stock, with the order imbalance."
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, exchange, bid_order, bid_vol, offer_order, offer_vol, avg_bid_vol, avg_offer_vol, net_vol, order_imbalance]
+freq: 1d
+time: {column: date, kind: session_date, available: "after the session close", pit_safe: true}
+sources: [vndirect]
+refresh: {mode: live, command: "dh refresh order_flow_1d"}
+checks:
+  - {name: imbalance_in_range, violation: "order_imbalance < -1 OR order_imbalance > 1", max_frac: 0.0}
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'"}
+skills: [vietnam-market]
+tags: [orderbook, imbalance, microstructure]
+see_also: [foreign_flow_1d]

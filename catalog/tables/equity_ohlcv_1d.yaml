@@ -1,0 +1,28 @@
+id: equity_ohlcv_1d
+title: Equity daily OHLCV
+domain: prices
+description: |
+  Daily bars for listed single stocks in many markets. One partition per listing market (market=us, vn, jp, gb ...).
+  Metadata (name, sector, currency) is NOT repeated here: join `instruments` / `classification`.
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, open, high, low, close, adj_close, volume]
+column_notes:
+  close: "Yahoo markets: split-adjusted, not dividend-adjusted. vn: vendor series adjusted for corporate actions (check vs corporate_actions)."
+freq: 1d
+time: {column: date, kind: session_date, available: "after the local session close; use date+1 session for signals executed at the open", pit_safe: true}
+sources: [yahoo, vndirect]
+refresh: {mode: live, command: "dh refresh equity_ohlcv_1d"}
+caveats:
+  - "Universes are today's constituents/listings: survivorship-biased (delisted names are absent). Never use them to estimate historical hit rates of 'what survived'."
+  - "Sessions without a bar are ABSENT, not zero; vendor gaps stay null."
+  - "Volume is in shares; Japan/HK lot-size effects are not normalised."
+  - "adj_close is null for vn (the vendor series is already adjusted, no separate total-return series)."
+checks:
+  - {name: ohlc_high_ge_low, violation: "high < low", max_frac: 0.001}
+  - {name: positive_close, violation: "close <= 0", max_frac: 0.0}
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'"}
+skills: [equities, vietnam-market]
+tags: [stocks, ohlcv, daily, prices]
+see_also: [instruments, corporate_actions, fundamental_facts]

@@ -1,0 +1,21 @@
+id: factor_returns_1d
+title: Academic factor returns (Kenneth French library)
+domain: prices
+description: |
+  Daily Fama-French 5 factors + momentum for several regions. `factor` in mkt_rf, smb, hml, rmw, cma, mom, rf.
+  Values are returns in PERCENT per day. market = us | developed | europe | japan | asia_pacific_ex_japan (region key).
+partition: market
+grain: [market, factor, date]
+columns: [market, factor, date, value]
+column_notes:
+  value: "Percent return per day (1.0 = 1%)."
+freq: 1d
+time: {column: date, stale_after_days: 75, kind: session_date, available: "published with a lag of weeks to months; use available_at-less data only for ex-post research, lag >= 1 month for live use", pit_safe: false}
+sources: [ken_french]
+refresh: {mode: live, command: "dh refresh factor_returns_1d"}
+caveats:
+  - "Factors are revised when the library is rebuilt (they are NOT point-in-time)."
+  - "Use for attribution / risk adjustment, not for live signals."
+skills: [indices-etf-factors]
+tags: [fama-french, factors, momentum]
+see_also: [etf_ohlcv_1d]

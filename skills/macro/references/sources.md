@@ -1,0 +1,131 @@
+# Sources of `macro`
+
+Generated from `catalog/sources.yaml`. `auth: key` sources are skipped unless the environment variable is set;
+these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness has.
+
+## `federalreserve.gov` - Federal Reserve Board
+
+- **url**: https://www.federalreserve.gov
+- **provides**: FOMC statements and other communications (JSON feeds), policy-rate decisions parsed from statement text.
+- **cadence**: per meeting
+- **terms**: US public domain.
+- **auth**: none
+- **feeds**: `central_bank_comms`, `policy_rate_decisions`
+
+## `fred` - St. Louis Fed FRED API
+
+- **url**: https://fred.stlouisfed.org/docs/api/fred/
+- **provides**: Optional series listed in catalog/universes/fred.yaml (WTI, Brent, Henry Hub, gasoline, payrolls, CPI, credit spreads...).
+- **cadence**: daily-monthly
+- **terms**: Free key, FRED terms of use; some series carry third-party copyright.
+- **notes**: Skipped silently when the key is absent; the legacy FRED-derived series stay in the lake but cannot be refreshed without it.
+- **auth**: key - environment: `DH_FRED_API_KEY`
+- **feeds**: `policy_rate_decisions`, `macro_series`, `macro_series_meta`
+
+## `cftc` - CFTC Commitments of Traders
+
+- **url**: https://www.cftc.gov/MarketReports/CommitmentsofTraders
+- **provides**: Traders in Financial Futures (financial) and Disaggregated Futures-Only (energy, metals, agriculture) positions by trader class.
+- **cadence**: weekly (Friday 15:30 New York for Tuesday positions)
+- **terms**: US public domain.
+- **auth**: none
+- **feeds**: `commodity_positioning_1w`, `positioning_1w`
+
+## `worldbank` - World Bank Open Data API
+
+- **url**: https://api.worldbank.org/v2
+- **provides**: ~30 annual development indicators for ~190 countries (GDP, inflation, unemployment, trade, debt).
+- **cadence**: annual, ~9 months lag
+- **terms**: CC BY 4.0.
+- **auth**: none
+- **feeds**: `macro_series`, `macro_series_meta`
+
+## `worldbank_pinksheet` - World Bank Commodity Price Data (The Pink Sheet)
+
+- **url**: https://www.worldbank.org/en/research/commodity-markets
+- **provides**: ~70 monthly commodity prices since 1960 - crude oil (Brent, WTI, Dubai), coal, natural gas (US, Europe), LNG, gold, silver, platinum, copper, aluminium, grains, oils, softs, fertilisers.
+- **cadence**: monthly, published on the 2nd-3rd business day of the next month
+- **terms**: CC BY 4.0.
+- **auth**: none
+- **feeds**: `macro_series`, `macro_series_meta`
+
+## `bis` - Bank for International Settlements bulk data
+
+- **url**: https://data.bis.org
+- **provides**: Policy rates, effective exchange rates, credit to the private sector, property prices, debt service ratios, cross-border banking.
+- **cadence**: monthly / quarterly
+- **terms**: BIS terms of use (attribution).
+- **auth**: none
+- **feeds**: `macro_series`, `macro_series_meta`
+
+## `ecb` - ECB Data Portal
+
+- **url**: https://data-api.ecb.europa.eu
+- **provides**: Euro-area rates, money supply, HICP, exchange rates.
+- **cadence**: daily-monthly
+- **terms**: ECB reuse policy (attribution).
+- **auth**: none
+- **feeds**: `macro_series`, `macro_series_meta`
+
+## `eurostat` - Eurostat dissemination API
+
+- **url**: https://ec.europa.eu/eurostat
+- **provides**: Euro-area and EU country GDP, HICP, unemployment, industrial production.
+- **cadence**: monthly / quarterly
+- **terms**: CC BY 4.0.
+- **auth**: none
+- **feeds**: `macro_series`, `macro_series_meta`
+
+## `bls` - US Bureau of Labor Statistics (API v1)
+
+- **url**: https://api.bls.gov/publicAPI/v1
+- **provides**: CPI, payrolls, unemployment, wages, PPI.
+- **cadence**: monthly
+- **terms**: US public domain; v1 limits 25 queries/day, 10 years per query.
+- **auth**: none
+- **feeds**: `macro_series`, `macro_series_meta`
+
+## `nyfed` - New York Fed markets data
+
+- **url**: https://markets.newyorkfed.org
+- **provides**: SOFR, EFFR and other reference rates.
+- **cadence**: daily
+- **terms**: Public.
+- **auth**: none
+- **feeds**: `macro_series`, `macro_series_meta`
+
+## `boc` - Bank of Canada Valet
+
+- **url**: https://www.bankofcanada.ca/valet
+- **provides**: Canadian policy rate, yields, FX.
+- **cadence**: daily
+- **terms**: Bank of Canada terms.
+- **auth**: none
+- **feeds**: `macro_series`, `macro_series_meta`
+
+## `boe` - Bank of England IADB
+
+- **url**: https://www.bankofengland.co.uk/boeapps/database
+- **provides**: Bank Rate, gilt yields, SONIA.
+- **cadence**: daily
+- **terms**: BoE terms.
+- **auth**: none
+- **feeds**: `macro_series`, `macro_series_meta`
+
+## `vndirect_widata_snapshot` - Vendor macro series snapshot (vn.*)
+
+- **url**: https://wichart.vn
+- **provides**: Vietnam macro series (CPI, IIP, trade, FDI, credit, retail, interbank rates) up to the snapshot date.
+- **cadence**: snapshot - not refreshed by this repo
+- **terms**: Vendor data.
+- **auth**: none
+- **feeds**: `macro_series`, `macro_series_meta`
+
+## `treasury` - US Treasury Daily Yield Curve
+
+- **url**: https://home.treasury.gov/resource-center/data-chart-center/interest-rates
+- **provides**: Nominal and real par yield curve, 1 month to 30 years.
+- **cadence**: daily
+- **terms**: US public domain.
+- **auth**: none
+- **feeds**: `macro_series`, `yield_curve_1d`

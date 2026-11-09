@@ -1,0 +1,19 @@
+id: crypto_funding_8h
+title: Perpetual-swap funding rates (Binance USD-M)
+domain: flows
+description: "Funding rate paid between longs and shorts of the Binance USD-M perpetual every 8 hours (00:00, 08:00, 16:00 UTC). A positioning/crowding indicator."
+partition: market
+grain: [market, symbol, available_at]
+columns: [market, symbol, available_at, funding_rate, mark_price]
+column_notes:
+  available_at: "Funding settlement instant (UTC). The rate is known at that time (it is a function of the premium index of the preceding interval)."
+freq: 8h
+time: {column: available_at, kind: publication, available: "available_at", pit_safe: true}
+sources: [binance]
+refresh: {mode: live, command: "dh refresh crypto_funding_8h"}
+nullable_ok: [mark_price]
+checks:
+  - {name: funding_sane, violation: "abs(funding_rate) > 0.05", max_frac: 0.0}
+skills: [fx-crypto]
+tags: [funding, perpetual, binance, crypto derivatives]
+see_also: [crypto_ohlcv_1d]

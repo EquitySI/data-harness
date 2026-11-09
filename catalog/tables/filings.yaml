@@ -1,0 +1,17 @@
+id: filings
+title: Regulatory filings index (SEC 8-K)
+domain: events
+description: "SEC EDGAR 8-K filings (current reports) of US large caps with the exact acceptance time and item codes. Text of the filing is at `url`."
+partition: market
+grain: [market, accession]
+columns: [market, symbol, cik, accession, form, items, report_date, available_at, document_description, url]
+freq: event
+time: {column: available_at, kind: publication, available: "available_at (EDGAR acceptance time, UTC)", pit_safe: true}
+sources: [sec_edgar]
+refresh: {mode: live, command: "dh refresh filings"}
+nullable_ok: [items, document_description]
+caveats:
+  - "Item 2.02 = earnings release; 5.02 = executive change; 1.01 = material agreement; 8.01 = other events."
+skills: [events-text]
+tags: [sec, 8-k, edgar, earnings]
+see_also: [fundamental_facts]

@@ -1,0 +1,19 @@
+id: foreign_flow_1d
+title: Foreign investor trading flow (daily)
+domain: flows
+description: "Daily foreign buy/sell value and volume plus remaining foreign ownership room per stock (Vietnam 'GD NDTNN')."
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, exchange, buy_val, sell_val, net_val, buy_vol, sell_vol, net_vol, total_room, current_room, room_pct]
+freq: 1d
+time: {column: date, kind: session_date, available: "after the session close", pit_safe: true}
+sources: [vndirect]
+refresh: {mode: live, command: "dh refresh foreign_flow_1d"}
+nullable_ok: [total_room, current_room, room_pct]
+checks:
+  - {name: net_equals_buy_minus_sell, violation: "abs(net_val - (buy_val - sell_val)) > 1e-6 * greatest(abs(net_val), 1)", max_frac: 0.02}
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'"}
+skills: [vietnam-market]
+tags: [foreign, flow, room]
+see_also: [order_flow_1d, equity_ohlcv_1d]

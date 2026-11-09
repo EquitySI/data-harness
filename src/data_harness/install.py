@@ -1,0 +1,297 @@
+"""Install / update / remove data-harness: the `dh` command, the skills in every agent harness, and the data under ~/.cache/equitysi-dh.
+
+    dh install [--agent claude,codex,...|--detected|--all] [--scope user|project] [--no-data] [--no-plugin]
+    dh uninstall [--yes] [--keep-data]     remove skills from every harness, the plugins, the data lake and the command
+    dh status                             what is installed where
+
+Claude Code, Codex and oh-my-pi get a namespaced plugin: `/dh` (entry), `/dh:<skill>`; Codex `$dh:<skill>`. Every other harness gets the
+skills copied as `dh-<skill>` (the entry skill stays `dh`). Installed directories carry a `.dh-install` marker; uninstall touches only those.
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from .paths import HOME, ROOT
+
+SKILLS = ROOT / "skills"
+PLUGIN = "dh"
+MARKETPLACE = "dh-skills"
+MARKER = ".dh-install"
+ROUTER = "dh"
+PREFIX = "dh"
+IGNORED = shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache", ".git")
+
+
+@dataclass(frozen=True)
+class Agent:
+    label: str
+    user: str  # global skills directory ("~" expanded)
+    project: str  # project-relative skills directory
+    commands: tuple[str, ...] = ()  # executables whose presence means "installed"
+    home_dirs: tuple[str, ...] = ()  # directories whose presence means "installed"
+    plugin: str = ""  # "claude" | "codex" | "omp": supports a namespaced plugin
+    subdir: str = ""  # extra category directory inside the skills directory (Hermes)
+
+
+# Skill directories per harness (documentation of each harness, and the agent table of github.com/vercel-labs/skills).
+AGENTS: dict[str, Agent] = {
+    "claude": Agent("Claude Code", "~/.claude/skills", ".claude/skills", ("claude",), ("~/.claude",), plugin="claude"),
+    "codex": Agent("Codex", "~/.agents/skills", ".agents/skills", ("codex",), ("~/.codex",), plugin="codex"),
+    "omp": Agent("oh-my-pi (omp)", "~/.omp/agent/skills", ".omp/skills", ("omp",), ("~/.omp",), plugin="omp"),
+    "devin": Agent("Devin for Terminal", "~/.config/devin/skills", ".devin/skills", ("devin",), ("~/.config/devin",)),
+    "opencode": Agent("OpenCode", "~/.config/opencode/skills", ".opencode/skills", ("opencode",), ("~/.config/opencode", "~/.opencode")),
+    "hermes": Agent("Hermes Agent", "~/.hermes/skills", ".hermes/skills", ("hermes",), ("~/.hermes",), subdir=PLUGIN),
+    "universal": Agent("Universal (.agents: Amp, Cline, Warp, Zed, Pi, Replit, ...)", "~/.agents/skills", ".agents/skills"),
+    "amp": Agent("Amp", "~/.config/agents/skills", ".agents/skills", ("amp",), ("~/.config/amp",)),
+    "gemini-cli": Agent("Gemini CLI", "~/.gemini/skills", ".agents/skills", ("gemini",), ("~/.gemini",)),
+    "cursor": Agent("Cursor", "~/.cursor/skills", ".agents/skills", ("cursor-agent", "cursor"), ("~/.cursor",)),
+    "github-copilot": Agent("GitHub Copilot", "~/.copilot/skills", ".agents/skills", ("copilot",), ("~/.copilot",)),
+    "windsurf": Agent("Windsurf", "~/.codeium/windsurf/skills", ".windsurf/skills", ("windsurf",), ("~/.codeium/windsurf",)),
+    "goose": Agent("Goose", "~/.config/goose/skills", ".goose/skills", ("goose",), ("~/.config/goose",)),
+    "cline": Agent("Cline", "~/.agents/skills", ".agents/skills", ("cline",), ("~/.cline",)),
+    "roo": Agent("Roo Code", "~/.roo/skills", ".roo/skills", (), ("~/.roo",)),
+    "kilo": Agent("Kilo Code", "~/.kilo/skills", ".agents/skills", ("kilo",), ("~/.kilo",)),
+    "droid": Agent("Droid (Factory)", "~/.factory/skills", ".agents/skills", ("droid",), ("~/.factory",)),
+    "qwen-code": Agent("Qwen Code", "~/.qwen/skills", ".qwen/skills", ("qwen",), ("~/.qwen",)),
+    "trae": Agent("Trae", "~/.trae/skills", ".trae/skills", (), ("~/.trae",)),
+    "continue": Agent("Continue", "~/.continue/skills", ".continue/skills", (), ("~/.continue",)),
+    "augment": Agent("Augment", "~/.augment/skills", ".augment/skills", ("auggie",), ("~/.augment",)),
+    "crush": Agent("Crush", "~/.config/crush/skills", ".crush/skills", ("crush",), ("~/.config/crush",)),
+    "junie": Agent("Junie", "~/.junie/skills", ".junie/skills", (), ("~/.junie",)),
+    "kiro-cli": Agent("Kiro CLI", "~/.kiro/skills", ".kiro/skills", ("kiro-cli",), ("~/.kiro",)),
+    "openhands": Agent("OpenHands", "~/.openhands/skills", ".openhands/skills", (), ("~/.openhands",)),
+    "mistral-vibe": Agent("Mistral Vibe", "~/.vibe/skills", ".vibe/skills", ("vibe",), ("~/.vibe",)),
+    "antigravity": Agent("Antigravity", "~/.gemini/antigravity/skills", ".agents/skills", (), ("~/.gemini/antigravity",)),
+    "qoder": Agent("Qoder", "~/.qoder/skills", ".qoder/skills", (), ("~/.qoder",)),
+    "codebuddy": Agent("CodeBuddy", "~/.codebuddy/skills", ".codebuddy/skills", (), ("~/.codebuddy",)),
+    "iflow-cli": Agent("iFlow CLI", "~/.iflow/skills", ".iflow/skills", ("iflow",), ("~/.iflow",)),
+    "openclaw": Agent("OpenClaw", "~/.openclaw/skills", "skills", ("openclaw",), ("~/.openclaw",)),
+    "pi": Agent("Pi", "~/.agents/skills", ".agents/skills", (), ("~/.pi",)),
+    "warp": Agent("Warp", "~/.agents/skills", ".agents/skills", (), ("~/.warp",)),
+    "zed": Agent("Zed", "~/.agents/skills", ".agents/skills", ("zed",), ("~/.config/zed",)),
+    "kimi-code-cli": Agent("Kimi Code CLI", "~/.agents/skills", ".agents/skills", ("kimi",), ("~/.kimi",)),
+    "antigravity-cli": Agent("Antigravity CLI", "~/.gemini/antigravity-cli/skills", ".agents/skills", (), ("~/.gemini/antigravity-cli",)),
+    "bob": Agent("IBM Bob", "~/.bob/skills", ".bob/skills", ("bob",), ("~/.bob",)),
+    "cortex": Agent("Cortex Code (Snowflake)", "~/.snowflake/cortex/skills", ".cortex/skills", (), ("~/.snowflake/cortex",)),
+    "forgecode": Agent("ForgeCode", "~/.forge/skills", ".forge/skills", ("forge",), ("~/.forge",)),
+    "grok": Agent("Grok Build", "~/.grok/skills", ".grok/skills", ("grok",), ("~/.grok",)),
+    "tabnine-cli": Agent("Tabnine CLI", "~/.tabnine/agent/skills", ".tabnine/agent/skills", ("tabnine",), ("~/.tabnine",)),
+    "rovodev": Agent("Rovo Dev (Atlassian)", "~/.rovodev/skills", ".rovodev/skills", (), ("~/.rovodev",)),
+    "zencoder": Agent("Zencoder", "~/.zencoder/skills", ".zencoder/skills", (), ("~/.zencoder",)),
+    "command-code": Agent("Command Code", "~/.commandcode/skills", ".commandcode/skills", ("cmd",), ("~/.commandcode",)),
+    "lingma": Agent("Lingma (Alibaba)", "~/.lingma/skills", ".lingma/skills", (), ("~/.lingma",)),
+    "deepagents": Agent("Deep Agents", "~/.deepagents/agent/skills", ".agents/skills", ("deepagents",), ("~/.deepagents",)),
+    "neovate": Agent("Neovate", "~/.neovate/skills", ".neovate/skills", ("neovate",), ("~/.neovate",)),
+    "pochi": Agent("Pochi", "~/.pochi/skills", ".pochi/skills", ("pochi",), ("~/.pochi",)),
+    "mux": Agent("Mux", "~/.mux/skills", ".mux/skills", ("mux",), ("~/.mux",)),
+    "aider-desk": Agent("AiderDesk", "~/.aider-desk/skills", ".aider-desk/skills", (), ("~/.aider-desk",)),
+    "trae-cn": Agent("Trae CN", "~/.trae-cn/skills", ".trae/skills", (), ("~/.trae-cn",)),
+    "qoder-cn": Agent("Qoder CN", "~/.qoder-cn/skills", ".qoder/skills", (), ("~/.qoder-cn",)),
+    "firebender": Agent("Firebender", "~/.firebender/skills", ".agents/skills", (), ("~/.firebender",)),
+    "kimchi": Agent("Kimchi", "~/.config/kimchi/harness/skills", ".kimchi/skills", (), ("~/.config/kimchi",)),
+    "adal": Agent("AdaL", "~/.adal/skills", ".adal/skills", (), ("~/.adal",)),
+}
+
+
+def expand(path: str) -> Path:
+    return Path.home() / path[2:] if path.startswith("~/") else Path(path)
+
+
+def skill_names(only: list[str] | None = None) -> list[str]:
+    names = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md"))
+    if only:
+        unknown = sorted(set(only) - set(names))
+        if unknown:
+            sys.exit(f"unknown skill(s): {', '.join(unknown)} (have: {', '.join(names)})")
+        names = [n for n in names if n in only]
+    return names
+
+
+def detected(agent: Agent) -> bool:
+    return any(shutil.which(c) for c in agent.commands) or any(expand(d).exists() for d in agent.home_dirs)
+
+
+def target_dir(agent: Agent, scope: str, project_dir: Path) -> Path:
+    base = expand(agent.user) if scope == "user" else project_dir / agent.project
+    return base / agent.subdir if agent.subdir else base
+
+
+def _rm(path: Path) -> None:
+    shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
+
+
+# ------------------------------------------------------------------------------------------------ skills-directory install
+def rewrite(skill_dir: Path, name: str) -> None:
+    """Prefix `name:` and the `/dh:<skill>` references (agents without plugin namespaces cannot use a colon)."""
+    for md in skill_dir.rglob("*.md"):
+        text = md.read_text(encoding="utf-8")
+        if md.name == "SKILL.md" and md.parent == skill_dir and name != ROUTER:
+            text = re.sub(r"^name:\s*.*$", f"name: {PREFIX}-{name}", text, count=1, flags=re.M)
+        text = re.sub(r"/dh:([a-z][a-z-]*)", rf"{PREFIX}-\1", text)
+        md.write_text(text, encoding="utf-8")
+
+
+def install_skills(agent: Agent, scope: str, project_dir: Path, names: list[str], dry: bool) -> int:
+    base = target_dir(agent, scope, project_dir)
+    count = 0
+    for name in names:
+        dest = base / (name if name == ROUTER else f"{PREFIX}-{name}")
+        if dest.exists() or dest.is_symlink():
+            if not (dest / MARKER).exists():
+                print(f"  skip {dest}: exists and was not installed by data-harness")
+                continue
+            if not dry:
+                _rm(dest)
+        print(f"  {'would install' if dry else 'install'} {dest.name}")
+        if not dry:
+            base.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(SKILLS / name, dest, ignore=IGNORED)
+            rewrite(dest, name)
+            (dest / MARKER).write_text(json.dumps({"source": str(ROOT), "skill": name}) + "\n", encoding="utf-8")
+        count += 1
+    return count
+
+
+def prune_stale(agent: Agent, scope: str, project_dir: Path, dry: bool) -> int:
+    base = target_dir(agent, scope, project_dir)
+    if not base.is_dir():
+        return 0
+    current, removed = set(skill_names()), 0
+    for entry in sorted(base.iterdir()):
+        if entry.is_dir() and (entry / MARKER).exists():
+            try:
+                skill = json.loads((entry / MARKER).read_text()).get("skill")
+            except ValueError:
+                skill = None
+            if skill not in current:
+                print(f"  {'would remove' if dry else 'remove'} {entry.name} (skill no longer exists)")
+                if not dry:
+                    _rm(entry)
+                removed += 1
+    return removed
+
+
+def uninstall_skills(agent: Agent, scope: str, project_dir: Path, dry: bool) -> int:
+    base = target_dir(agent, scope, project_dir)
+    if not base.is_dir():
+        return 0
+    removed = 0
+    for entry in sorted(base.iterdir()):
+        if entry.is_dir() and (entry / MARKER).exists():
+            print(f"  {'would remove' if dry else 'remove'} {entry}")
+            if not dry:
+                _rm(entry)
+            removed += 1
+    if not dry and agent.subdir and base.is_dir() and not any(base.iterdir()):
+        base.rmdir()
+    return removed
+
+
+# ------------------------------------------------------------------------------------------------ plugin install (Claude Code, Codex, omp)
+def run(cmd: list[str], dry: bool) -> int:
+    print("  $ " + " ".join(cmd))
+    if dry:
+        return 0
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    for line in (result.stdout + result.stderr).strip().splitlines()[-3:]:
+        print("    " + line)
+    return result.returncode
+
+
+def plugin_commands(agent: Agent, scope: str, action: str) -> list[list[str]]:
+    tool, key = agent.plugin, f"{PLUGIN}@{MARKETPLACE}"
+    sc = "user" if scope == "user" else "project"
+    if tool == "claude":
+        if action == "install":
+            return [["claude", "plugin", "marketplace", "add", str(ROOT)], ["claude", "plugin", "install", key, "--scope", sc]]
+        return [["claude", "plugin", "uninstall", key], ["claude", "plugin", "marketplace", "remove", MARKETPLACE]]
+    if tool == "omp":
+        if action == "install":
+            return [["omp", "plugin", "marketplace", "add", str(ROOT)], ["omp", "plugin", "install", "--force", "--scope", sc, key]]
+        return [["omp", "plugin", "uninstall", "--scope", sc, key], ["omp", "plugin", "marketplace", "remove", MARKETPLACE]]
+    if action == "install":  # codex
+        return [["codex", "plugin", "marketplace", "add", str(ROOT)], ["codex", "plugin", "add", key]]
+    return [["codex", "plugin", "remove", key], ["codex", "plugin", "marketplace", "remove", MARKETPLACE]]
+
+
+def select_agents(agent_args: list[str] | None, all_: bool, detect: bool) -> list[str]:
+    chosen = [a.strip() for item in (agent_args or []) for a in item.split(",") if a.strip()]
+    if all_:
+        chosen = list(AGENTS)
+    elif detect or not chosen:
+        chosen += [k for k, a in AGENTS.items() if detected(a) and k != "universal"]
+    unknown = sorted(set(chosen) - set(AGENTS))
+    if unknown:
+        sys.exit(f"unknown agent(s): {', '.join(unknown)} (see: dh agents)")
+    return list(dict.fromkeys(chosen))
+
+
+def install(agent_args=None, *, all_=False, detect=False, scope="user", project_dir=".", plugin=True, only=None, dry=False) -> int:
+    from .skills import generate
+
+    generate()
+    pdir = Path(project_dir).expanduser().resolve()
+    agents = select_agents(agent_args, all_, detect)
+    if not agents:
+        print("no agent harness detected: pass --agent <name> (dh agents lists them) or --all")
+        return 1
+    names, done, code = skill_names(only), set(), 0
+    for key in agents:
+        agent = AGENTS[key]
+        print(f"{key}: {agent.label}")
+        if plugin and agent.plugin and shutil.which(agent.plugin):
+            failed = any(run(cmd, dry) for cmd in plugin_commands(agent, scope, "install"))
+            code |= failed
+            hint = {"claude": "/dh and /dh:<skill>", "codex": "$dh:dh and $dh:<skill>", "omp": "/skill:dh"}[agent.plugin]
+            print(f"  -> {'NOT installed (see above)' if failed else 'enabled as ' + hint}")
+            continue
+        target = target_dir(agent, scope, pdir)
+        if target in done:
+            print(f"  {target} already handled by another selected harness")
+            continue
+        done.add(target)
+        n = install_skills(agent, scope, pdir, names, dry)
+        gone = prune_stale(agent, scope, pdir, dry)
+        print(f"  -> {n} skill(s) in {target}" + (f", {gone} stale removed" if gone else "") + f"; start with `{ROUTER}`, others as {PREFIX}-<skill>")
+    return code
+
+
+def uninstall_everywhere(scope="user", project_dir=".", plugin=True, dry=False) -> None:
+    pdir = Path(project_dir).expanduser().resolve()
+    done: set[Path] = set()
+    for key, agent in AGENTS.items():
+        if plugin and agent.plugin and shutil.which(agent.plugin):
+            for cmd in plugin_commands(agent, scope, "uninstall"):
+                run(cmd, dry)
+        target = target_dir(agent, scope, pdir)
+        if target in done:
+            continue
+        done.add(target)
+        n = uninstall_skills(agent, scope, pdir, dry)
+        if n:
+            print(f"  {key}: removed {n} skill dir(s) from {target}")
+
+
+def status() -> None:
+    print(f"data home : {HOME}  ({'present' if HOME.exists() else 'missing'})")
+    print(f"repository: {ROOT}")
+    print(f"command   : {shutil.which('dh') or 'dh not on PATH'}")
+    for key, agent in AGENTS.items():
+        if not detected(agent):
+            continue
+        base = target_dir(agent, "user", Path.cwd())
+        owned = [e.name for e in base.iterdir() if (e / MARKER).exists()] if base.is_dir() else []
+        plug = ""
+        if agent.plugin and shutil.which(agent.plugin):
+            out = subprocess.run([agent.plugin, "plugin", "list"], capture_output=True, text=True)
+            plug = "  plugin: " + ("installed" if f"{PLUGIN}@{MARKETPLACE}" in out.stdout + out.stderr else "not installed")
+        print(f"{key:15} {len(owned):2} skill dir(s) in {base}{plug}")

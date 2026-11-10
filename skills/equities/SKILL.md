@@ -12,7 +12,7 @@ description: Stocks across all markets in data-harness - equity_ohlcv_1d, instru
 | `instruments` | name, exchange, currency, country, sector, industry, status (filter `asset_class='equity'`) |
 | `classification` | `gics` level 1 for non-vn (S&P names carry the real GICS sector), `icb` levels 1-4 for vn |
 | `corporate_actions` | dividends (`amount`) and splits (`ratio`) by ex-date |
-| `index_membership` | current constituents of ~35 indices (S&P 500, FTSE 100, DAX, MDAX, CAC 40, EURO STOXX 50, HSI, Nifty 50, Sensex, ASX 200, TSX 60, KOSPI 200, CSI 300, SET50, LQ45, KLCI, TA-35, OBX, OMX 25 ...) and VN history |
+| `index_membership` | (more indices, weights and float: `/dh:market-structure`) current constituents of ~35 indices (S&P 500, FTSE 100, DAX, MDAX, CAC 40, EURO STOXX 50, HSI, Nifty 50, Sensex, ASX 200, TSX 60, KOSPI 200, CSI 300, SET50, LQ45, KLCI, TA-35, OBX, OMX 25 ...) and VN history |
 | `fundamental_snapshot` / `fundamental_facts` | valuation snapshot / statements (see `/dh:fundamentals`) |
 
 ## Where the universe comes from
@@ -67,10 +67,10 @@ Sector labels are today's classification (no history).
 
 | do | how |
 |---|---|
-| **download / update** (incremental) | `dh update --skill equities` or `python scripts/update.py` (`corporate_actions`, `equity_ohlcv_1d`, `classification`); `--full` rebuilds history |
+| **download / update** (incremental) | `dh update --skill equities` or `python scripts/update.py` (`corporate_actions`, `equity_ohlcv_1d`); `--full` rebuilds history |
 | **retrieve** | `dh get <table> --market .. --symbols .. --start .. --out file.csv`, `python scripts/retrieve.py <table> ...`, or `dh.load(...)` in Python |
 | **explain** | [references/tables.md](references/tables.md) (grain, every column, time semantics, caveats, checks), [references/sources.md](references/sources.md) (origin, terms, cadence, credentials), `dh describe <table>` |
 
-Tables: `capital_events`, `corporate_actions`, `equity_ohlcv_1d`, `classification`, `classification_nodes`.
-Credentials: none needed.
+Tables: `capital_events`, `corporate_actions`, `equity_ohlcv_1d`, `classification`, `classification_nodes`, `share_structure`.
+Credentials: `DH_SEC_CONTACT` (optional; the source is skipped without it).
 <!-- dh:generated:end -->

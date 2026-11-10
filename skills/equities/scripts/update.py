@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download / update the data of the `equities` skill: corporate_actions, equity_ohlcv_1d, classification.
+"""Download / update the data of the `equities` skill: corporate_actions, equity_ohlcv_1d.
 
     python scripts/update.py             incremental: new days, new symbols get full history
     python scripts/update.py --full      rebuild history of these tables

@@ -33,7 +33,8 @@ STATS_SECONDS = 15            # the final catalog/stats rebuild
 FLUSH_EVERY = 0.25
 # first-run guesses (seconds, incremental update); learned values replace them after a run
 DEFAULT_SECONDS = {"equity_ohlcv_1d": 900, "fundamental_facts": 600, "macro_series": 300, "fundamental_snapshot": 240, "text_posts": 90, "index_ohlcv_1d": 60,
-                   "etf_ohlcv_1d": 60, "foreign_flow_1d": 90, "order_flow_1d": 90, "ownership_holders": 60, "capital_events": 60, "crypto_ohlcv_1d": 45}
+                   "etf_ohlcv_1d": 60, "foreign_flow_1d": 90, "order_flow_1d": 90, "ownership_holders": 60, "capital_events": 60, "crypto_ohlcv_1d": 45,
+                   "index_weights": 90, "share_structure": 1500, "classification": 120}
 DEFAULT_JOB_SECONDS = 25
 MIN_SECONDS = 0.5
 SUB_LINE = re.compile(r"^\s*[a-z_]+ (\d+)/(\d+)\s*$")       # vendor loops that only log "dchart 100/400"

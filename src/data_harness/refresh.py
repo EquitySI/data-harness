@@ -19,6 +19,7 @@ from .catalog import build_stats
 from .paths import CACHE_DIR
 from .refdata import iso, norm_sector, yahoo_market
 from .sources import binance, community, listings, macro, sec, vnd, yahoo
+from . import structure
 from .universe import MARKET_CURRENCY
 
 START_EQUITY = "2010-01-01"   # equities / ETFs: 16+ years keeps the biggest partition under ~80 MB
@@ -676,6 +677,9 @@ JOBS = {
     "commodity_positioning_1w": refresh_commodity_positioning,
     "macro_series": refresh_macro,
     "fundamental_snapshot": refresh_fundamental_snapshot,
+    "index_weights": structure.refresh_index_weights,
+    "share_structure": structure.refresh_share_structure,
+    "classification": structure.refresh_official_classification,
     "fundamental_facts": lambda full, only: refresh_fundamental_facts(full, only),
     "foreign_flow_1d": refresh_foreign_flow,
     "order_flow_1d": refresh_order_flow,
@@ -689,10 +693,10 @@ JOBS = {
     "text_posts": refresh_text_posts,
 }
 ALIASES = {"corporate_actions": ["equity_ohlcv_1d", "etf_ohlcv_1d"], "instruments": ["equity_ohlcv_1d", "index_ohlcv_1d", "etf_ohlcv_1d"],
-           "classification": ["equity_ohlcv_1d"], "classification_nodes": ["equity_ohlcv_1d"], "index_membership": ["equity_ohlcv_1d"],
+           "classification": ["classification"], "classification_nodes": ["equity_ohlcv_1d"], "index_membership": ["index_weights"],
            "fundamental_ratios": ["fundamental_facts"], "fundamental_concepts": ["fundamental_facts"], "macro_series_meta": ["macro_series"],
            "ownership_network_nodes": ["ownership_network_edges"]}
-SNAPSHOT_ONLY = {"free_float": "migrated vendor/exchange snapshot; no live source in this repo (see skills/vietnam-market)",
+SNAPSHOT_ONLY = {"free_float": "Vietnam index factors: migrated exchange snapshot, no live source (for other markets see share_structure and index_weights)",
                  "index_valuation_1d": "migrated vendor snapshot; no live source yet"}
 
 

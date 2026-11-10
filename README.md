@@ -9,8 +9,9 @@ download, reshape or document data themselves.
 | **Stocks** | 50,085 across 42 markets - whole exchanges, not only the large caps (India 6,921, US 5,870, China 5,254, Japan 3,693, UK 2,587, Korea 2,557, Hong Kong 2,551 ...) |
 | **Commodities** | oil, gas, gold, silver, copper, grains, softs, livestock: futures, 71 World Bank monthly benchmarks since 1960, CFTC positioning, commodity ETFs |
 | **Macro** | 5,178 series for ~190 countries (BIS, World Bank, OECD, ECB, Eurostat, BLS, central banks, FRED) |
-| **Also** | indices, ETFs, FX, crypto, fundamentals (every US-listed company from SEC filings), flows, free float, filings, central-bank text |
-| **Size** | 35 tables, 173 million rows, 2.1 GB of Parquet - and it ships with the repository, so `make install` has data in seconds |
+| **Also** | indices, ETFs, FX, crypto, fundamentals (every US-listed company from SEC filings), flows, filings, central-bank text |
+| **Market structure** | for vn, cn, us, eu, kr, jp, sg, hk, tw: index constituents and weights (TOPIX, Nikkei 225, CSI 300/500/1000, S&P 500/400/600, Dow, ...), shares outstanding and free float, foreign ownership, the exchanges' own sector classification |
+| **Size** | 37 tables, 173 million rows, 2.1 GB of Parquet - and it ships with the repository, so `make install` has data in seconds |
 
 Live numbers per table: [docs/COVERAGE.md](docs/COVERAGE.md). What was wrong and repaired: [docs/DATA_QUALITY_LOG.md](docs/DATA_QUALITY_LOG.md).
 
@@ -104,7 +105,7 @@ Details, exit codes, how the percent is estimated, the job files and who may sta
 |---|---|
 | `manager` | start here: what exists, rules, routing to the others |
 | `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest` | find, read, understand, avoid look-ahead, build panels, check quality, add data |
-| `equities` `indices-etf-factors` `commodities` `fx-crypto` `macro` `fundamentals` `vietnam-market` `events-text` | **data skills**: each has `scripts/update.py` (download), `scripts/retrieve.py`, `references/tables.md` (every column), `references/sources.md` (origin, terms, credentials) |
+| `equities` `indices-etf-factors` `market-structure` `commodities` `fx-crypto` `macro` `fundamentals` `vietnam-market` `events-text` | **data skills**: each has `scripts/update.py` (download), `scripts/retrieve.py`, `references/tables.md` (every column), `references/sources.md` (origin, terms, credentials) |
 
 Data-skill `scripts/` and `references/` are generated from the catalog (`dh skills generate`); edit the catalog, not the generated files.
 
@@ -116,7 +117,8 @@ Data-skill `scripts/` and `references/` are generated from the catalog (`dh skil
 | macro | BIS, World Bank, OECD (104 series, ~50 countries), ECB, Eurostat, BLS, NY Fed, Bank of Canada, Bank of England, optional FRED; US Treasury nominal + real curves; Fed decisions and text |
 | fundamentals | SEC XBRL statements with filing times for every US-listed company (4,967 companies, 11.4M facts), VNDirect statements + ratios (VN) with publication timestamps, Yahoo valuation snapshots |
 | reference | instrument master (51,033 rows), classification (GICS / ICB), index constituents |
-| structure / flows / events / text | free float (point-in-time), ownership and network, foreign flow, order imbalance, CFTC positioning, perpetual funding, capital events, SEC 8-K, Fed communications, public posts |
+| market structure | index weights and constituents of 9 markets (`index_weights`, `index_membership`), shares outstanding / free float / foreign holding snapshots (`share_structure`), official sector schemes (`classification`): see [skills/market-structure](skills/market-structure/SKILL.md) |
+| structure / flows / events / text | Vietnam free float (point-in-time), ownership and network, foreign flow, order imbalance, CFTC positioning, perpetual funding, capital events, SEC 8-K, Fed communications, public posts |
 
 Stock coverage per market (equity instruments; `exchange` = official list, `screener` = Yahoo's screener, aggregator tier):
 

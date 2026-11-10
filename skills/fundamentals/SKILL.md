@@ -67,6 +67,6 @@ Snapshots are for live screening (cheap = low `pe_trailing`, high `roe`), **not 
 | **retrieve** | `dh get <table> --market .. --symbols .. --start .. --out file.csv`, `python scripts/retrieve.py <table> ...`, or `dh.load(...)` in Python |
 | **explain** | [references/tables.md](references/tables.md) (grain, every column, time semantics, caveats, checks), [references/sources.md](references/sources.md) (origin, terms, cadence, credentials), `dh describe <table>` |
 
-Tables: `fundamental_concepts`, `fundamental_facts`, `fundamental_ratios`, `fundamental_snapshot`.
+Tables: `fundamental_concepts`, `fundamental_facts`, `fundamental_ratios`, `fundamental_snapshot`, `share_structure`.
 Credentials: `DH_SEC_CONTACT` (optional; the source is skipped without it).
 <!-- dh:generated:end -->

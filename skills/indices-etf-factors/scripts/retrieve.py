@@ -3,7 +3,7 @@
 
     python scripts/retrieve.py etf_ohlcv_1d --market us --symbols AAPL --start 2024-01-01
     python scripts/retrieve.py etf_ohlcv_1d --limit 20 --out /tmp/x.csv        (.csv or .parquet)
-Tables: etf_ohlcv_1d, factor_returns_1d, index_ohlcv_1d, index_valuation_1d, index_membership. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
+Tables: etf_ohlcv_1d, factor_returns_1d, index_ohlcv_1d, index_valuation_1d, index_membership, index_weights. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
 """
 import shutil
 import subprocess

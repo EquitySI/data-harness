@@ -1,0 +1,31 @@
+id: share_structure
+title: "Share structure (shares outstanding, free float, foreign holdings; snapshots)"
+domain: structure
+description: |
+  One row per (stock, snapshot day): shares outstanding, the vendor's free-float shares and ratio, exchange-listed tradable shares, market cap and, where an
+  exchange publishes them, foreign investors' holding and legal limit. Covers Vietnam, China, US, Europe, Korea, Japan, Singapore, Hong Kong and Taiwan
+  (every stock of the lake in those markets). Each refresh adds a new snapshot_date; history before the first snapshot does NOT exist.
+  Sources by priority: SEC (us), SZSE and TWSE/TPEx (official), Eastmoney (cn, hk, us), Yahoo (everyone; the only free-float source).
+partition: market
+grain: [market, symbol, snapshot_date]
+columns: [market, symbol, snapshot_date, shares_outstanding, float_shares, free_float_ratio, tradable_shares, market_cap, public_float_value, currency, foreign_shares, foreign_ownership_ratio, foreign_limit_ratio, insider_ratio, institution_ratio, shares_source, float_source]
+freq: snap
+time: {column: snapshot_date, kind: snapshot, available: "snapshot_date", pit_safe: "only from snapshot_date onwards"}
+sources: [sec_xbrl, szse, twse, eastmoney, yahoo]
+refresh: {mode: live, command: "dh update share_structure"}
+nullable_ok: [shares_outstanding, float_shares, free_float_ratio, tradable_shares, market_cap, public_float_value, currency, foreign_shares, foreign_ownership_ratio, foreign_limit_ratio, insider_ratio, institution_ratio, shares_source, float_source]
+checks:
+  - {name: float_not_above_outstanding, violation: "float_shares > shares_outstanding * 1.05", max_frac: 0.02}
+  - {name: ratios_in_unit_interval, violation: "free_float_ratio <= 0 OR free_float_ratio > 1.05 OR foreign_ownership_ratio < 0 OR foreign_ownership_ratio > 1.0001", max_frac: 0.0}
+caveats:
+  - "NOT usable for historical backtests: values are as of snapshot_date. Use a stored series of snapshots to see changes."
+  - "float_shares is a VENDOR estimate (Yahoo/Morningstar: excludes insiders and strategic holders), not the index provider's free-float factor, and covers whatever Yahoo covers. Where it is null, tradable_shares (cn, hk) is an upper bound of the free float."
+  - "Share classes: shares_outstanding is the ordinary-share count of the cited source; dual-listed and multi-class issuers (A+H shares, GOOG/GOOGL) can differ between sources. free_float_ratio uses one vendor's pair so the classes agree."
+  - "US: SEC cover-page values are the latest filing (up to a quarter old); issuers with several share classes are skipped there and fall back to Yahoo."
+  - "foreign_* exist only for Taiwan (TWSE and TPEx foreign + mainland investors). Vietnam's foreign room is in foreign_flow_1d; Korea's and Japan's foreign ownership is not available free."
+  - "market_cap is in the listing currency of `currency` (Yahoo, Eastmoney); quotes of China A shares are CNY."
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'", max_frac: 0.05}
+skills: [market-structure, fundamentals, equities]
+tags: [free float, shares outstanding, market cap, foreign ownership, float]
+see_also: [free_float, index_weights, fundamental_snapshot, foreign_flow_1d]

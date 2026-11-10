@@ -18,7 +18,7 @@ from .paths import CATALOG_DIR, ROOT
 from .schema import TableSpec, all_specs
 
 SKILLS_DIR = ROOT / "skills"
-DATA_SKILLS = ["equities", "indices-etf-factors", "commodities", "fx-crypto", "macro", "fundamentals", "vietnam-market", "events-text"]
+DATA_SKILLS = ["equities", "indices-etf-factors", "market-structure", "commodities", "fx-crypto", "macro", "fundamentals", "vietnam-market", "events-text"]
 START, END = "<!-- dh:generated:start -->", "<!-- dh:generated:end -->"
 
 

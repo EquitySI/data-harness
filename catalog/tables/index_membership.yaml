@@ -3,8 +3,10 @@ title: Index membership snapshots
 domain: reference
 description: |
   Constituent lists of indices as dated snapshots: for each (index, effective_date) the full list of symbols.
-  Vietnam: exchange basket-change notices (VN30, VNX50, HNX30 ...) with the true announcement time. Other markets: today's
-  constituent list from public sources with effective_date = snapshot day (history is NOT implied).
+  Vietnam: exchange basket-change notices (VN30, VNX50, HNX30 ...) with the true announcement time. Other markets: the current
+  constituent list as a dated snapshot (history is NOT implied) from the index provider where a file exists (TOPIX tiers, Nikkei 225, CSI/SSE/SZSE,
+  Nasdaq-100, TPEx; ETF holdings for the S&P indices and the Dow; WiseIndex WICS) and from Wikipedia otherwise (STOXX 600, Hang Seng, KOSPI 200 ...).
+  `quality` says which: official_file | etf_holdings | vendor_file | wikipedia_list.
 partition: market
 grain: [market, index, symbol, effective_date]
 columns: [market, index, symbol, effective_date, available_at, available_basis, quality, source]
@@ -12,12 +14,12 @@ column_notes:
   effective_date: "As-of key. The list is valid from this date until the next snapshot of the same index."
 freq: event
 time: {column: effective_date, kind: effective, available: "available_at; null -> assume effective_date", pit_safe: true}
-sources: [hnx_vsd_notices, wikipedia]
-refresh: {mode: mixed, command: "dh refresh index_membership"}
+sources: [hnx_vsd_notices, wikipedia, jpx, nikkei, csindex, szse, ssga, nasdaq, tpex, wiseindex]
+refresh: {mode: mixed, command: "dh update index_membership"}
 nullable_ok: [available_at, available_basis, quality]
 caveats:
   - "For us/gb/de/... only the CURRENT list exists: backtests that start earlier suffer survivorship bias."
   - "Some vn snapshots are 'variable_count_unverified_completeness' in the source; membership may be partial."
-skills: [indices-etf-factors, point-in-time, vietnam-market]
+skills: [market-structure, indices-etf-factors, point-in-time, vietnam-market]
 tags: [constituents, basket, vn30, s&p500]
-see_also: [free_float, instruments]
+see_also: [index_weights, share_structure, free_float, instruments]

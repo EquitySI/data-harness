@@ -50,7 +50,8 @@ To refresh data, run the owning data skill's `scripts/update.py` (or `dh update 
 | add a ticker, a market, a source | `/dh:ingest` |
 | **data skills** - each one downloads, retrieves and explains its tables (`scripts/`, `references/`): | |
 | stocks of any market, corporate actions, sectors | `/dh:equities` |
-| indices, ETFs, constituents, valuation, Fama-French | `/dh:indices-etf-factors` |
+| indices, ETFs, valuation, Fama-French | `/dh:indices-etf-factors` |
+| **index weights and constituents, free float, shares outstanding, foreign ownership, official sectors** (vn cn us eu kr jp sg hk tw) | `/dh:market-structure` |
 | **oil, gas, gold, metals, agriculture**: futures, spot, ETFs, COT | `/dh:commodities` |
 | FX, crypto, perpetual funding | `/dh:fx-crypto` |
 | macro series, yield curves, central banks | `/dh:macro` |

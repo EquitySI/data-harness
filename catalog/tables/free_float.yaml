@@ -27,6 +27,6 @@ caveats:
   - "Legacy `time` column was 'announced_at, else the 2026-10-12 retrieval time'. It is dropped here because joining on it puts old facts in the future."
 fks:
   - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'", max_frac: 0.15}
-skills: [vietnam-market, point-in-time]
+skills: [vietnam-market, market-structure, point-in-time]
 tags: [free float, capping, vn30, index review, effective date]
 see_also: [index_membership, ownership_holders, capital_events]

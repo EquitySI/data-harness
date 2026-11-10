@@ -21,6 +21,8 @@ dh update commodities macro                # data skills ...
 dh update future_ohlcv_1d fx_ohlcv_1d      # ... and / or datasets (tables or job names; aliases such as `instruments` or `corporate_actions` work)
 dh update --skill equities --only us,jp    # one skill, restricted to markets or sources (comma list)
 dh update --full equity_ohlcv_1d --only in # re-download the full history of one market
+dh update --skill market-structure         # index weights + members, share structure (free float), official sectors (~30 s; share_structure ~15 min)
+dh update index_weights --only csindex     # one provider / market / index of a job (cn, jp, us, kr, tw, eu, ssga, CSI300 ...)
 dh update --list                           # every dataset: last data date, age, usual duration (incremental / full), what it feeds
 dh update --plan commodities               # what would run and how long it usually takes; starts nothing
 dh update --detach                         # run in the background and return at once (this is what the dashboard does)

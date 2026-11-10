@@ -31,5 +31,12 @@ def get(url: str, *, params=None, headers=None, timeout: int = 60, retries: int 
     raise RuntimeError(f"GET failed after {retries} attempts: {url}: {last}")
 
 
-def get_json(url: str, **kw):
-    return get(url, **kw).json()
+def get_json(url: str, *, json_retries: int = 3, **kw):
+    """GET + parse; an empty or truncated body (some open-data APIs answer 200 with nothing when busy) is retried."""
+    for attempt in range(json_retries):
+        try:
+            return get(url, **kw).json()
+        except ValueError:
+            if attempt == json_retries - 1:
+                raise
+            time.sleep(2 * (attempt + 1))

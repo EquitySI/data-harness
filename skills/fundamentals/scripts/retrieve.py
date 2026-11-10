@@ -3,7 +3,7 @@
 
     python scripts/retrieve.py fundamental_concepts --market us --symbols AAPL --start 2024-01-01
     python scripts/retrieve.py fundamental_concepts --limit 20 --out /tmp/x.csv        (.csv or .parquet)
-Tables: fundamental_concepts, fundamental_facts, fundamental_ratios, fundamental_snapshot. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
+Tables: fundamental_concepts, fundamental_facts, fundamental_ratios, fundamental_snapshot, share_structure. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
 """
 import shutil
 import subprocess

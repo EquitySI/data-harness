@@ -15,7 +15,7 @@ dashboard and the CLI views (`data_harness.api`), in the same process; it never 
 | `3` | Markets | coverage per country (stocks, indices, ETFs, fundamentals, macro series); type to filter; `Enter` lists that market's instruments in *Find* |
 | `4` | Find | search any ticker, name or sector across stocks, indices, ETFs, FX, futures, crypto; optional market box (`us`, `jp`, ...); `Enter` opens a chart |
 | `5` | Macro | search the 5,000+ macro series (unemployment, brent, policy rate ...); `Enter` opens a chart |
-| `6` | Catalog | the 35 tables; highlight one to read its description, key, time semantics, sources with trust tier, caveats and every column |
+| `6` | Catalog | the 37 tables; highlight one to read its description, key, time semantics, sources with trust tier, caveats and every column |
 | `7` | SQL | read-only DuckDB over every table (each table id is a view); `F5` or `Ctrl+R` runs, `/` goes to the editor |
 
 ## Keys

@@ -1,19 +1,20 @@
 id: classification
 title: Instrument classification (multi-level)
 domain: reference
-description: "Long table mapping each instrument to every level of a classification scheme (ICB 4 levels for Vietnam, GICS sector for US, vendor sector/industry elsewhere)."
+description: "Long table mapping each instrument to every level of a classification scheme: ICB (vn), GICS sector (index members), and the exchanges' own schemes - jpx33/jpx17/topix_size (jp), twse_industry (tw), csrc (cn), krx_industry and wics (kr) - plus nasdaq (us) and eastmoney (cn, hk) vendor labels. One stock can have rows in several schemes."
 partition: market
 grain: [market, symbol, scheme, level]
 columns: [market, symbol, scheme, level, code, name_en, name_local]
 freq: snap
 time: {column: null, kind: snapshot}
-sources: [vndirect, wikipedia, yahoo]
+sources: [vndirect, wikipedia, yahoo, jpx, twse, tpex, szse, sse, exchange_listings, nasdaq, eastmoney, wiseindex]
 refresh: {mode: live, command: "dh refresh classification"}
 caveats:
+  - "Schemes are not comparable: filter on `scheme` (jpx33, csrc, nasdaq ... have their own codes and depth). Names of csrc, krx_industry, twse_industry and eastmoney are in the local language; name_en is empty where the source gives none."
   - "Current classification only - companies change industry; no history. Do not use it to rebuild past sector weights without a caveat."
 nullable_ok: [name_local]
 fks:
   - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'"}
-skills: [equities, vietnam-market]
+skills: [market-structure, equities, vietnam-market]
 tags: [sector, industry, icb, gics]
 see_also: [classification_nodes, instruments]

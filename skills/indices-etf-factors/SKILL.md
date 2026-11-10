@@ -48,10 +48,10 @@ f = dh.load("factor_returns_1d", market="us").pivot(on="factor", index="date", v
 
 | do | how |
 |---|---|
-| **download / update** (incremental) | `dh update --skill indices-etf-factors` or `python scripts/update.py` (`etf_ohlcv_1d`, `factor_returns_1d`, `index_ohlcv_1d`, `index_membership`); `--full` rebuilds history |
+| **download / update** (incremental) | `dh update --skill indices-etf-factors` or `python scripts/update.py` (`etf_ohlcv_1d`, `factor_returns_1d`, `index_ohlcv_1d`); `--full` rebuilds history |
 | **retrieve** | `dh get <table> --market .. --symbols .. --start .. --out file.csv`, `python scripts/retrieve.py <table> ...`, or `dh.load(...)` in Python |
 | **explain** | [references/tables.md](references/tables.md) (grain, every column, time semantics, caveats, checks), [references/sources.md](references/sources.md) (origin, terms, cadence, credentials), `dh describe <table>` |
 
-Tables: `etf_ohlcv_1d`, `factor_returns_1d`, `index_ohlcv_1d`, `index_valuation_1d`, `index_membership`.
+Tables: `etf_ohlcv_1d`, `factor_returns_1d`, `index_ohlcv_1d`, `index_valuation_1d`, `index_membership`, `index_weights`.
 Credentials: none needed.
 <!-- dh:generated:end -->

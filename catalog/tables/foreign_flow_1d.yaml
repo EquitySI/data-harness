@@ -14,6 +14,6 @@ checks:
   - {name: net_equals_buy_minus_sell, violation: "abs(net_val - (buy_val - sell_val)) > 1e-6 * greatest(abs(net_val), 1)", max_frac: 0.02}
 fks:
   - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'"}
-skills: [vietnam-market]
+skills: [vietnam-market, market-structure]
 tags: [foreign, flow, room]
 see_also: [order_flow_1d, equity_ohlcv_1d]

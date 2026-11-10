@@ -12,7 +12,7 @@
 | Hermes, OpenCode, Gemini CLI, Cursor, ... (any skills directory) | `dh` | `dh-<skill>` |
 
 Start with **`/dh:manager`** (it manages and routes to every other skill). Core skills: `manager` `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest`.
-Data skills (each one downloads, retrieves and explains its tables - `scripts/` + `references/`): `equities` `indices-etf-factors`
+Data skills (each one downloads, retrieves and explains its tables - `scripts/` + `references/`): `equities` `indices-etf-factors` `market-structure`
 `commodities` `fx-crypto` `macro` `fundamentals` `vietnam-market` `events-text`.
 
 ## Install / remove (no environment setup)
@@ -62,6 +62,7 @@ dh tui                                                                          
 dh doctor | list | describe T | find WORDS | sample T | get T ... | sql "..."      # discover and query
 dh api ENDPOINT ['{"k":"v"}']   dh web [--api] [--dev]                             # JSON for UIs; `dh web` = dashboard + API on $DH_HOST:$DH_PORT, `--api` = JSON only
 dh update [DATASET|SKILL ...] [--only vn,yahoo] [--full] [--plan|--list|--detach|--follow|--status|--cancel|--json]   # download latest data, progress bar; `dh refresh` = same (docs/UPDATING.md)
+dh update market-structure   |   dh update index_weights --only cn,jp   # weights, float, official sectors (skills/market-structure)
 dh validate [T...]                                                                  # quality gate
 dh stats && dh coverage --write   dh skills generate                                # derived files
 dh install [--agent claude,codex] [--no-data]   dh uninstall [--yes] [--keep-data]  # packaging

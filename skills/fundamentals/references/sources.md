@@ -7,11 +7,11 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 - **trust**: official
 - **url**: https://data.sec.gov/api/xbrl/companyfacts
-- **provides**: As-reported US-GAAP financial statement facts with filing dates, per company.
+- **provides**: As-reported US-GAAP financial statement facts with filing dates, per company; cover-page shares outstanding and public float of every filer (dei frames).
 - **cadence**: when companies file
 - **terms**: SEC fair access.
 - **auth**: none - environment: `DH_SEC_CONTACT`
-- **feeds**: `fundamental_concepts`, `fundamental_facts`
+- **feeds**: `fundamental_concepts`, `fundamental_facts`, `share_structure`
 
 ## `vndirect` - VNDirect finfo / dchart / widata APIs
 
@@ -42,4 +42,36 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **terms**: Personal / research use only; unofficial API, can change or throttle without notice.
 - **notes**: Quotes of some exchanges are in minor units (GBp, ZAc, ILa); see instruments.currency.
 - **auth**: none
-- **feeds**: `fundamental_snapshot`
+- **feeds**: `fundamental_snapshot`, `share_structure`
+
+## `szse` - Shenzhen Stock Exchange (index constituents, A-share list)
+
+- **trust**: official
+- **url**: https://www.szse.cn
+- **provides**: Constituents of the SZSE Component, ChiNext, SZSE 100 and ChiNext 50 indices; A-share total and tradable shares and the CSRC industry of every Shenzhen company.
+- **cadence**: daily
+- **terms**: Published by the exchange for public use.
+- **auth**: none
+- **feeds**: `share_structure`
+
+## `twse` - Taiwan Stock Exchange open data
+
+- **trust**: official
+- **url**: https://openapi.twse.com.tw
+- **provides**: Issued shares and industry code of every listed company; foreign + mainland investors' holdings, headroom and legal limit per stock.
+- **cadence**: daily
+- **terms**: Government open data.
+- **notes**: Dates in the ROC calendar (1151109 = 2026-11-09).
+- **auth**: none
+- **feeds**: `share_structure`
+
+## `eastmoney` - Eastmoney quote lists (push2)
+
+- **trust**: aggregator
+- **url**: https://push2.eastmoney.com
+- **provides**: Total shares, tradable shares, market cap and industry of every stock listed in China A, Hong Kong and the US.
+- **cadence**: real time
+- **terms**: Public website API; research use only, can change without notice.
+- **notes**: Chinese labels; tradable shares for US and some HK names equal total shares (no float concept).
+- **auth**: none
+- **feeds**: `share_structure`

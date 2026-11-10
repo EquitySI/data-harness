@@ -9,6 +9,7 @@ Explore live: `dh describe <table>`, `dh sample <table>`, `dh sql "select ..."`.
 | [`fundamental_facts`](#fundamental_facts) | Financial statement facts (long format) |
 | [`fundamental_ratios`](#fundamental_ratios) | Vendor-computed fundamental ratios |
 | [`fundamental_snapshot`](#fundamental_snapshot) | Current valuation/quality snapshot (Yahoo) |
+| [`share_structure`](#share_structure) | Share structure (shares outstanding, free float, foreign holdings; snapshots) |
 
 ## `fundamental_concepts` - Fundamental concept dictionary
 
@@ -128,3 +129,47 @@ A cross-section of today's valuation and quality metrics for listed equities (Ya
 **Caveats**
 - NOT usable for historical backtests: the metrics are as of snapshot_date.
 - Rates are ratios (0.25 = 25%) except pe_*, ev_to_ebitda, beta which are multiples.
+
+## `share_structure` - Share structure (shares outstanding, free float, foreign holdings; snapshots)
+
+One row per (stock, snapshot day): shares outstanding, the vendor's free-float shares and ratio, exchange-listed tradable shares, market cap and, where an
+exchange publishes them, foreign investors' holding and legal limit. Covers Vietnam, China, US, Europe, Korea, Japan, Singapore, Hong Kong and Taiwan
+(every stock of the lake in those markets). Each refresh adds a new snapshot_date; history before the first snapshot does NOT exist.
+Sources by priority: SEC (us), SZSE and TWSE/TPEx (official), Eastmoney (cn, hk, us), Yahoo (everyone; the only free-float source).
+
+- **domain / path**: `structure/share_structure`  (partition `market`, frequency `snap`)
+- **grain** (unique key): `market, symbol, snapshot_date`
+- **time**: column `snapshot_date` (snapshot); available: snapshot_date; point-in-time safe: only from snapshot_date onwards
+- **refresh**: live - `dh update share_structure`
+- **sources**: `sec_xbrl`, `szse`, `twse`, `eastmoney`, `yahoo`
+- **see also**: `free_float`, `index_weights`, `fundamental_snapshot`, `foreign_flow_1d`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `symbol` | str |  | Instrument ticker exactly as the vendor serves it (AAPL, 7203.T, ^GSPC, EURUSD=X, BTC-USD, VCB). Unique inside (asset_class, market). |
+| `snapshot_date` | date |  | Date the snapshot was taken. Snapshot tables say nothing about earlier dates. |
+| `shares_outstanding` | f64 | shares | Shares issued (ordinary / common). Source in shares_source: official filing or exchange list first, then an aggregator. |
+| `float_shares` | f64 | shares | Free-float shares as estimated by the vendor (excludes insiders and strategic holders). Not the index provider's own float. |
+| `free_float_ratio` | f64 | ratio | float_shares / shares outstanding as reported by the same vendor (so share classes agree); null when not in (0, 1.05]. |
+| `tradable_shares` | f64 | shares | Shares the exchange lists as freely tradable (e.g. SZSE tradable A shares). Larger than the investable free float when strategic holders exist. |
+| `market_cap` | f64 | currency | Market capitalisation. |
+| `public_float_value` | f64 | currency | Market value of shares held by non-affiliates at the end of the issuer's second fiscal quarter (SEC cover page, annual). |
+| `currency` | str |  | ISO-4217 currency the prices/values are quoted in. |
+| `foreign_shares` | f64 | shares | Shares held by foreign (and mainland) investors. |
+| `foreign_ownership_ratio` | f64 | ratio | Share of the company held by foreign investors, as a fraction. |
+| `foreign_limit_ratio` | f64 | ratio | Legal ceiling of foreign ownership as a fraction (1.0 = no limit). |
+| `insider_ratio` | f64 | ratio | Fraction of shares held by insiders (vendor estimate). |
+| `institution_ratio` | f64 | ratio | Fraction of shares held by institutions (vendor estimate). |
+| `shares_source` | str |  | Where shares_outstanding came from (sec, szse, twse_tpex, eastmoney, yahoo). |
+| `float_source` | str |  | Where float_shares came from (yahoo). |
+
+**Caveats**
+- NOT usable for historical backtests: values are as of snapshot_date. Use a stored series of snapshots to see changes.
+- float_shares is a VENDOR estimate (Yahoo/Morningstar: excludes insiders and strategic holders), not the index provider's free-float factor, and covers whatever Yahoo covers. Where it is null, tradable_shares (cn, hk) is an upper bound of the free float.
+- Share classes: shares_outstanding is the ordinary-share count of the cited source; dual-listed and multi-class issuers (A+H shares, GOOG/GOOGL) can differ between sources. free_float_ratio uses one vendor's pair so the classes agree.
+- US: SEC cover-page values are the latest filing (up to a quarter old); issuers with several share classes are skipped there and fall back to Yahoo.
+- foreign_* exist only for Taiwan (TWSE and TPEx foreign + mainland investors). Vietnam's foreign room is in foreign_flow_1d; Korea's and Japan's foreign ownership is not available free.
+- market_cap is in the listing currency of `currency` (Yahoo, Eastmoney); quotes of China A shares are CNY.
+
+**Checks** (`dh validate`): `float_not_above_outstanding`; `ratios_in_unit_interval`

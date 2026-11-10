@@ -22,7 +22,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **terms**: Personal / research use only; unofficial API, can change or throttle without notice.
 - **notes**: Quotes of some exchanges are in minor units (GBp, ZAc, ILa); see instruments.currency.
 - **auth**: none
-- **feeds**: `corporate_actions`, `equity_ohlcv_1d`, `classification`
+- **feeds**: `corporate_actions`, `equity_ohlcv_1d`, `classification`, `share_structure`
 
 ## `exchange_listings` - Official exchange and regulator listings
 
@@ -33,7 +33,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **terms**: Published by the exchanges for public use; reference data only (prices come from the price source of the table).
 - **notes**: A listed symbol that the price vendor has no bars for is not asked again for 30 days.
 - **auth**: none
-- **feeds**: `equity_ohlcv_1d`
+- **feeds**: `equity_ohlcv_1d`, `classification`
 
 ## `screener` - Yahoo Finance screener (whole-exchange company lists)
 
@@ -55,3 +55,97 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **terms**: CC BY-SA.
 - **auth**: none
 - **feeds**: `equity_ohlcv_1d`, `classification`
+
+## `jpx` - Japan Exchange Group (TOPIX weights, listed issues)
+
+- **trust**: official
+- **url**: https://www.jpx.co.jp/english/markets/indices/topix/
+- **provides**: Weight of every TOPIX constituent and its TOPIX size tier (Core30, Large70, Mid400, Small 1, Small 2); the 33 / 17 sector classification of all domestic stocks.
+- **cadence**: weights monthly; listed issues daily
+- **terms**: Published by JPX for public use.
+- **notes**: No free-float ratio file is published; the TOPIX weights are already float-adjusted.
+- **auth**: none
+- **feeds**: `classification`
+
+## `twse` - Taiwan Stock Exchange open data
+
+- **trust**: official
+- **url**: https://openapi.twse.com.tw
+- **provides**: Issued shares and industry code of every listed company; foreign + mainland investors' holdings, headroom and legal limit per stock.
+- **cadence**: daily
+- **terms**: Government open data.
+- **notes**: Dates in the ROC calendar (1151109 = 2026-11-09).
+- **auth**: none
+- **feeds**: `classification`, `share_structure`
+
+## `tpex` - Taipei Exchange open data
+
+- **trust**: official
+- **url**: https://www.tpex.org.tw/openapi/
+- **provides**: Constituents of the TPEx indices, issued shares, foreign + mainland holdings and industry code of every OTC company.
+- **cadence**: daily
+- **terms**: Government open data.
+- **auth**: none
+- **feeds**: `classification`
+
+## `szse` - Shenzhen Stock Exchange (index constituents, A-share list)
+
+- **trust**: official
+- **url**: https://www.szse.cn
+- **provides**: Constituents of the SZSE Component, ChiNext, SZSE 100 and ChiNext 50 indices; A-share total and tradable shares and the CSRC industry of every Shenzhen company.
+- **cadence**: daily
+- **terms**: Published by the exchange for public use.
+- **auth**: none
+- **feeds**: `classification`, `share_structure`
+
+## `sse` - Shanghai Stock Exchange (stock list)
+
+- **trust**: official
+- **url**: https://www.sse.com.cn
+- **provides**: CSRC industry of every Shanghai A-share company.
+- **cadence**: daily
+- **terms**: Published by the exchange for public use (needs the exchange's own page as Referer).
+- **auth**: none
+- **feeds**: `classification`
+
+## `nasdaq` - Nasdaq quote API (Nasdaq-100 list, stock screener)
+
+- **trust**: official
+- **url**: https://api.nasdaq.com
+- **provides**: The Nasdaq-100 member list; sector and industry of every US-listed stock.
+- **cadence**: daily
+- **terms**: Public website API of the exchange and index owner; research use, can change without notice.
+- **auth**: none
+- **feeds**: `classification`
+
+## `eastmoney` - Eastmoney quote lists (push2)
+
+- **trust**: aggregator
+- **url**: https://push2.eastmoney.com
+- **provides**: Total shares, tradable shares, market cap and industry of every stock listed in China A, Hong Kong and the US.
+- **cadence**: real time
+- **terms**: Public website API; research use only, can change without notice.
+- **notes**: Chinese labels; tradable shares for US and some HK names equal total shares (no float concept).
+- **auth**: none
+- **feeds**: `classification`, `share_structure`
+
+## `wiseindex` - WiseIndex / FnGuide (WICS sector indices)
+
+- **trust**: aggregator
+- **url**: https://www.wiseindex.com
+- **provides**: Members of the 10 Korean WICS sector indices (KOSPI and KOSDAQ) with weight, market value and applied (float-adjusted) share count.
+- **cadence**: daily
+- **terms**: Public website data; research use.
+- **notes**: KRX itself (KOSPI 200, KOSDAQ 150 weights, free-float ratio) requires a login, so these sector indices are the free route to Korean float-adjusted shares.
+- **auth**: none
+- **feeds**: `classification`
+
+## `sec_xbrl` - SEC EDGAR XBRL company facts
+
+- **trust**: official
+- **url**: https://data.sec.gov/api/xbrl/companyfacts
+- **provides**: As-reported US-GAAP financial statement facts with filing dates, per company; cover-page shares outstanding and public float of every filer (dei frames).
+- **cadence**: when companies file
+- **terms**: SEC fair access.
+- **auth**: none - environment: `DH_SEC_CONTACT`
+- **feeds**: `share_structure`

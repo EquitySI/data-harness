@@ -1,6 +1,6 @@
-# Coverage (generated 2026-11-10T01:22:46Z by `dh coverage --write`)
+# Coverage (generated 2026-11-10T07:08:56Z by `dh coverage --write`)
 
-35 tables, 173,048,436 rows.
+37 tables, 173,152,000 rows.
 
 ## events
 
@@ -42,13 +42,13 @@
 
 | table | rows | partitions | symbols | from | to | MB |
 |---|---:|---|---:|---|---|---:|
-| `corporate_actions` | 622,652 | 41 partitions | 37691 | 2010-01-04 | 2026-11-08 | 2.6 |
+| `corporate_actions` | 622,700 | 41 partitions | 37701 | 2010-01-04 | 2026-11-09 | 2.6 |
 | `crypto_ohlcv_1d` | 187,600 | crypto | 125 | 2014-09-17 | 2026-11-08 | 6.3 |
-| `equity_ohlcv_1d` | 140,545,365 | 42 partitions | 50085 | 2010-01-01 | 2026-11-08 | 1934.8 |
+| `equity_ohlcv_1d` | 140,558,844 | 42 partitions | 50103 | 2010-01-01 | 2026-11-09 | 1933.2 |
 | `etf_ohlcv_1d` | 646,266 | tw, us, vn | 171 | 2010-01-04 | 2026-11-06 | 11.6 |
 | `factor_returns_1d` | 386,217 | asia_pacific_ex_japan, developed, europe, japan, us |  | 1926-11-03 | 2026-09-30 | 1.1 |
 | `future_ohlcv_1d` | 239,523 | eu, global, us, vn | 41 | 1997-10-29 | 2026-11-06 | 3.9 |
-| `fx_ohlcv_1d` | 298,471 | global | 49 | 1996-10-30 | 2026-11-07 | 4.7 |
+| `fx_ohlcv_1d` | 298,520 | global | 49 | 1996-10-30 | 2026-11-09 | 4.7 |
 | `index_ohlcv_1d` | 713,696 | 37 partitions | 99 | 1927-12-30 | 2026-11-06 | 14.1 |
 | `index_valuation_1d` | 2,877 | vn | 1 | 2015-05-04 | 2026-10-21 | 0.0 |
 
@@ -56,10 +56,11 @@
 
 | table | rows | partitions | symbols | from | to | MB |
 |---|---:|---|---:|---|---|---:|
-| `classification` | 9,755 | 24 partitions | 3956 |  |  | 0.0 |
+| `classification` | 49,351 | 24 partitions | 24480 |  |  | 0.2 |
 | `classification_nodes` | 185 | _ |  |  |  | 0.0 |
-| `index_membership` | 57,617 | 28 partitions | 3687 | 2019-08-05 | 2026-11-10 | 0.1 |
-| `instruments` | 51,033 | _ | 50644 |  |  | 0.7 |
+| `index_membership` | 76,028 | 33 partitions | 13257 | 2019-08-05 | 2026-11-10 | 0.1 |
+| `index_weights` | 11,487 | cn, jp, kr, us | 9440 | 2026-09-30 | 2026-11-08 | 0.1 |
+| `instruments` | 51,051 | _ | 50662 |  |  | 0.7 |
 
 ## structure
 
@@ -70,6 +71,7 @@
 | `ownership_network_edges` | 7,723 | vn |  | 1990-01-01 | 2026-10-09 | 0.2 |
 | `ownership_network_nodes` | 6,028 | vn |  |  |  | 0.1 |
 | `ownership_subsidiaries` | 8,348 | vn | 526 | 1990-01-01 | 2026-09-23 | 0.1 |
+| `share_structure` | 20,476 | 21 partitions | 20476 | 2026-11-10 | 2026-11-10 | 0.7 |
 
 ## text
 

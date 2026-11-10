@@ -89,7 +89,7 @@ def datasets() -> list[dict]:
     st = catalog.stats().get("tables", {})
     out = []
     for j in JOBS:
-        feeds = [j] + [t for t, js in ALIASES.items() if j in js]
+        feeds = list(dict.fromkeys([j] + [t for t, js in ALIASES.items() if j in js]))
         try:
             spec = store.spec_of(j)
             title, domain, skills = spec.title, spec.domain, spec.skills

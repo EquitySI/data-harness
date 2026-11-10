@@ -1,0 +1,33 @@
+id: index_weights
+title: Index constituents with weights (dated snapshots)
+domain: reference
+description: |
+  Weight of every constituent in an index, as published by the index provider or by the ETF that replicates it, as a dated snapshot:
+  TOPIX (+ size tiers) and Nikkei 225 (jp), CSI 300 / 500 / 1000 / 2000 / 800 / A500 / 100, SSE 50 / 180, STAR 50, dividend indices (cn),
+  S&P 500 / 400 / 600 and Dow Jones via the State Street SPDR holdings (us), WICS sector indices with float-adjusted applied shares (kr).
+  Every constituent of an index with weights is also written to `index_membership`; indices without published weights (Nasdaq-100, SZSE, TPEx, STOXX 600)
+  appear only there. KEY RULE: join on `effective_date` (the date inside the file). `available_at` is the retrieval time of the file, which is never
+  earlier than its publication, so `available_at <= t` is safe but late. History starts at the first refresh: earlier compositions are not implied.
+partition: market
+grain: [market, index, symbol, effective_date]
+columns: [market, index, symbol, effective_date, available_at, available_basis, index_weight, shares_held, index_shares, source, source_url]
+column_notes:
+  effective_date: "Date the file is valid for (TOPIX: quarter/month end; CSI: last month-end; SPDR: holdings date; WICS: trading day)."
+  index_shares: "Applied (float-adjusted) share count of the provider; only WICS (kr) publishes it for free."
+freq: event
+time: {column: effective_date, kind: effective, available: "available_at (retrieval time, conservative)", pit_safe: true}
+sources: [jpx, nikkei, csindex, ssga, wiseindex]
+refresh: {mode: live, command: "dh update index_weights"}
+nullable_ok: [available_at, shares_held, index_shares, source_url, index_weight]
+checks:
+  - {name: weight_in_unit_interval, violation: "index_weight < 0 OR index_weight > 1", max_frac: 0.0}
+caveats:
+  - "Weights are provider- or ETF-specific: SPDR weights (SPY, MDY, SPSM, DIA) equal the index weights up to ETF tracking and cash (<0.5 %); the Nikkei 225 weight is a price weight; CSI weights are float-adjusted; TOPIX weights are float-adjusted market-cap weights."
+  - "No official free-float factor is published free for these indices. Use share_structure (free_float_ratio) as an estimate."
+  - "Current compositions only, at the date of each file: building past weights from this table needs snapshots you collected earlier. Survivorship bias for backtests that start before the first snapshot."
+  - "Hang Seng (HSI, HSCEI, HS Tech), KOSPI 200 / KOSDAQ 150 (KRX needs a login), Euro Stoxx 50, STOXX 600, DAX, CAC 40 and the TWSE Taiwan 50 publish weights only behind a licence or login: they are in index_membership (Wikipedia) without weights."
+fks:
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'", max_frac: 0.15}
+skills: [market-structure, indices-etf-factors, point-in-time]
+tags: [index weights, constituents, topix, nikkei 225, csi 300, s&p 500, spdr]
+see_also: [index_membership, share_structure, free_float]

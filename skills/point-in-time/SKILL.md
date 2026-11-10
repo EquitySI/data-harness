@@ -70,6 +70,8 @@ wide = (dh.asof_join(panel_dates, m.filter(pl.col("series_id")=="us.inflation.cp
 `filings`, `central_bank_comms`, `policy_rate_decisions`, `text_posts`: `available_at` is exact; use `decision="open"` for next-session reaction studies. Engagement counters (likes, views) are as of download -> never features at post time.
 
 ### Index membership
+`index_weights` and `share_structure` are dated snapshots too (they start at your first refresh): weights join on `effective_date`, shares on `snapshot_date`; neither backfills the past (`/dh:market-structure`).
+
 `index_membership` is a set of dated snapshots (`effective_date`). vn has real history; other markets only the **current** list (snapshot day) -> survivorship. Take the latest snapshot with `effective_date <= t` and `available_at <= t`.
 
 ### Prices and corporate actions

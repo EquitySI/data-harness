@@ -10,6 +10,7 @@ Explore live: `dh describe <table>`, `dh sample <table>`, `dh sql "select ..."`.
 | [`index_ohlcv_1d`](#index_ohlcv_1d) | Index daily OHLCV (equity, volatility and rate indices) |
 | [`index_valuation_1d`](#index_valuation_1d) | Index valuation multiples |
 | [`index_membership`](#index_membership) | Index membership snapshots |
+| [`index_weights`](#index_weights) | Index constituents with weights (dated snapshots) |
 
 ## `etf_ohlcv_1d` - ETF daily OHLCV
 
@@ -120,15 +121,17 @@ Daily valuation multiples of an index (P/E now; P/B when a source provides it). 
 ## `index_membership` - Index membership snapshots
 
 Constituent lists of indices as dated snapshots: for each (index, effective_date) the full list of symbols.
-Vietnam: exchange basket-change notices (VN30, VNX50, HNX30 ...) with the true announcement time. Other markets: today's
-constituent list from public sources with effective_date = snapshot day (history is NOT implied).
+Vietnam: exchange basket-change notices (VN30, VNX50, HNX30 ...) with the true announcement time. Other markets: the current
+constituent list as a dated snapshot (history is NOT implied) from the index provider where a file exists (TOPIX tiers, Nikkei 225, CSI/SSE/SZSE,
+Nasdaq-100, TPEx; ETF holdings for the S&P indices and the Dow; WiseIndex WICS) and from Wikipedia otherwise (STOXX 600, Hang Seng, KOSPI 200 ...).
+`quality` says which: official_file | etf_holdings | vendor_file | wikipedia_list.
 
 - **domain / path**: `reference/index_membership`  (partition `market`, frequency `event`)
 - **grain** (unique key): `market, index, symbol, effective_date`
 - **time**: column `effective_date` (effective); available: available_at; null -> assume effective_date; point-in-time safe: True
-- **refresh**: mixed - `dh refresh index_membership`
-- **sources**: `hnx_vsd_notices`, `wikipedia`
-- **see also**: `free_float`, `instruments`
+- **refresh**: mixed - `dh update index_membership`
+- **sources**: `hnx_vsd_notices`, `wikipedia`, `jpx`, `nikkei`, `csindex`, `szse`, `ssga`, `nasdaq`, `tpex`, `wiseindex`
+- **see also**: `index_weights`, `share_structure`, `free_float`, `instruments`
 
 | column | type | unit | meaning |
 |---|---|---|---|
@@ -144,3 +147,41 @@ constituent list from public sources with effective_date = snapshot day (history
 **Caveats**
 - For us/gb/de/... only the CURRENT list exists: backtests that start earlier suffer survivorship bias.
 - Some vn snapshots are 'variable_count_unverified_completeness' in the source; membership may be partial.
+
+## `index_weights` - Index constituents with weights (dated snapshots)
+
+Weight of every constituent in an index, as published by the index provider or by the ETF that replicates it, as a dated snapshot:
+TOPIX (+ size tiers) and Nikkei 225 (jp), CSI 300 / 500 / 1000 / 2000 / 800 / A500 / 100, SSE 50 / 180, STAR 50, dividend indices (cn),
+S&P 500 / 400 / 600 and Dow Jones via the State Street SPDR holdings (us), WICS sector indices with float-adjusted applied shares (kr).
+Every constituent of an index with weights is also written to `index_membership`; indices without published weights (Nasdaq-100, SZSE, TPEx, STOXX 600)
+appear only there. KEY RULE: join on `effective_date` (the date inside the file). `available_at` is the retrieval time of the file, which is never
+earlier than its publication, so `available_at <= t` is safe but late. History starts at the first refresh: earlier compositions are not implied.
+
+- **domain / path**: `reference/index_weights`  (partition `market`, frequency `event`)
+- **grain** (unique key): `market, index, symbol, effective_date`
+- **time**: column `effective_date` (effective); available: available_at (retrieval time, conservative); point-in-time safe: True
+- **refresh**: live - `dh update index_weights`
+- **sources**: `jpx`, `nikkei`, `csindex`, `ssga`, `wiseindex`
+- **see also**: `index_membership`, `share_structure`, `free_float`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `index` | str |  | Index code the row belongs to (VN30, VNX50, HNX30 ...). |
+| `symbol` | str |  | Instrument ticker exactly as the vendor serves it (AAPL, 7203.T, ^GSPC, EURUSD=X, BTC-USD, VCB). Unique inside (asset_class, market). |
+| `effective_date` | date |  | Date the file is valid for (TOPIX: quarter/month end; CSI: last month-end; SPDR: holdings date; WICS: trading day). |
+| `available_at` | datetime |  | UTC instant the row became publicly known. Filter available_at <= t to be point-in-time safe. Null = unknown. |
+| `available_basis` | str |  | How available_at was determined (exchange_publication, publication_date_end_of_ICT_day, verified_mirror_publication, disclosure_date, acceptance_time ...). |
+| `index_weight` | f64 | ratio | Weight of the constituent in the index as a fraction (0.0785 = 7.85 %); a full index sums to about 1. |
+| `shares_held` | f64 | shares | Shares of the constituent held by the ETF that replicates the index (ETF holdings files only). |
+| `index_shares` | i64 | shares | Applied (float-adjusted) share count of the provider; only WICS (kr) publishes it for free. |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+
+**Caveats**
+- Weights are provider- or ETF-specific: SPDR weights (SPY, MDY, SPSM, DIA) equal the index weights up to ETF tracking and cash (<0.5 %); the Nikkei 225 weight is a price weight; CSI weights are float-adjusted; TOPIX weights are float-adjusted market-cap weights.
+- No official free-float factor is published free for these indices. Use share_structure (free_float_ratio) as an estimate.
+- Current compositions only, at the date of each file: building past weights from this table needs snapshots you collected earlier. Survivorship bias for backtests that start before the first snapshot.
+- Hang Seng (HSI, HSCEI, HS Tech), KOSPI 200 / KOSDAQ 150 (KRX needs a login), Euro Stoxx 50, STOXX 600, DAX, CAC 40 and the TWSE Taiwan 50 publish weights only behind a licence or login: they are in index_membership (Wikipedia) without weights.
+
+**Checks** (`dh validate`): `weight_in_unit_interval`

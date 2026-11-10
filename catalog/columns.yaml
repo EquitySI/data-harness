@@ -625,3 +625,58 @@ m_money_long:
 m_money_short:
   type: f64
   desc: "Managed money short positions."
+# ------------------------------------------------------------------------------------------ index weights / share structure
+index_weight:
+  type: f64
+  desc: "Weight of the constituent in the index as a fraction (0.0785 = 7.85 %); a full index sums to about 1."
+  unit: ratio
+shares_held:
+  type: f64
+  desc: "Shares of the constituent held by the ETF that replicates the index (ETF holdings files only)."
+  unit: shares
+shares_outstanding:
+  type: f64
+  desc: "Shares issued (ordinary / common). Source in shares_source: official filing or exchange list first, then an aggregator."
+  unit: shares
+float_shares:
+  type: f64
+  desc: "Free-float shares as estimated by the vendor (excludes insiders and strategic holders). Not the index provider's own float."
+  unit: shares
+tradable_shares:
+  type: f64
+  desc: "Shares the exchange lists as freely tradable (e.g. SZSE tradable A shares). Larger than the investable free float when strategic holders exist."
+  unit: shares
+free_float_ratio:
+  type: f64
+  desc: "float_shares / shares outstanding as reported by the same vendor (so share classes agree); null when not in (0, 1.05]."
+  unit: ratio
+public_float_value:
+  type: f64
+  desc: "Market value of shares held by non-affiliates at the end of the issuer's second fiscal quarter (SEC cover page, annual)."
+  unit: currency
+foreign_shares:
+  type: f64
+  desc: "Shares held by foreign (and mainland) investors."
+  unit: shares
+foreign_ownership_ratio:
+  type: f64
+  desc: "Share of the company held by foreign investors, as a fraction."
+  unit: ratio
+foreign_limit_ratio:
+  type: f64
+  desc: "Legal ceiling of foreign ownership as a fraction (1.0 = no limit)."
+  unit: ratio
+insider_ratio:
+  type: f64
+  desc: "Fraction of shares held by insiders (vendor estimate)."
+  unit: ratio
+institution_ratio:
+  type: f64
+  desc: "Fraction of shares held by institutions (vendor estimate)."
+  unit: ratio
+shares_source:
+  type: str
+  desc: "Where shares_outstanding came from (sec, szse, twse_tpex, eastmoney, yahoo)."
+float_source:
+  type: str
+  desc: "Where float_shares came from (yahoo)."

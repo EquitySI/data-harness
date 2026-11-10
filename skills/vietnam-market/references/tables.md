@@ -320,13 +320,13 @@ Daily valuation multiples of an index (P/E now; P/B when a source provides it). 
 
 ## `classification` - Instrument classification (multi-level)
 
-Long table mapping each instrument to every level of a classification scheme (ICB 4 levels for Vietnam, GICS sector for US, vendor sector/industry elsewhere).
+Long table mapping each instrument to every level of a classification scheme: ICB (vn), GICS sector (index members), and the exchanges' own schemes - jpx33/jpx17/topix_size (jp), twse_industry (tw), csrc (cn), krx_industry and wics (kr) - plus nasdaq (us) and eastmoney (cn, hk) vendor labels. One stock can have rows in several schemes.
 
 - **domain / path**: `reference/classification`  (partition `market`, frequency `snap`)
 - **grain** (unique key): `market, symbol, scheme, level`
 - **time**: column `None` (snapshot); available: None; point-in-time safe: None
 - **refresh**: live - `dh refresh classification`
-- **sources**: `vndirect`, `wikipedia`, `yahoo`
+- **sources**: `vndirect`, `wikipedia`, `yahoo`, `jpx`, `twse`, `tpex`, `szse`, `sse`, `exchange_listings`, `nasdaq`, `eastmoney`, `wiseindex`
 - **see also**: `classification_nodes`, `instruments`
 
 | column | type | unit | meaning |
@@ -340,6 +340,7 @@ Long table mapping each instrument to every level of a classification scheme (IC
 | `name_local` | str |  | Name in the local language (Vietnamese for vn). |
 
 **Caveats**
+- Schemes are not comparable: filter on `scheme` (jpx33, csrc, nasdaq ... have their own codes and depth). Names of csrc, krx_industry, twse_industry and eastmoney are in the local language; name_en is empty where the source gives none.
 - Current classification only - companies change industry; no history. Do not use it to rebuild past sector weights without a caveat.
 
 ## `classification_nodes` - Classification taxonomy nodes
@@ -365,15 +366,17 @@ The nodes of each classification scheme (code, level, parent, English and local 
 ## `index_membership` - Index membership snapshots
 
 Constituent lists of indices as dated snapshots: for each (index, effective_date) the full list of symbols.
-Vietnam: exchange basket-change notices (VN30, VNX50, HNX30 ...) with the true announcement time. Other markets: today's
-constituent list from public sources with effective_date = snapshot day (history is NOT implied).
+Vietnam: exchange basket-change notices (VN30, VNX50, HNX30 ...) with the true announcement time. Other markets: the current
+constituent list as a dated snapshot (history is NOT implied) from the index provider where a file exists (TOPIX tiers, Nikkei 225, CSI/SSE/SZSE,
+Nasdaq-100, TPEx; ETF holdings for the S&P indices and the Dow; WiseIndex WICS) and from Wikipedia otherwise (STOXX 600, Hang Seng, KOSPI 200 ...).
+`quality` says which: official_file | etf_holdings | vendor_file | wikipedia_list.
 
 - **domain / path**: `reference/index_membership`  (partition `market`, frequency `event`)
 - **grain** (unique key): `market, index, symbol, effective_date`
 - **time**: column `effective_date` (effective); available: available_at; null -> assume effective_date; point-in-time safe: True
-- **refresh**: mixed - `dh refresh index_membership`
-- **sources**: `hnx_vsd_notices`, `wikipedia`
-- **see also**: `free_float`, `instruments`
+- **refresh**: mixed - `dh update index_membership`
+- **sources**: `hnx_vsd_notices`, `wikipedia`, `jpx`, `nikkei`, `csindex`, `szse`, `ssga`, `nasdaq`, `tpex`, `wiseindex`
+- **see also**: `index_weights`, `share_structure`, `free_float`, `instruments`
 
 | column | type | unit | meaning |
 |---|---|---|---|

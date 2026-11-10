@@ -26,8 +26,8 @@ Python: `dh.list_tables()`, `dh.describe(t)`, `dh.find("words")`, `dh.spec(t)` (
 | prices | `equity_ohlcv_1d` `index_ohlcv_1d` `etf_ohlcv_1d` `fx_ohlcv_1d` `future_ohlcv_1d` `crypto_ohlcv_1d` `corporate_actions` `index_valuation_1d` `factor_returns_1d` |
 | macro | `macro_series` (+`macro_series_meta`; incl. `global.commodity.*` monthly commodity prices) `yield_curve_1d` |
 | fundamentals | `fundamental_facts` `fundamental_concepts` `fundamental_ratios` `fundamental_snapshot` |
-| reference | `instruments` `classification` `classification_nodes` `index_membership` |
-| structure | `free_float` `ownership_holders` `ownership_subsidiaries` `ownership_network_edges` `ownership_network_nodes` |
+| reference | `instruments` `classification` `classification_nodes` `index_membership` `index_weights` |
+| structure | `share_structure` `free_float` `ownership_holders` `ownership_subsidiaries` `ownership_network_edges` `ownership_network_nodes` |
 | events | `policy_rate_decisions` `central_bank_comms` `filings` `capital_events` |
 | flows | `foreign_flow_1d` `order_flow_1d` `positioning_1w` `commodity_positioning_1w` `crypto_funding_8h` |
 | text | `text_posts` |

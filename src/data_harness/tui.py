@@ -1,17 +1,16 @@
-"""`dh tui`: the data lake in a terminal window. Keyboard and mouse; nothing to configure.
+"""`dh tui`: the same three things as the web dashboard, in a terminal window. Keyboard and mouse; nothing to configure.
 
-    1 Overview   2 Watch   3 Markets   4 Find   5 Macro   6 Catalog   7 SQL        q quit   r reload   / search   Esc back to the list
-    Enter on a price, a market or a series opens a chart (1-6 range, l log scale); Enter on a market lists its instruments.
+    Datasets   every dataset with size, coverage and freshness       Enter opens one      u update data      U update the highlighted dataset
+    Dataset    Data (filters, sort, paging, the SQL that ran)   Statistics (columns, distributions)   Schema   SQL      1-4 tabs   Esc back
+    SQL        read-only DuckDB over every dataset
 
-It reads through the same read-only JSON layer as `dh api`, the dashboard and the CLI views (data_harness.api), in this process.
+It reads through the same read-only JSON layer as `dh api` and the dashboard (data_harness.api), in this process.
 """
 
 from __future__ import annotations
 
-import math
 import re
 import time
-from datetime import date, timedelta
 
 from rich.text import Text
 from textual import on, work
@@ -19,15 +18,16 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.css.query import NoMatches
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.screen import ModalScreen
+from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, Checkbox, DataTable, Footer, Header, Input, ProgressBar, RadioButton, RadioSet, SelectionList, Static, TabbedContent, TabPane, TextArea
 from textual.widgets.selection_list import Selection
 
 from . import api, progress, updater
-from .explore import _fmt, area_rows, spark
+from .explore import _fmt
 
-RANGES = [("1M", 31), ("6M", 183), ("1Y", 366), ("5Y", 1830), ("10Y", 3660), ("Max", 0)]
-UP, DOWN, DIM = "green", "red", "grey50"
+UP, DOWN, DIM, WARN = "green", "red", "grey50", "yellow"
+BLOCKS = "▁▂▃▄▅▆▇█"
+NUMERIC_TYPE = re.compile(r"int|float|double|decimal|f64|i64|i32", re.I)
 
 
 def fetch(endpoint: str, params: dict | None = None):
@@ -37,14 +37,44 @@ def fetch(endpoint: str, params: dict | None = None):
     return r["data"]
 
 
-def pct_text(x: float | None) -> Text:
+def compact(x) -> str:
     if x is None:
-        return Text("-", style=DIM, justify="right")
-    return Text(f"{x:+.2f}%", style=UP if x > 0 else DOWN if x < 0 else DIM, justify="right")
+        return ""
+    a = abs(x)
+    for lim, suf in ((1e12, "T"), (1e9, "B"), (1e6, "M"), (1e4, "k")):
+        if a >= lim:
+            return f"{x / lim:.2f}".rstrip("0").rstrip(".") + suf
+    return f"{x:,}" if isinstance(x, int) else _fmt(x)
 
 
-def num_text(x, style: str = "") -> Text:
-    return Text("" if x is None else (f"{x:,}" if isinstance(x, int) else _fmt(x)), style=style, justify="right")
+def cell(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return f"{v:,}"
+    if isinstance(v, float):
+        return _fmt(v)
+    return str(v)
+
+
+def spark_line(values: list[float]) -> str:
+    """One line of block characters scaled to the largest value (a bar chart of counts in a terminal)."""
+    top = max(values, default=0)
+    return "".join(BLOCKS[min(7, int(v / top * 7.999))] if top and v else " " for v in values)
+
+
+def hbars(items: list[tuple[str, float]], width: int = 40, fmt=compact) -> Text:
+    """Horizontal bars, one row per (label, value)."""
+    top = max((v for _, v in items), default=0) or 1
+    w = max((len(str(l)) for l, _ in items), default=1)
+    t = Text()
+    for label, v in items:
+        t.append(f"{str(label):<{w}} ", style=DIM)
+        t.append("█" * max(1 if v else 0, round(v / top * width)), style="cyan")
+        t.append(f" {fmt(v)}\n", style=DIM)
+    return t
 
 
 def fill(table: DataTable, columns: list[str], rows: list[list], right: set[str] = frozenset()) -> None:
@@ -53,107 +83,6 @@ def fill(table: DataTable, columns: list[str], rows: list[list], right: set[str]
     table.add_columns(*[Text(c, justify="right") if c in right else c for c in columns])
     for i, r in enumerate(rows):
         table.add_row(*[("" if c is None else Text(str(c), justify="right") if columns[j] in right and not isinstance(c, Text) else c) for j, c in enumerate(r)], key=str(i))
-
-
-class ChartScreen(ModalScreen):
-    """A price or macro series as an area chart in the terminal."""
-
-    BINDINGS = [Binding("escape", "dismiss", "Close"), Binding("q", "dismiss", "Close"), Binding("l", "toggle_log", "Log scale")] + [
-        Binding(str(i + 1), f"set_range({i})", r[0]) for i, r in enumerate(RANGES)]
-    DEFAULT_CSS = """
-    ChartScreen { align: center middle; }
-    #box { width: 96%; height: 92%; border: round $primary; background: $surface; padding: 0 1; }
-    #title { text-style: bold; }
-    #chart { height: 1fr; }
-    """
-
-    def __init__(self, spec: dict, title: str):
-        super().__init__()
-        self.spec, self.title_text, self.range_i, self.logscale = spec, title, 3, False
-        self.dates: list[str] = []
-        self.vals: list[float | None] = []
-        self.error: str | None = None
-
-    def compose(self) -> ComposeResult:
-        with Vertical(id="box"):
-            yield Static(self.title_text, id="title")
-            yield Static("loading ...", id="stats")
-            yield Static("", id="chart")
-            yield Static("", id="hint")
-
-    def on_mount(self) -> None:
-        self.load()
-
-    def _start(self) -> str | None:
-        days = RANGES[self.range_i][1]
-        return (date.today() - timedelta(days=days)).isoformat() if days else None
-
-    @work(thread=True, exclusive=True)
-    def load(self) -> None:
-        try:
-            if self.spec.get("series_id"):
-                d = fetch("macro", {"series_id": self.spec["series_id"], "start": self._start()})
-                dates, vals = d["series"]["dates"], d["series"]["value"]
-            else:
-                s = fetch("series", {"table": self.spec["table"], "market": self.spec["market"], "symbol": self.spec["symbol"], "columns": "close",
-                                     "start": self._start(), "max_points": 3000})
-                dates, vals = s["dates"], s["close"]
-        except Exception as e:  # shown in the window
-            self.app.call_from_thread(self._set, [], [], str(e))
-            return
-        self.app.call_from_thread(self._set, dates, vals, None)
-
-    def _set(self, dates, vals, error) -> None:
-        self.dates, self.vals, self.error = dates, vals, error
-        self.draw()
-
-    def on_resize(self) -> None:
-        if self.dates:
-            self.draw()
-
-    def draw(self) -> None:
-        chart, stats, hint = self.query_one("#chart", Static), self.query_one("#stats", Static), self.query_one("#hint", Static)
-        hint.update(Text("  ".join(f"{i + 1} {r[0]}" + ("*" if i == self.range_i else "") for i, r in enumerate(RANGES)) + "    l log scale" + ("*" if self.logscale else "") +
-                         "    Esc close", style=DIM))
-        if self.error:
-            stats.update(Text(self.error, style=DOWN))
-            chart.update("")
-            return
-        pts = [(d, v) for d, v in zip(self.dates, self.vals) if v is not None and (not self.logscale or v > 0)]
-        if not pts:
-            stats.update(Text("no data in this range", style=DIM))
-            chart.update("")
-            return
-        vals = [v for _, v in pts]
-        t = [math.log(v) for v in vals] if self.logscale else vals
-        width = max(20, chart.size.width - 14)
-        height = max(5, chart.size.height - 3)
-        rows = area_rows(t, width, height)
-        lo, hi = min(vals), max(vals)
-        color = UP if vals[-1] >= vals[0] else DOWN
-        out = Text()
-        for i, row in enumerate(rows):
-            lab = _fmt(hi) if i == 0 else _fmt(lo) if i == height - 1 else _fmt(math.exp((math.log(lo) + math.log(hi)) / 2) if self.logscale else (lo + hi) / 2) if i == height // 2 else ""
-            out.append(f"{lab:>12} │", style=DIM)
-            out.append(row, style=color)
-            out.append("\n")
-        n = len(rows[0])
-        out.append(f"{'':>12} └{'─' * n}\n", style=DIM)
-        out.append(f"{'':>13}{pts[0][0][:10]}{pts[-1][0][:10]:>{max(1, n - 10)}}", style=DIM)
-        chart.update(out)
-        chg = (vals[-1] / vals[0] - 1) * 100 if vals[0] else None
-        s = Text(f"{len(pts):,} points   last {_fmt(vals[-1])}   min {_fmt(lo)}   max {_fmt(hi)}   change ")
-        s.append_text(pct_text(chg))
-        stats.update(s)
-
-    def action_set_range(self, i: int) -> None:
-        self.range_i = i
-        self.query_one("#stats", Static).update("loading ...")
-        self.load()
-
-    def action_toggle_log(self) -> None:
-        self.logscale = not self.logscale
-        self.draw()
 
 
 class Pane(Vertical):
@@ -183,266 +112,16 @@ class Pane(Vertical):
         self.app.notify(str(e)[:300], title="Could not load", severity="error")
 
 
-class OverviewPane(Pane):
-    def compose(self) -> ComposeResult:
-        with VerticalScroll():
-            yield Static("reading the lake ...", id="ov-text")
-            yield DataTable(id="ov-domains", cursor_type="row", zebra_stripes=True)
+# ------------------------------------------------------------------------------------------------ SQL
+class SqlView(Pane):
+    """Read-only SQL editor and result table (used as a tab of the app and inside a dataset)."""
 
-    @work(thread=True, exclusive=True)
-    def load(self) -> None:
-        try:
-            o, q = fetch("overview"), fetch("quality")
-        except Exception as e:
-            self.app.call_from_thread(self.fail, e)
-            return
-        self.app.call_from_thread(self.show, o, q)
-
-    def show(self, o: dict, q: dict) -> None:
-        c = o["counts"]
-        t = Text()
-        t.append("data-harness  ", style="bold")
-        t.append(f"{o['tables_with_data']}/{o['tables']} tables   {o['rows']:,} rows   {o['mb']:,.0f} MB   {o['markets']} markets   {o['data_home']}\n")
-        t.append(f"  stocks {c['equities']:,}   indices {c['indices']:,}   ETFs {c['etfs']:,}   FX {c['fx_pairs']:,}   futures {c['futures']:,}   crypto {c['crypto']:,}   "
-                 f"macro series {c['macro_series']:,}\n")
-        t.append("  sources by trust: " + ", ".join(f"{k} {v}" for k, v in sorted(o["trust"].items(), key=lambda kv: -kv[1])) + "\n")
-        stale = [f for f in q["freshness"] if f["stale"]]
-        if stale:
-            t.append(f"\n  {len(stale)} stale table(s): " + ", ".join(f"{f['table']} ({f['age_days']}d)" for f in stale) + "   -> dh update\n", style=DOWN)
-        else:
-            t.append("\n  every table is within its expected cadence\n", style=UP)
-        v = q.get("validate")
-        if v:
-            t.append(f"  last dh validate: {v['errors']} errors, {v['warnings']} warnings ({v['generated_at'][:16].replace('T', ' ')} UTC)\n", style=DIM)
-        t.append("\n  keys: 2 watch   3 markets   4 find a ticker   5 macro series   6 catalog   7 SQL   q quit\n", style=DIM)
-        self.query_one("#ov-text", Static).update(t)
-        fill(self.query_one("#ov-domains", DataTable), ["domain", "tables", "rows", "MB"], [[d["domain"], d["tables"], f"{d['rows']:,}", f"{d['mb']:,.1f}"] for d in o["domains"]],
-             right={"tables", "rows", "MB"})
-
-
-class WatchPane(Pane):
-    items: dict[str, dict]
+    def __init__(self, query: str = "select market, count(distinct symbol) as stocks\nfrom equity_ohlcv_1d group by 1 order by 2 desc", **kw):
+        super().__init__(**kw)
+        self.initial = query
 
     def compose(self) -> ComposeResult:
-        yield DataTable(id="watch-table", cursor_type="row", zebra_stripes=True)
-        yield Static(Text("Enter: chart    r: reload", style=DIM))
-
-    @work(thread=True, exclusive=True)
-    def load(self) -> None:
-        try:
-            w = fetch("watch")
-        except Exception as e:
-            self.app.call_from_thread(self.fail, e)
-            return
-        self.app.call_from_thread(self.show, w)
-
-    def show(self, groups: list[dict]) -> None:
-        tb = self.query_one("#watch-table", DataTable)
-        tb.clear(columns=True)
-        tb.add_columns("", "last", *[Text(c, justify="right") for c in ("1d", "1w", "1m", "ytd", "1y")], "date", "trend")
-        self.items = {}
-        for gi, g in enumerate(groups):
-            tb.add_row(Text(g["group"], style="bold underline"), key=f"h{gi}")
-            for ii, it in enumerate(g["items"]):
-                key = f"i{gi}.{ii}"
-                self.items[key] = it
-                tb.add_row("  " + it["label"], num_text(it["last"]), pct_text(it["d1"]), pct_text(it["w1"]), pct_text(it["m1"]), pct_text(it["ytd"]), pct_text(it["y1"]),
-                           str(it["date"])[:10], Text(spark(it["spark"], 18), style=UP if it["spark"][-1] >= it["spark"][0] else DOWN), key=key)
-
-    @on(DataTable.RowSelected, "#watch-table")
-    def chosen(self, ev: DataTable.RowSelected) -> None:
-        it = getattr(self, "items", {}).get(ev.row_key.value)
-        if it:
-            self.app.push_screen(ChartScreen({"table": it["table"], "market": it["market"], "symbol": it["symbol"]}, f"{it['label']}  ({it['symbol']}, {it['table']})"))
-
-
-class MarketsPane(Pane):
-    rows: list[dict] = []
-
-    def compose(self) -> ComposeResult:
-        yield Input(placeholder="filter by country or code ...  (Enter on a row lists its instruments)", id="mk-q")
-        yield DataTable(id="mk-table", cursor_type="row", zebra_stripes=True)
-
-    @work(thread=True, exclusive=True)
-    def load(self) -> None:
-        try:
-            m = fetch("markets")
-        except Exception as e:
-            self.app.call_from_thread(self.fail, e)
-            return
-        self.rows = m
-        self.app.call_from_thread(self.show)
-
-    @on(Input.Changed, "#mk-q")
-    def show(self, *_) -> None:
-        q = self.query_one("#mk-q", Input).value.strip().lower()
-        self.shown = [m for m in self.rows if not q or q in (m["name"] + " " + m["market"]).lower()]
-        cols = ["market", "name", "stocks", "indices", "ETFs", "fundamentals", "macro", "first", "last"]
-        fill(self.query_one("#mk-table", DataTable), cols, [[m["market"], m["name"], m.get("equities") or "", m.get("indices") or "", m.get("etfs") or "",
-                                                              m.get("fundamentals") or "", m.get("macro_series") or "", str(m["first"] or "")[:10], str(m["last"] or "")[:10]]
-                                                             for m in self.shown], right={"stocks", "indices", "ETFs", "fundamentals", "macro"})
-
-    @on(DataTable.RowSelected, "#mk-table")
-    def chosen(self, ev: DataTable.RowSelected) -> None:
-        m = self.shown[int(ev.row_key.value)]
-        self.app.find(market=m["market"])
-
-
-class SearchPane(Pane):
-    """Shared by Find (instruments) and Macro (series): a query box, a market box and a result table."""
-
-    kind = "instruments"
-    hint = ""
-
-    def compose(self) -> ComposeResult:
-        with Horizontal(classes="bar"):
-            yield Input(placeholder=self.hint, id=f"{self.kind}-q")
-            yield Input(placeholder="market, e.g. us", id=f"{self.kind}-m", classes="narrow")
-        yield DataTable(id=f"{self.kind}-table", cursor_type="row", zebra_stripes=True)
-        yield Static("", id=f"{self.kind}-note")
-
-    def load(self) -> None:
-        self.search()
-
-    @on(Input.Changed)
-    def changed(self, ev: Input.Changed) -> None:
-        if ev.input.id in (f"{self.kind}-q", f"{self.kind}-m"):
-            if getattr(self, "_t", None):
-                self._t.stop()
-            self._t = self.set_timer(0.3, self.search)
-
-    @on(Input.Submitted)
-    def submitted(self, ev: Input.Submitted) -> None:
-        self.search()
-        self.focus_main()
-
-    def params(self) -> dict:
-        return {"q": self.query_one(f"#{self.kind}-q", Input).value.strip(), "market": self.query_one(f"#{self.kind}-m", Input).value.strip().lower() or None}
-
-    def set_market(self, market: str, q: str = "") -> None:
-        self.query_one(f"#{self.kind}-m", Input).value = market
-        self.query_one(f"#{self.kind}-q", Input).value = q
-        self.loaded = True
-        self.search()
-
-    @work(thread=True, exclusive=True)
-    def search(self) -> None:
-        p = self.params()
-        try:
-            r = fetch("instruments", {**p, "limit": 300}) if self.kind == "instruments" else fetch("macro_list", {**p, "limit": 300})
-        except Exception as e:
-            self.app.call_from_thread(self.fail, e)
-            return
-        self.app.call_from_thread(self.show, r)
-
-    def show(self, r) -> None:
-        tb = self.query_one(f"#{self.kind}-table", DataTable)
-        if self.kind == "instruments":
-            self.results = r
-            fill(tb, ["class", "market", "symbol", "name", "exchange", "currency", "prices"], [[i["asset_class"], i["market"], i["symbol"], i["name"] or "", i["exchange"] or "",
-                                                                                              i["currency"] or "", "yes" if i["table"] else "-"] for i in r])
-            note = f"{len(r)} instruments (up to 300 shown)  -  Enter: chart"
-        else:
-            self.results = r["series"]
-            fill(tb, ["series_id", "name", "freq", "unit", "source"], [[s["series_id"], s["name"], s["frequency"], s["unit"] or "", s["source"]] for s in r["series"]])
-            note = f"{r['total']:,} series match" + (" (300 shown, narrow the search)" if r["total"] > 300 else "") + "  -  Enter: chart"
-        self.query_one(f"#{self.kind}-note", Static).update(Text(note, style=DIM))
-
-    @on(DataTable.RowSelected)
-    def chosen(self, ev: DataTable.RowSelected) -> None:
-        if ev.data_table.id != f"{self.kind}-table":
-            return
-        r = self.results[int(ev.row_key.value)]
-        if self.kind == "instruments":
-            if not r["table"]:
-                self.app.notify(f"{r['symbol']} has no price series in the lake", severity="warning")
-                return
-            self.app.push_screen(ChartScreen({"table": r["table"], "market": r["market"], "symbol": r["symbol"]}, f"{r['symbol']}  {r['name'] or ''}  ({r['table']}, {r['market']})"))
-        else:
-            self.app.push_screen(ChartScreen({"series_id": r["series_id"]}, f"{r['series_id']}  {r['name']}  [{r['unit'] or ''}]"))
-
-
-class FindPane(SearchPane):
-    kind, hint = "instruments", "search a ticker, name, sector ...  (stocks, indices, ETFs, FX, futures, crypto)"
-
-
-class MacroPane(SearchPane):
-    kind, hint = "macro", "search series: unemployment, brent, policy rate ..."
-
-
-class CatalogPane(Pane):
-    tables: list[dict] = []
-
-    def compose(self) -> ComposeResult:
-        yield Input(placeholder="filter tables ...", id="cat-q")
-        with Horizontal():
-            yield DataTable(id="cat-table", cursor_type="row", zebra_stripes=True)
-            with VerticalScroll(id="cat-side"):
-                yield Static("highlight a table to read its description, key, caveats and columns", id="cat-detail")
-
-    @work(thread=True, exclusive=True)
-    def load(self) -> None:
-        try:
-            t = fetch("tables")
-        except Exception as e:
-            self.app.call_from_thread(self.fail, e)
-            return
-        self.tables = t
-        self.app.call_from_thread(self.show)
-
-    @on(Input.Changed, "#cat-q")
-    def show(self, *_) -> None:
-        q = self.query_one("#cat-q", Input).value.strip().lower()
-        self.shown = [t for t in self.tables if not q or q in f"{t['id']} {t['title']} {t['domain']} {' '.join(t['tags'])}".lower()]
-        fill(self.query_one("#cat-table", DataTable), ["table", "domain", "rows", "from", "to"],
-             [[t["id"], t["domain"], f"{t['rows']:,}", str(t["from"] or "")[:10], str(t["to"] or "")[:10]] for t in self.shown], right={"rows"})
-
-    @on(DataTable.RowHighlighted, "#cat-table")
-    def highlighted(self, ev: DataTable.RowHighlighted) -> None:
-        if ev.row_key is not None and ev.row_key.value is not None and int(ev.row_key.value) < len(self.shown):
-            self.detail(self.shown[int(ev.row_key.value)]["id"])
-
-    @work(thread=True, exclusive=True, group="detail")
-    def detail(self, tid: str) -> None:
-        time.sleep(0.15)  # skip rows the cursor only passes over
-        try:
-            d = fetch("table", {"id": tid})
-        except Exception as e:
-            self.app.call_from_thread(self.fail, e)
-            return
-        self.app.call_from_thread(self.render_detail, d)
-
-    def render_detail(self, d: dict) -> None:
-        t = Text()
-        t.append(f"{d['id']}\n", style="bold")
-        t.append(re.sub(r"\n(?!\n)", " ", d["description"]).strip() + "\n\n")
-        t.append("key        ", style=DIM)
-        t.append(", ".join(d["grain"]) + "\n")
-        t.append("time       ", style=DIM)
-        t.append(f"{d['time'].get('column') or 'none'} ({d['time'].get('kind')})\n")
-        t.append("stored     ", style=DIM)
-        t.append(f"{d['path']}   {d['rows']:,} rows, {d['mb']} MB\n")
-        t.append("sources    ", style=DIM)
-        for s in d["sources"]:
-            t.append(f"{s['id']} ", style="")
-            t.append(f"[{s['trust']}]  ", style=UP if s["trust"] == "official" else "yellow" if s["trust"] == "aggregator" else DIM)
-        t.append("\n")
-        if d["caveats"]:
-            t.append("\ncaveats\n", style="bold")
-            for c in d["caveats"]:
-                t.append(f"  - {c}\n")
-        t.append("\ncolumns\n", style="bold")
-        for c in d["columns"]:
-            t.append(f"  {c['name']:<24}", style="cyan" if c["key"] else "")
-            t.append(f"{c['type']:<10}", style=DIM)
-            t.append(f"{re.sub(chr(10), ' ', c['desc'] or '')[:60]}\n")
-        t.append(f"\ndh describe {d['id']}   dh sample {d['id']} -n 5\n", style=DIM)
-        self.query_one("#cat-detail", Static).update(t)
-
-
-class SqlPane(Pane):
-    def compose(self) -> ComposeResult:
-        yield TextArea("select market, count(distinct symbol) as stocks\nfrom equity_ohlcv_1d group by 1 order by 2 desc", id="sql-text", language="sql")
+        yield TextArea(self.initial, id="sql-text", language="sql")
         with Horizontal(classes="bar"):
             yield Button("Run (F5)", id="sql-run", variant="primary")
             yield Static("", id="sql-note")
@@ -450,6 +129,11 @@ class SqlPane(Pane):
 
     def load(self) -> None:
         self.run_query()
+
+    def set_query(self, q: str, run: bool = True) -> None:
+        self.query_one("#sql-text", TextArea).text = q
+        if run:
+            self.run_query()
 
     def focus_search(self) -> None:
         self.query_one("#sql-text", TextArea).focus()
@@ -474,10 +158,370 @@ class SqlPane(Pane):
 
     def show(self, r: dict, secs: float) -> None:
         cols = [c["name"] for c in r["columns"]]
-        numeric = {c["name"] for c in r["columns"] if re.search(r"int|float|double|decimal", c["type"], re.I)}
-        fill(self.query_one("#sql-table", DataTable), cols, [[v if isinstance(v, str) or v is None else (f"{v:,}" if isinstance(v, int) else _fmt(v) if isinstance(v, float) else str(v))
-                                                              for v in (row[c] for c in cols)] for row in r["rows"]], right=numeric)
-        self.query_one("#sql-note", Static).update(Text(f"{r['returned']:,} rows" + (" (first 1000)" if r["truncated"] else "") + f"  {secs * 1000:.0f} ms   read-only: one SELECT / WITH / DESCRIBE ...", style=DIM))
+        numeric = {c["name"] for c in r["columns"] if NUMERIC_TYPE.search(c["type"])}
+        fill(self.query_one("#sql-table", DataTable), cols, [[cell(row[c]) for c in cols] for row in r["rows"]], right=numeric)
+        self.query_one("#sql-note", Static).update(Text(f"{r['returned']:,} rows" + (" (first 1000)" if r["truncated"] else "") + f"  {secs * 1000:.0f} ms   read-only: one SELECT / WITH / DESCRIBE / SUMMARIZE", style=DIM))
+
+
+# ------------------------------------------------------------------------------------------------ the dataset list
+class DatasetsPane(Pane):
+    """Every dataset: rows, symbols, coverage, freshness, size. Enter opens one."""
+
+    def compose(self) -> ComposeResult:
+        yield Static("", id="ds-summary")
+        with Horizontal(classes="bar"):
+            yield Input(placeholder="search datasets: oil, free float, funding ...   (/)", id="ds-search")
+            yield Checkbox("out of date only", id="ds-stale")
+        yield DataTable(id="ds-table", cursor_type="row", zebra_stripes=True)
+        yield Static("", id="ds-domains")
+
+    def load(self) -> None:
+        self.fetch()
+
+    @work(thread=True, exclusive=True)
+    def fetch(self) -> None:
+        try:
+            rows = fetch("tables")
+        except Exception as e:
+            self.app.call_from_thread(self.fail, e)
+            return
+        self.app.call_from_thread(self.set_rows, rows)
+
+    def set_rows(self, rows: list[dict]) -> None:
+        self.all = rows
+        total = sum(r["rows"] for r in rows)
+        stale = sum(1 for r in rows if r["stale"])
+        trust: dict[str, int] = {}
+        for r in rows:
+            for s in r["sources"]:
+                trust[s["trust"]] = trust.get(s["trust"], 0) + 1
+        self.query_one("#ds-summary", Static).update(Text(f"{len(rows)} datasets   {compact(total)} rows   {sum(r['mb'] for r in rows) / 1000:.1f} GB   "
+                                                          f"{stale} out of date   sources: " + ", ".join(f"{v} {k}" for k, v in trust.items()), style="bold"))
+        doms: dict[str, int] = {}
+        for r in rows:
+            doms[r["domain"]] = doms.get(r["domain"], 0) + r["rows"]
+        self.query_one("#ds-domains", Static).update(Text("rows per domain\n") + hbars(sorted(doms.items(), key=lambda kv: -kv[1]), 40))
+        self.show()
+
+    def show(self, *_) -> None:
+        q = self.query_one("#ds-search", Input).value.lower().split()
+        only_stale = self.query_one("#ds-stale", Checkbox).value
+        self.view = [r for r in getattr(self, "all", []) if (not only_stale or r["stale"]) and all(w in f"{r['id']} {r['title']} {' '.join(r['tags'])} {r['domain']}".lower() for w in q)]
+        t = self.query_one("#ds-table", DataTable)
+        fill(t, ["dataset", "domain", "rows", "symbols", "coverage", "age", "freq", "MB", "title"],
+             [[r["id"], r["domain"], compact(r["rows"]), compact(r["symbols"]) if r["symbols"] else "",
+               f"{str(r['from'])[:10]} - {str(r['to'])[:10]}" if r["from"] else "",
+               Text(f"{r['age_days']}d", style=WARN if r["stale"] else UP) if r["age_days"] is not None else "", r["freq"] or "", f"{r['mb']:,.0f}", r["title"]] for r in self.view],
+             right={"rows", "symbols", "age", "MB"})
+
+    @on(Input.Changed, "#ds-search")
+    def changed(self, *_) -> None:
+        self.show()
+
+    @on(Checkbox.Changed, "#ds-stale")
+    def stale_changed(self, *_) -> None:
+        self.show()
+
+    @on(Input.Submitted, "#ds-search")
+    def submitted(self, *_) -> None:
+        self.focus_main()
+
+    def highlighted(self) -> str | None:
+        t = self.query_one("#ds-table", DataTable)
+        return self.view[t.cursor_row]["id"] if getattr(self, "view", None) and 0 <= t.cursor_row < len(self.view) else None
+
+    @on(DataTable.RowSelected, "#ds-table")
+    def chosen(self, ev: DataTable.RowSelected) -> None:
+        tid = self.highlighted()
+        if tid and self.app.idle:
+            self.app.push_screen(DatasetScreen(tid))
+
+
+# ------------------------------------------------------------------------------------------------ one dataset
+class DataTab(Pane):
+    """Rows with filters: market, symbols, dates, conditions, sort; paging; the SQL that ran."""
+
+    page = 100
+
+    def __init__(self, tid: str, detail: dict, **kw):
+        super().__init__(**kw)
+        self.tid, self.detail, self.skip = tid, detail, 0
+        self.sql_text = f"select * from {tid} limit 100"
+
+    def compose(self) -> ComposeResult:
+        d = self.detail
+        with Horizontal(classes="bar"):
+            if d["partition"] == "market":
+                yield Input(placeholder="market: us,jp", id="f-market", classes="narrow")
+            if any(c["name"] == "symbol" for c in d["columns"]):
+                yield Input(placeholder="symbols: AAPL,MSFT", id="f-symbols", classes="narrow")
+            if d["time"].get("column"):
+                yield Input(placeholder="from yyyy-mm-dd", id="f-start", classes="narrow")
+                yield Input(placeholder="to yyyy-mm-dd", id="f-end", classes="narrow")
+            yield Input(placeholder="sort: column, or -column for descending", id="f-sort")
+        with Horizontal(classes="bar"):
+            yield Input(placeholder="where: close>=100; volume>1e6; sector is null; name~bank; symbol in A,B   (; between conditions)", id="f-where")
+            yield Button("Apply", id="f-apply", variant="primary")
+            yield Button("◀", id="f-prev")
+            yield Button("▶", id="f-next")
+            yield Button("Open in SQL", id="f-sql")
+        yield Static("", id="d-sql")
+        yield DataTable(id="d-table", cursor_type="row", zebra_stripes=True)
+        yield Static("", id="d-note")
+
+    def load(self) -> None:
+        self.run()
+
+    def params(self) -> dict:
+        def val(i: str) -> str:
+            try:
+                return self.query_one(f"#{i}", Input).value.strip()
+            except NoMatches:
+                return ""
+        sort = val("f-sort")
+        where = [api.parse_condition(c) for c in val("f-where").split(";") if c.strip()]
+        p = {"table": self.tid, "market": val("f-market"), "symbols": val("f-symbols"), "start": val("f-start"), "end": val("f-end"), "where": where,
+             "limit": self.page, "offset": self.skip}
+        if sort:
+            p.update(sort=sort.lstrip("-+ "), dir="desc" if sort.startswith("-") else "asc")
+        return p
+
+    @work(thread=True, exclusive=True)
+    def run(self) -> None:
+        try:
+            p = self.params()
+            r = fetch("rows", p)
+        except Exception as e:
+            self.app.call_from_thread(self.error, str(e))
+            return
+        self.app.call_from_thread(self.show, r)
+
+    def error(self, msg: str) -> None:
+        self.query_one("#d-note", Static).update(Text(msg, style=DOWN))
+
+    def show(self, r: dict) -> None:
+        self.sql_text = re.sub(r" LIMIT \d+( OFFSET \d+)?$", "", r["sql"]) + f" LIMIT {self.page}"
+        self.query_one("#d-sql", Static).update(Text(r["sql"], style=DIM))
+        cols = [c["name"] for c in r["columns"]]
+        numeric = {c["name"] for c in r["columns"] if NUMERIC_TYPE.search(c["type"])}
+        fill(self.query_one("#d-table", DataTable), cols, [[cell(row[c]) for c in cols] for row in r["rows"]], right=numeric)
+        lo = self.skip + 1 if r["total"] else 0
+        self.query_one("#d-note", Static).update(Text(f"rows {lo:,}-{self.skip + r['returned']:,} of {r['total']:,}    ◀ ▶ or n / p page    Open in SQL edits this query", style=DIM))
+        self.total = r["total"]
+
+    @on(Input.Submitted)
+    def submitted(self, *_) -> None:
+        self.skip = 0
+        self.run()
+
+    @on(Button.Pressed, "#f-apply")
+    def apply(self, *_) -> None:
+        self.skip = 0
+        self.run()
+
+    @on(Button.Pressed, "#f-next")
+    def next_page(self, *_) -> None:
+        if self.skip + self.page < getattr(self, "total", 0):
+            self.skip += self.page
+            self.run()
+
+    @on(Button.Pressed, "#f-prev")
+    def prev_page(self, *_) -> None:
+        if self.skip:
+            self.skip = max(0, self.skip - self.page)
+            self.run()
+
+    @on(Button.Pressed, "#f-sql")
+    def to_sql(self, *_) -> None:
+        self.screen.open_sql(self.sql_text)
+
+
+class StatsTab(Pane):
+    """Profile of every column and the distribution of the highlighted one."""
+
+    def __init__(self, tid: str, detail: dict, **kw):
+        super().__init__(**kw)
+        self.tid, self.detail = tid, detail
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(classes="bar"):
+            if self.detail["partition"] == "market":
+                yield Input(placeholder="market (empty = all): us", id="st-market", classes="narrow")
+            yield Static("", id="st-note")
+        yield Static("", id="st-top")
+        yield DataTable(id="st-cols", cursor_type="row", zebra_stripes=True)
+        yield Static("", id="st-dist")
+
+    def load(self) -> None:
+        self.query_one("#st-note", Static).update(Text("profiling every column - a table with tens of millions of rows takes up to a minute the first time, then it is cached", style=DIM))
+        self.fetch()
+
+    @work(thread=True, exclusive=True, group="stats")
+    def fetch(self) -> None:
+        try:
+            m = self.query_one("#st-market", Input).value.strip() if self.detail["partition"] == "market" else ""
+            r = fetch("table_stats", {"id": self.tid, "market": m})
+        except Exception as e:
+            self.app.call_from_thread(self.fail, e)
+            return
+        self.app.call_from_thread(self.show, r)
+
+    def show(self, r: dict) -> None:
+        self.cols = r["columns"]
+        self.query_one("#st-note", Static).update(Text(f"{r['rows']:,} rows   Enter or move the cursor on a column to see its distribution", style=DIM))
+        top = Text()
+        if r["by_year"]:
+            top.append(f"rows per year {r['by_year'][0]['year']} - {r['by_year'][-1]['year']}  ", style=DIM)
+            top.append(spark_line([y["rows"] for y in r["by_year"]]), style="cyan")
+            top.append("\n")
+        market = self.query_one("#st-market", Input).value.strip() if self.detail["partition"] == "market" else ""
+        if len(r["by_partition"]) > 1 and not market:
+            top.append(hbars([(p["partition"], p["rows"]) for p in r["by_partition"][:6]], 30))
+        self.query_one("#st-top", Static).update(top)
+        fill(self.query_one("#st-cols", DataTable), ["column", "type", "null%", "", "distinct", "min", "max", "mean", "p50"],
+             [[("* " if c["key"] else "") + c["name"], c["type"], "" if c["null_pct"] is None else f"{c['null_pct']:.1f}", Text("█" * round((c["null_pct"] or 0) / 10), style=WARN),
+               compact(c["distinct"]), (c["min"] or "")[:19], (c["max"] or "")[:19], compact(c.get("mean")), compact(c.get("p50"))] for c in self.cols],
+             right={"null%", "distinct", "mean", "p50"})
+
+    @on(Input.Submitted, "#st-market")
+    def market_changed(self, *_) -> None:
+        self.fetch()
+
+    @on(DataTable.RowHighlighted, "#st-cols")
+    def highlighted(self, ev: DataTable.RowHighlighted) -> None:
+        if getattr(self, "cols", None) and 0 <= ev.cursor_row < len(self.cols):
+            self.dist(self.cols[ev.cursor_row]["name"])
+
+    @work(thread=True, exclusive=True, group="dist")
+    def dist(self, col: str) -> None:
+        try:
+            m = self.query_one("#st-market", Input).value.strip() if self.detail["partition"] == "market" else ""
+            d = fetch("column_dist", {"id": self.tid, "column": col, "market": m})
+        except Exception as e:
+            self.app.call_from_thread(self.query_one("#st-dist", Static).update, Text(str(e), style=DOWN))
+            return
+        t = Text(f"{col}: {d['total']:,} rows, {d['nulls']:,} empty, about {d['distinct']:,} distinct\n", style="bold")
+        if d["kind"] == "numeric" and d.get("bins"):
+            t.append(spark_line([b["n"] for b in d["bins"]]) + "\n", style="cyan")
+            t.append(f"{_fmt(d['bins'][0]['lo'])} ... {_fmt(d['bins'][-1]['hi'])}   (1st-99th percentile; {compact((d.get('below') or 0) + (d.get('above') or 0))} values outside)", style=DIM)
+        elif d["kind"] == "years":
+            t.append(spark_line([v["n"] for v in d["values"]]) + "\n", style="cyan")
+            t.append(f"{d['values'][0]['value']} ... {d['values'][-1]['value']}  rows per year" if d["values"] else "", style=DIM)
+        else:
+            t.append(hbars([(v["value"][:30], v["n"]) for v in d["values"][:8]], 30))
+        self.app.call_from_thread(self.query_one("#st-dist", Static).update, t)
+
+
+class SchemaTab(Pane):
+    def __init__(self, detail: dict, **kw):
+        super().__init__(**kw)
+        self.detail = detail
+
+    def compose(self) -> ComposeResult:
+        yield Static("", id="sc-info")
+        yield DataTable(id="sc-cols", cursor_type="row", zebra_stripes=True)
+
+    def load(self) -> None:
+        d = self.detail
+        t = Text(d["description"].replace("\n", " ") + "\n\n")
+        for k, v in (("key", ", ".join(d["grain"])), ("time", f"{d['time'].get('column')} ({d['time'].get('kind')})" + (f"; available {d['time']['available']}" if d["time"].get("available") else "")),
+                     ("stored at", d["path"]), ("refresh", f"{d['refresh'].get('command', '-')} ({d['refresh'].get('mode')})"),
+                     ("sources", ", ".join(f"{s['id']} [{s['trust']}]" for s in d["sources"]))):
+            t.append(f"{k:<10}", style=DIM)
+            t.append(f"{v}\n")
+        if d["caveats"]:
+            t.append("\ncaveats\n", style="bold")
+            for c in d["caveats"]:
+                t.append(f"  - {c}\n")
+        self.query_one("#sc-info", Static).update(t)
+        fill(self.query_one("#sc-cols", DataTable), ["column", "type", "unit", "key", "meaning"],
+             [[c["name"], c["type"], c["unit"] or "", "key" if c["key"] else "", (c["note"] or c["desc"] or "")[:160]] for c in d["columns"]])
+
+
+class DatasetScreen(Screen):
+    """One dataset: Data / Statistics / Schema / SQL."""
+
+    BINDINGS = [Binding("escape", "back", "Datasets"), Binding("q", "back", "Back", show=False), Binding("u", "update", "Update this dataset"),
+                Binding("1", "tab('data')", "Data"), Binding("2", "tab('stats')", "Statistics"), Binding("3", "tab('schema')", "Schema"), Binding("4", "tab('sql')", "SQL"),
+                Binding("n", "page(1)", "Next page", show=False), Binding("p", "page(-1)", "Previous page", show=False), Binding("slash", "filter", "Filter", key_display="/"),
+                Binding("f5", "run_sql", "Run SQL", show=False), Binding("ctrl+r", "run_sql", "Run SQL", show=False)]
+
+    def __init__(self, tid: str):
+        super().__init__()
+        self.tid = tid
+        self.detail: dict | None = None
+
+    def compose(self) -> ComposeResult:
+        yield Header()
+        yield Static("loading ...", id="ds-head")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        self.sub_title = self.tid
+        self.load()
+
+    @work(thread=True, exclusive=True)
+    def load(self) -> None:
+        try:
+            d = fetch("table", {"id": self.tid})
+        except Exception as e:
+            self.app.call_from_thread(self.app.notify, str(e)[:300], severity="error")
+            return
+        self.app.call_from_thread(self.build, d)
+
+    async def build(self, d: dict) -> None:
+        self.detail = d
+        head = Text(f"{d['id']}", style="bold") + Text(f"  {d['title']}\n", style="") + Text(
+            f"{d['rows']:,} rows   {d['partitions']} partition(s)   {d['mb']} MB   " + (f"{str(d['from'])[:10]} - {str(d['to'])[:10]}   " if d["from"] else "") + f"freq {d['freq']}   key {', '.join(d['grain'])}", style=DIM)
+        self.query_one("#ds-head", Static).update(head)
+        panes = [TabPane(title, pane, id=tid) for tid, title, pane in (("data", "1 Data", DataTab(self.tid, d)), ("stats", "2 Statistics", StatsTab(self.tid, d)),
+                                                                            ("schema", "3 Schema", SchemaTab(d)), ("sql", "4 SQL", SqlView(f"select * from {self.tid} limit 100")))]
+        tabs = TabbedContent(id="dtabs")
+        await self.mount(tabs, before=self.query_one(Footer))
+        for p in panes:
+            await tabs.add_pane(p)
+
+    def pane(self, tid: str) -> Pane:
+        return self.query_one(f"#{tid}", TabPane).query_one(Pane)
+
+    @on(TabbedContent.TabActivated)
+    def activated(self, ev: TabbedContent.TabActivated) -> None:
+        try:
+            p = self.pane(ev.pane.id)
+        except (NoMatches, IndexError):
+            return
+        p.ensure_loaded()
+        self.call_after_refresh(lambda: p.focus_main() if self.query_one("#dtabs", TabbedContent).active == ev.pane.id and ev.pane.id != "sql" else None)
+
+    def action_tab(self, tid: str) -> None:
+        if self.detail and self.app.screen is self:
+            self.query_one("#dtabs", TabbedContent).active = tid
+
+    def action_back(self) -> None:
+        if self.app.screen is self:
+            self.app.pop_screen()
+
+    def action_update(self) -> None:
+        if self.app.screen is self:
+            self.app.push_screen(UpdateScreen([self.tid]))
+
+    def action_page(self, step: int) -> None:
+        if self.detail and self.app.screen is self and self.query_one("#dtabs", TabbedContent).active == "data" and not isinstance(self.focused, (Input, TextArea)):
+            p = self.pane("data")
+            p.next_page() if step > 0 else p.prev_page()
+
+    def action_filter(self) -> None:
+        if self.detail:
+            self.pane(self.query_one("#dtabs", TabbedContent).active).focus_search()
+
+    def action_run_sql(self) -> None:
+        if self.detail and self.query_one("#dtabs", TabbedContent).active == "sql":
+            self.pane("sql").run_query()
+
+    def open_sql(self, q: str) -> None:
+        self.query_one("#dtabs", TabbedContent).active = "sql"
+        self.pane("sql").loaded = True
+        self.pane("sql").set_query(q)
 
 
 class UpdateScreen(ModalScreen):
@@ -496,10 +540,11 @@ class UpdateScreen(ModalScreen):
     #ubuttons Button { margin-right: 1; }
     """
 
-    def __init__(self):
+    def __init__(self, preset: list[str] | None = None):
         super().__init__()
         self.watching: str | None = None
         self.all_jobs: list[dict] = []
+        self.preset = preset or []
 
     def compose(self) -> ComposeResult:
         with Vertical(id="ubox"):
@@ -545,7 +590,11 @@ class UpdateScreen(ModalScreen):
 
     def fill_datasets(self, rows: list[dict]) -> None:
         self.all_jobs = rows
-        self.query_one("#udatasets", SelectionList).add_options([Selection(f"{r['name']:<26} data to {r['last'] or '-':<10}  ~{progress.duration(r['expected_seconds'])}  {r['title']}", r["name"]) for r in rows])
+        self.query_one("#udatasets", SelectionList).add_options([Selection(f"{r['name']:<26} data to {r['last'] or '-':<10}  ~{progress.duration(r['expected_seconds'])}  {r['title']}", r["name"],
+                                                                           initial_state=r["name"] in self.preset) for r in rows])
+        if self.preset:
+            self.query_one("#scope-pick", RadioButton).value = True
+        self.refresh_plan()
 
     # --- the request
     def params(self) -> dict:
@@ -656,8 +705,7 @@ class UpdateScreen(ModalScreen):
         self.query_one("#ulog", Static).update(Text("\n".join(l[:160] for l in st["tail"][-4:]), style=DIM))
 
 
-TABS = [("overview", "1 Overview", OverviewPane), ("watch", "2 Watch", WatchPane), ("markets", "3 Markets", MarketsPane), ("find", "4 Find", FindPane),
-        ("macro", "5 Macro", MacroPane), ("catalog", "6 Catalog", CatalogPane), ("sql", "7 SQL", SqlPane)]
+TABS = [("datasets", "1 Datasets", DatasetsPane), ("sql", "2 SQL", SqlView)]
 
 
 class DhApp(App):
@@ -665,36 +713,43 @@ class DhApp(App):
     CSS = """
     Pane { height: 1fr; }
     DataTable { height: 1fr; }
+    #st-cols { height: 14; }
+    #d-sql, #st-top, #ds-summary { height: auto; padding: 0 1; }
+    #st-dist { height: auto; min-height: 4; padding: 0 1; }
+    #sc-info { height: auto; max-height: 16; padding: 0 1; }
+    #ds-domains { height: auto; padding: 0 1; }
+    #ds-head { height: auto; padding: 0 1; }
+    #dtabs { height: 1fr; }
+    #ds-table { height: 1fr; }
     .bar { height: auto; }
     .bar Input { width: 1fr; }
     .bar Input.narrow { width: 24; }
-    #cat-table { width: 56%; }
-    #cat-side { width: 1fr; padding: 0 1; border-left: tall $primary 30%; }
     #sql-text { height: 8; }
-    #sql-note { padding: 1 2; }
-    #ov-domains { height: auto; max-height: 14; }
+    #sql-note, #st-note { padding: 1 2; }
+    #d-note { padding: 0 1; }
     """
-    BINDINGS = [Binding("q", "quit", "Quit"), Binding("r", "reload", "Reload"), Binding("u", "update", "Update data"), Binding("slash", "search", "Search", key_display="/"), Binding("escape", "back", "List", show=False),
+    BINDINGS = [Binding("q", "quit", "Quit"), Binding("r", "reload", "Reload"), Binding("u", "update", "Update data"), Binding("U", "update_one", "Update highlighted", show=False),
+                Binding("slash", "search", "Search", key_display="/"), Binding("escape", "back", "List", show=False),
                 Binding("f5", "run_sql", "Run SQL", show=False), Binding("ctrl+r", "run_sql", "Run SQL", show=False)] + [
         Binding(str(i + 1), f"tab('{t[0]}')", t[1][2:], show=False) for i, t in enumerate(TABS)]
 
     def compose(self) -> ComposeResult:
         yield Header()
-        with TabbedContent(initial="overview"):
+        with TabbedContent(initial="datasets"):
             for tid, title, cls in TABS:
                 with TabPane(title, id=tid):
                     yield cls()
         yield Footer()
 
     def on_mount(self) -> None:
-        self.pane("overview").ensure_loaded()
-        self.focus_pane("overview")
+        self.pane("datasets").ensure_loaded()
+        self.focus_pane("datasets")
         self._updating: str | None = None
         self.set_interval(1.0, self.poll_update)
         self.poll_update()
 
     def poll_update(self) -> None:
-        """Show a running update (started here, in the dashboard or in another terminal) in the header; when it ends, tell the user and reload the tabs."""
+        """Show a running update (started here, in the dashboard or in another terminal) in the header; when it ends, tell the user and reload."""
         running = progress.running()
         base = self.sub_title.split("   ")[0] if self.sub_title else ""
         if running:
@@ -711,7 +766,7 @@ class DhApp(App):
                 self.notify(f"Data update {job['state']}", severity="warning")
 
     def reload_all(self) -> None:
-        """The data changed: every tab reloads the next time it is shown (the current one now)."""
+        """The data changed: the dataset list reloads now, the SQL result the next time it is shown."""
         for tid, _, _ in TABS:
             self.pane(tid).loaded = False
         self.current().ensure_loaded()
@@ -720,14 +775,19 @@ class DhApp(App):
         if self.idle:
             self.push_screen(UpdateScreen())
 
+    def action_update_one(self) -> None:
+        if self.idle and self.base.query_one(TabbedContent).active == "datasets":
+            tid = self.pane("datasets").highlighted()
+            self.push_screen(UpdateScreen([tid] if tid else None))
+
     @property
     def base(self):
-        """The screen the tabs live on (a chart window may be on top of it)."""
+        """The screen the tabs live on (a dataset or the update window may be on top of it)."""
         return self.screen_stack[0]
 
     @property
     def idle(self) -> bool:
-        """True when no chart window covers the tabs: the app-level keys (tabs, reload, search) only act then."""
+        """True when nothing covers the tabs: the app-level keys (tabs, reload, search) only act then."""
         return len(self.screen_stack) == 1
 
     def pane(self, tid: str) -> Pane:
@@ -738,6 +798,8 @@ class DhApp(App):
 
     @on(TabbedContent.TabActivated)
     def activated(self, ev: TabbedContent.TabActivated) -> None:
+        if ev.tabbed_content.id == "dtabs":
+            return
         self.sub_title = ev.tab.label.plain[2:] if hasattr(ev.tab.label, "plain") else ""
         try:
             p = self.pane(ev.pane.id)
@@ -770,11 +832,6 @@ class DhApp(App):
     def action_run_sql(self) -> None:
         if self.idle and self.base.query_one(TabbedContent).active == "sql":
             self.pane("sql").run_query()
-
-    def find(self, market: str = "", q: str = "") -> None:
-        """Open the Find tab on a market (used by the Markets tab)."""
-        self.action_tab("find")
-        self.pane("find").set_market(market, q)
 
 
 def run() -> int:

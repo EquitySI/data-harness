@@ -35,7 +35,7 @@ dh.sql("select market, count(distinct symbol) from equity_ohlcv_1d group by 1") 
 - Pipelines call `dh.load/scan/sql` and the point-in-time helpers; they never hand-roll a join on a scrape time, `report_date` or `fiscal_date`.
 - Read a table's caveats before using it (`dh describe <table>`): survivorship, restatements, snapshots, units.
 - Stock lists are today's listings and index constituents are current members: a universe built from them is survivorship-biased unless you build it point-in-time.
-- Check the source tier (`dh describe`, dashboard Sources page): prices are vendor data (aggregator); cross-check before money decisions.
+- Check the source tier (`dh describe`, each dataset's Schema tab in the dashboard): prices are vendor data (aggregator); cross-check before money decisions.
 - If a needed dataset is missing, add it to data-harness (`/dh:ingest`), not to the consuming project.
 - Keep the lake current with `dh update` (a cron job is fine: it is incremental).
 

@@ -7,31 +7,26 @@ docker compose exec dh dh tui        # the same inside the Docker container (mak
 Built with [Textual](https://textual.textualize.io): keyboard and mouse, works over SSH. It reads through the same read-only layer as `dh api`, the
 dashboard and the CLI views (`data_harness.api`), in the same process; it never writes.
 
-## Tabs
-| key | tab | what |
+## Screens (the same as the web dashboard)
+| where | key | what |
 |---|---|---|
-| `1` | Overview | size, coverage by asset class, source trust, stale tables, last validation, rows per domain |
-| `2` | Watch | the headline series of `catalog/watchlist.yaml` (oil, gas, gold, indices, FX, crypto): last, 1d / 1w / 1m / ytd / 1y, trend; `Enter` opens a chart |
-| `3` | Markets | coverage per country (stocks, indices, ETFs, fundamentals, macro series); type to filter; `Enter` lists that market's instruments in *Find* |
-| `4` | Find | search any ticker, name or sector across stocks, indices, ETFs, FX, futures, crypto; optional market box (`us`, `jp`, ...); `Enter` opens a chart |
-| `5` | Macro | search the 5,000+ macro series (unemployment, brent, policy rate ...); `Enter` opens a chart |
-| `6` | Catalog | the 37 tables; highlight one to read its description, key, time semantics, sources with trust tier, caveats and every column |
-| `7` | SQL | read-only DuckDB over every table (each table id is a view); `F5` or `Ctrl+R` runs, `/` goes to the editor |
+| **Datasets** (tab `1`) | `Enter` | every dataset: rows, symbols, coverage, age (red = later than its cadence allows), frequency, size, title; type to search, tick *out of date only*; totals and rows per domain above and below; `Enter` opens one |
+| **SQL** (tab `2`) | `F5` / `Ctrl+R` | read-only DuckDB over every dataset (each id is a view); `/` goes to the editor |
+| **Dataset** | `1` Data | boxes for market, symbols, from / to dates, sort (`-column` = descending) and `where` (`close>=100; volume>1e6; sector is null; name~bank; symbol in A,B`, `;` between conditions); `Enter` or **Apply** runs; **◀ ▶** (or `p` / `n`) page; the SQL that ran is shown; **Open in SQL** edits it |
+| | `2` Statistics | rows per year (sparkline) and per market, every column's null %, distinct values, min, max, mean, median; the cursor on a column shows its distribution (histogram, top values or rows per year) |
+| | `3` Schema | description, key, time semantics, refresh, sources with trust tier, caveats, every column with its meaning |
+| | `4` SQL | an editor pre-filled with `select * from <dataset> limit 100` |
 
 ## Keys
 | key | does |
 |---|---|
-| `1`-`7` | switch tab (also click the tab) |
-| `/` | focus the search box (or the SQL editor) of the current tab |
-| `Esc` | back from a search box to the list |
-| `Enter` | open the chart of the selected row |
-| `r` | reload the current tab |
-| `u` | **update the data** (see below) |
-| `q` / `Ctrl+Q` | quit (`q` closes a chart first) |
-| `Ctrl+P` | command palette (themes, quit) |
-
-**Chart window**: `1`-`6` range (1M 6M 1Y 5Y 10Y Max), `l` log scale, `Esc` or `q` close. It shows the number of points, last, min, max and the change over the range.
-Price series use the split-adjusted close; macro series their value. For the overlay and correlation of several series, use the web dashboard (`dh web`, Explore and Relations).
+| `1` `2` | switch tab (inside a dataset: `1`-`4` its tabs) |
+| `Enter` | open the highlighted dataset |
+| `Esc` / `q` | back (from a dataset to the list); `q` on the list quits |
+| `/` | focus the search or filter box |
+| `r` | reload |
+| `u` | **update the data** (inside a dataset: that dataset); `U` on the list: the highlighted dataset |
+| `Ctrl+Q` | quit from anywhere; `Ctrl+P` command palette |
 
 ## Update the data (`u`)
 A window to download the latest data: *Everything* or *Choose datasets* (arrows move, Space ticks), *Re-download the full history*, an optional *only markets / sources* box (`us,jp`),
@@ -39,6 +34,6 @@ and the plan with an estimate (`24 dataset(s), about 48m07s`). **Start update** 
 and the last log lines; **Stop the update** cancels it; **Close** or `Esc` leaves it running in the background. While an update runs (started here, in the dashboard or with `dh update` in another terminal)
 the header shows `updating data NN%`, and when it ends a notice appears and every tab reloads. Details: [UPDATING.md](UPDATING.md).
 
-## Same views without the UI
-`dh` (overview), `dh watch`, `dh markets`, `dh instruments WORDS`, `dh macro WORDS`, `dh plot SYMBOL`, `dh describe TABLE`, `dh sql "..."` print the same content
-as plain text for scripts and agents; `dh plot` and the TUI chart share one renderer.
+## The same without the UI
+`dh list` (datasets), `dh get TABLE --market jp --where "close>=100" --sort=-date --limit 50` (the Data tab; prints the SQL it ran), `dh profile TABLE [--column C]` (the Statistics tab),
+`dh describe TABLE` (Schema), `dh sql "..."`, `dh update ...` print the same content as plain text for scripts and agents.

@@ -67,16 +67,17 @@ dh watch                         # latest level and 1d / 1w / 1m / ytd / 1y chan
 dh markets [country]             # coverage by market: stocks, indices, ETFs, fundamentals, macro series
 dh instruments "vinamilk"        # find a ticker (name, sector, exchange); --market vn --class equity
 dh macro unemployment --market us   # find macro series;   dh plot --series us.labor.unemployment_rate_oecd
-dh plot CL=F --start 2025-01-01  # chart in the terminal;  dh find / describe / get / sql for tables and rows
+dh plot CL=F --start 2025-01-01  # chart in the terminal;  dh find / describe / sql for tables
+dh get TABLE --market jp --where "close>=100" --sort=-date --limit 50   # filtered rows (the dataset Data tab);  dh profile TABLE [--column C]  # statistics (the Statistics tab)
 dh api overview                  # the same as JSON (what the dashboard reads)
-dh tui                           # terminal UI: watch, markets, find, macro, catalog, SQL, charts (keys 1-7, Enter opens a chart)
+dh tui                           # terminal UI = the web dashboard: datasets, filter / statistics / schema / SQL per dataset, update (keys 1-2, Enter opens a dataset, u updates)
 dh web                           # web server: the Next.js dashboard and its API on $DH_HOST:$DH_PORT, default 0.0.0.0:9876
 ```
 A web dashboard (Next.js, in `web/`) shows the same: `dh web` starts it on http://localhost:9876 (needs node >= 22; set `DH_PORT` / `DH_HOST` to change where it listens), or `make up` runs it in Docker.
 It is a client of the CLI/API only; it never reads the Parquet files itself and never writes.
 
 ## Trust
-Every source has a trust tier (each data skill's `references/sources.md`, `catalog/sources.yaml`, the dashboard's Sources page):
+Every source has a trust tier (each data skill's `references/sources.md`, `catalog/sources.yaml`, each dataset's Schema tab in the dashboard):
 **official** (statistical offices, central banks, exchanges, regulators: SEC, BIS, ECB, OECD, World Bank, CFTC, Treasury ...),
 **institutional**, **aggregator** (vendor prices such as Yahoo: fine for research, cross-check before money decisions), **community** (reference only).
 Stock universes come from **official exchange listings** (US, JP, TW, AU, KR, CN-Shenzhen) plus index lists; prices from the vendor.

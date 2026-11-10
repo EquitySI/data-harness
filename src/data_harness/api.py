@@ -152,7 +152,28 @@ def tables(params: dict) -> list[dict]:
         out.append({"id": tid, "title": s.title, "domain": s.domain, "freq": s.freq, "grain": s.grain, "partition": s.partition,
                     "time_column": s.time.get("column"), "time_kind": s.time.get("kind"), "skills": s.skills, "tags": s.tags,
                     "sources": _trust(s.sources), "columns": len(s.columns), **_table_stats(tid)})
+    from .refresh import ALIASES, JOBS, SNAPSHOT_ONLY
+
+    for r in out:
+        r["updatable"] = r["id"] in JOBS or r["id"] in ALIASES
+        r["update_note"] = SNAPSHOT_ONLY.get(r["id"])
+        r["age_days"], r["stale"] = _age(r)
     return sorted(out, key=lambda r: (r["domain"], r["id"]))
+
+
+FRESH_DAYS = {"1d": 5, "1w": 10, "8h": 2, "1m": 45}
+
+
+def _age(t: dict) -> tuple[int | None, bool]:
+    """Days since the newest data point, and whether that is later than the table's cadence allows (event and snapshot tables are never stale)."""
+    if not t.get("to") or t.get("time_kind") == "static":
+        return None, False
+    try:
+        age = (date.today() - date.fromisoformat(str(t["to"])[:10])).days
+    except ValueError:
+        return None, False
+    limit = FRESH_DAYS.get(t.get("freq"))
+    return max(age, 0), bool(limit and age > limit)
 
 
 def table(params: dict) -> dict:
@@ -275,20 +296,205 @@ def _filters(params: dict) -> dict:
     return f
 
 
+# ---- filters shared by rows / stats / distributions: one place builds the WHERE clause, so the SQL shown to the user is exactly what ran
+NUMERIC = {"f64", "i64", "i32"}
+OPS = {"eq": "=", "ne": "<>", "gt": ">", "ge": ">=", "lt": "<", "le": "<="}
+SYMBOLS = {"=": "eq", "!=": "ne", "<>": "ne", ">": "gt", ">=": "ge", "<": "lt", "<=": "le", "~": "contains"}
+_COND = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(>=|<=|!=|<>|=|>|<|~|\s+in\s+|\s+is\s+not\s+null\s*$|\s+is\s+null\s*$)\s*(.*?)\s*$", re.I)
+
+
+def parse_condition(text: str) -> dict:
+    """'close>=100' / 'symbol in AAPL,MSFT' / 'name~bank' / 'sector is null' / 'sector is not null' -> {col, op, value} (the same shape the web form sends)."""
+    m = _COND.match(text)
+    if not m:
+        raise ValueError(f"cannot read the condition '{text}': write column OP value, OP is one of = != > >= < <= ~ (contains) in, 'is null', 'is not null'")
+    col, op, val = m.group(1), m.group(2).strip().lower(), m.group(3)
+    op = {"in": "in", "is null": "null", "is not null": "notnull"}.get(re.sub(r"\s+", " ", op), None) or SYMBOLS[op]
+    return {"col": col, "op": op, "value": val}
+
+
+def _ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _literal(col, value: str) -> str:
+    v = str(value).strip()
+    if col.type in NUMERIC:
+        try:
+            float(v.replace(",", ""))
+        except ValueError:
+            raise ValueError(f"'{value}' is not a number (column {col.name} is {col.type})") from None
+        return v.replace(",", "")
+    if col.type == "bool":
+        if v.lower() not in ("true", "false", "1", "0"):
+            raise ValueError(f"'{value}' is not true/false (column {col.name})")
+        return "true" if v.lower() in ("true", "1") else "false"
+    return "'" + v.replace("'", "''") + "'"
+
+
+def where_clauses(spec, params: dict) -> list[str]:
+    """SQL conditions for market / symbols / start / end / filter (legacy `col=a|b`) / where (list of conditions as text or {col, op, value})."""
+    cols = {c.name: c for c in spec.columns}
+    out: list[str] = []
+
+    def one_of(name: str, vals: list[str] | None) -> None:
+        if vals:
+            if name not in cols:
+                raise KeyError(f"'{name}' is not a column of {spec.id}: {spec.names}")
+            out.append(f"{_ident(name)} IN ({', '.join(_literal(cols[name], v) for v in vals)})")
+
+    one_of("market", _list(params.get("market")))
+    one_of("symbol", _list(params.get("symbols") or params.get("symbol")))
+    tcol = spec.time.get("column")
+    if tcol and _p(params, "start"):
+        out.append(f"{_ident(tcol)} >= {_literal(cols[tcol], str(params['start'])[:10] if cols[tcol].type in ('date', 'datetime') else params['start'])}")
+    if tcol and _p(params, "end"):
+        out.append(f"{_ident(tcol)} <= {_literal(cols[tcol], str(params['end'])[:10] if cols[tcol].type in ('date', 'datetime') else params['end'])}")
+    for item in _list(params.get("filter")) or []:
+        k, _, v = item.partition("=")
+        if k and v:
+            one_of(k, v.split("|"))
+    for c in params.get("where") or []:
+        c = parse_condition(c) if isinstance(c, str) else c
+        name, op, val = c.get("col"), c.get("op"), str(c.get("value", ""))
+        if not name:
+            continue
+        if name not in cols:
+            raise KeyError(f"'{name}' is not a column of {spec.id}: {', '.join(spec.names)}")
+        col, ident = cols[name], _ident(name)
+        if op in OPS:
+            if val == "":
+                continue
+            out.append(f"{ident} {OPS[op]} {_literal(col, val)}")
+        elif op == "contains":
+            if val != "":
+                out.append(f"lower(cast({ident} AS VARCHAR)) LIKE '%' || lower({_literal(type('C', (), {'type': 'str', 'name': name}), val)}) || '%'")
+        elif op == "in":
+            vals = [v for v in re.split(r"[,|]", val) if v.strip()]
+            if vals:
+                out.append(f"{ident} IN ({', '.join(_literal(col, v) for v in vals)})")
+        elif op == "null":
+            out.append(f"{ident} IS NULL")
+        elif op == "notnull":
+            out.append(f"{ident} IS NOT NULL")
+        else:
+            raise ValueError(f"unknown operator '{op}' (eq ne gt ge lt le contains in null notnull)")
+    return out
+
+
+def _where_sql(clauses: list[str]) -> str:
+    return (" WHERE " + " AND ".join(clauses)) if clauses else ""
+
+
 def rows(params: dict) -> dict:
+    """Rows of one dataset with filters (market, symbols, start, end, where = list of conditions), sorting and paging. Also returns the SQL that was run."""
     tid = params["table"]
     s = store.spec_of(tid)
-    cols = _list(params.get("columns"))
-    lf = store.scan(tid, market=_list(params.get("market")), symbols=_list(params.get("symbols") or params.get("symbol")),
-                    start=_p(params, "start"), end=_p(params, "end"), **_filters(params))
+    want = [c for c in (_list(params.get("columns")) or s.names) if c in s.names]
+    clauses = where_clauses(s, params)
     tcol = s.time.get("column")
-    total = lf.select(pl.len()).collect().item()
-    if tcol and params.get("order", "desc") != "none":
-        lf = lf.sort(tcol, descending=params.get("order", "desc") == "desc", nulls_last=True)
-    df = lf.head(_int(params, "limit", 100)).collect()
-    if cols:
-        df = df.select([c for c in cols if c in df.columns])
-    return {"table": tid, "total": total, "returned": df.height, "columns": [{"name": c, "type": str(df.schema[c])} for c in df.columns], "rows": _rows(df)}
+    sort = _p(params, "sort")
+    if sort and sort not in s.names:
+        raise KeyError(f"cannot sort by '{sort}': not a column of {tid}")
+    direction = str(params.get("dir") or params.get("order") or ("asc" if sort else "desc")).lower()
+    order = ""
+    if sort:
+        order = f" ORDER BY {_ident(sort)} {'DESC' if direction == 'desc' else 'ASC'} NULLS LAST"
+    elif tcol and direction != "none":
+        order = f" ORDER BY {_ident(tcol)} {'ASC' if direction == 'asc' else 'DESC'} NULLS LAST"
+    limit, offset = _int(params, "limit", 100), _int(params, "offset", 0, 0, 10**9)
+    where = _where_sql(clauses)
+    total = store.sql(f"SELECT count(*) AS n FROM {tid}{where}")["n"][0]
+    df = store.sql(f"SELECT {', '.join(_ident(c) for c in want)} FROM {tid}{where}{order} LIMIT {limit} OFFSET {offset}")
+    shown = f"SELECT * FROM {tid}{where}{order} LIMIT {limit}" + (f" OFFSET {offset}" if offset else "")
+    return {"table": tid, "total": int(total), "returned": df.height, "offset": offset, "columns": [{"name": c, "type": str(df.schema[c])} for c in df.columns],
+            "rows": _rows(df), "sql": shown}
+
+
+def _signature(tid: str) -> str:
+    fs = store.partition_files(tid)
+    return f"{len(fs)}:{sum(f.stat().st_size for f in fs)}:{max((int(f.stat().st_mtime) for f in fs), default=0)}"
+
+
+def table_stats(params: dict) -> dict:
+    """Per-column profile of a dataset (non-null share, distinct, min, max, mean, quartiles), rows per partition and rows per year. Cached until the files change."""
+    tid = params["id"]
+    s = store.spec_of(tid)
+    clauses = where_clauses(s, {"market": params.get("market")})
+    key = re.sub(r"[^A-Za-z0-9_-]", "_", f"{tid}__{_p(params, 'market', 'all')}")
+    cache = CACHE_DIR / "table_stats" / f"{key}.json"
+    sig = _signature(tid)
+    try:
+        c = json.loads(cache.read_text())
+        if c.get("sig") == sig:
+            return c["data"]
+    except (OSError, ValueError):
+        pass
+    sel = ["count(*) AS n"]
+    for i, c in enumerate(s.columns):
+        q = _ident(c.name)
+        sel += [f"count({q}) AS nn{i}", f"approx_count_distinct({q}) AS d{i}", f"cast(min({q}) AS VARCHAR) AS mn{i}", f"cast(max({q}) AS VARCHAR) AS mx{i}"]
+        if c.type in NUMERIC:
+            sel += [f"avg({q}) AS av{i}", f"stddev_samp({q}) AS sd{i}", f"approx_quantile({q}, 0.25) AS q1{i}", f"approx_quantile({q}, 0.5) AS q2{i}", f"approx_quantile({q}, 0.75) AS q3{i}"]
+    r = store.sql(f"SELECT {', '.join(sel)} FROM {tid}{_where_sql(clauses)}").row(0, named=True)
+    n = int(r["n"])
+    cols = []
+    for i, c in enumerate(s.columns):
+        nn = int(r[f"nn{i}"] or 0)
+        cols.append({"name": c.name, "type": c.type, "key": c.name in s.grain, "non_null": nn, "null_pct": round(100 * (1 - nn / n), 2) if n else None,
+                     "distinct": int(r[f"d{i}"] or 0), "min": r[f"mn{i}"], "max": r[f"mx{i}"],
+                     **({"mean": r[f"av{i}"], "std": r[f"sd{i}"], "p25": r[f"q1{i}"], "p50": r[f"q2{i}"], "p75": r[f"q3{i}"]} if c.type in NUMERIC else {})})
+    tcol = s.time.get("column")
+    by_year = []
+    if tcol and any(c.name == tcol and c.type in ("date", "datetime") for c in s.columns):
+        by_year = [{"year": int(y), "rows": int(k)} for y, k in store.sql(f"SELECT year({_ident(tcol)}) AS y, count(*) AS k FROM {tid}{_where_sql(clauses)} GROUP BY 1 ORDER BY 1").iter_rows() if y]
+    st = catalog.stats().get("tables", {}).get(tid, {}).get("partitions", {})
+    by_part = sorted(({"partition": k, "rows": v.get("rows") or 0, "symbols": v.get("symbols")} for k, v in st.items()), key=lambda x: -x["rows"])
+    data = _clean({"id": tid, "market": _p(params, "market"), "rows": n, "columns": cols, "by_year": by_year, "by_partition": by_part, "time_column": tcol})
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"sig": sig, "data": data}))
+    except OSError:
+        pass
+    return data
+
+
+def column_dist(params: dict) -> dict:
+    """Distribution of one column: histogram (numbers, 1st-99th percentile), top values (text, flags) or rows per year (dates)."""
+    tid, name = params["id"], params["column"]
+    s = store.spec_of(tid)
+    col = next((c for c in s.columns if c.name == name), None)
+    if col is None:
+        raise KeyError(f"'{name}' is not a column of {tid}")
+    clauses = where_clauses(s, {"market": params.get("market")})
+    where, q = _where_sql(clauses), _ident(name)
+    head = store.sql(f"SELECT count(*) AS n, count({q}) AS nn, approx_count_distinct({q}) AS d FROM {tid}{where}").row(0, named=True)
+    out = {"id": tid, "column": name, "type": col.type, "total": int(head["n"]), "nulls": int(head["n"] - head["nn"]), "distinct": int(head["d"])}
+    if col.type in NUMERIC:
+        bins = _int(params, "bins", 30, 5, 100)
+        r = store.sql(f"SELECT approx_quantile({q}, 0.01) AS lo, approx_quantile({q}, 0.99) AS hi, min({q}) AS mn, max({q}) AS mx FROM {tid}{where}").row(0, named=True)
+        lo, hi = r["lo"], r["hi"]
+        if lo is None:
+            return {**out, "kind": "numeric", "bins": [], "range": None}
+        if hi <= lo:
+            lo, hi = r["mn"], r["mx"]
+        if hi <= lo:
+            return {**out, "kind": "numeric", "bins": [{"lo": lo, "hi": hi, "n": int(head["nn"])}], "range": [lo, hi], "below": 0, "above": 0}
+        w = (hi - lo) / bins
+        cond = f"{q} IS NOT NULL" if not clauses else " AND ".join(clauses + [f"{q} IS NOT NULL"])
+        counts = store.sql(f"SELECT least(cast(floor(({q} - {lo}) / {w}) AS INTEGER), {bins - 1}) AS b, count(*) AS k FROM {tid} WHERE {cond} AND {q} >= {lo} AND {q} <= {hi} GROUP BY 1")
+        by = dict(counts.iter_rows())
+        below = store.sql(f"SELECT count(*) AS k FROM {tid} WHERE {cond} AND {q} < {lo}")["k"][0]
+        above = store.sql(f"SELECT count(*) AS k FROM {tid} WHERE {cond} AND {q} > {hi}")["k"][0]
+        return _clean({**out, "kind": "numeric", "range": [lo, hi], "below": int(below), "above": int(above),
+                       "bins": [{"lo": lo + i * w, "hi": lo + (i + 1) * w, "n": int(by.get(i, 0))} for i in range(bins)], "min": r["mn"], "max": r["mx"]})
+    if col.type in ("date", "datetime"):
+        yr = store.sql(f"SELECT year({q}) AS y, count(*) AS k FROM {tid}{where} GROUP BY 1 ORDER BY 1")
+        return {**out, "kind": "years", "values": [{"value": str(int(y)), "n": int(k)} for y, k in yr.iter_rows() if y is not None]}
+    top = _int(params, "top", 20, 3, 100)
+    tv = store.sql(f"SELECT cast({q} AS VARCHAR) AS v, count(*) AS k FROM {tid}{where} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {top}")
+    shown = int(tv["k"].sum()) if tv.height else 0
+    return {**out, "kind": "categorical", "values": [{"value": v, "n": int(k)} for v, k in tv.iter_rows() if v is not None], "other": max(0, int(head["nn"]) - shown)}
 
 
 def _default_cols(tid: str) -> list[str]:
@@ -586,7 +792,7 @@ def update_cancel(params: dict) -> dict:
 # ------------------------------------------------------------------------------------------------ dispatch
 ENDPOINTS: dict[str, Callable[[dict], Any]] = {
     "health": health, "overview": overview, "tables": tables, "table": table, "search": search, "sources": sources, "markets": markets,
-    "instruments": instruments, "rows": rows, "series": series, "compare": compare, "relations": relations, "watch": watch, "macro_list": macro_list, "macro": macro,
+    "instruments": instruments, "rows": rows, "table_stats": table_stats, "column_dist": column_dist, "series": series, "compare": compare, "relations": relations, "watch": watch, "macro_list": macro_list, "macro": macro,
     "sql": sql, "skills": skills, "skill": skill, "quality": quality, "update_datasets": update_datasets, "update_plan": update_plan, "update_status": update_status,
 }
 # The only endpoints that change anything: they start / stop the downloader. A server can switch them off (DH_READONLY=1).

@@ -5,8 +5,8 @@ import { duration, num } from "@/lib/format";
 import type { UpdateDatasets, UpdateJob, UpdatePlan, UpdateStatus } from "@/lib/types";
 
 /** Open the update dialog from anywhere (the sidebar button listens for this). */
-export function openUpdate() {
-  window.dispatchEvent(new Event("dh-open-update"));
+export function openUpdate(datasets?: string[]) {
+  window.dispatchEvent(new CustomEvent("dh-open-update", { detail: { datasets: datasets ?? [] } }));
 }
 
 const active = (j: UpdateJob | null | undefined): boolean => !!j && (j.state === "running" || j.state === "queued");
@@ -113,11 +113,11 @@ function RunView({ job, onNew, onClose }: { job: UpdateJob; onNew: () => void; o
   );
 }
 
-function PickView({ last, onStarted }: { last: UpdateJob | null; onStarted: () => void }) {
+function PickView({ last, onStarted, preset }: { last: UpdateJob | null; onStarted: () => void; preset: string[] }) {
   const [data, setData] = useState<UpdateDatasets | null>(null);
-  const [scope, setScope] = useState<"all" | "skill" | "pick">("all");
+  const [scope, setScope] = useState<"all" | "skill" | "pick">(preset.length ? "pick" : "all");
   const [skill, setSkill] = useState("");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [picked, setPicked] = useState<Set<string>>(new Set(preset));
   const [full, setFull] = useState(false);
   const [only, setOnly] = useState("");
   const [plan, setPlan] = useState<UpdatePlan | null>(null);
@@ -191,10 +191,11 @@ export function UpdateButton() {
   const [open, setOpen] = useState(false);
   const { job, error, refresh } = useUpdateStatus(open);
   const [watching, setWatching] = useState<string | null>(null);   // the job whose progress / result this dialog shows
-  const show = () => { setOpen(true); dlg.current?.showModal(); void refresh(); };
+  const [preset, setPreset] = useState<{ key: number; datasets: string[] }>({ key: 0, datasets: [] });   // datasets ticked when opened from a dataset page
+  const show = (datasets: string[] = []) => { setPreset((p) => ({ key: p.key + 1, datasets })); setWatching(null); setOpen(true); if (!dlg.current?.open) dlg.current?.showModal(); void refresh(); };
   const hide = () => { dlg.current?.close(); setOpen(false); };
   useEffect(() => {
-    const h = () => show();
+    const h = (e: Event) => show((e as CustomEvent<{ datasets?: string[] }>).detail?.datasets ?? []);
     window.addEventListener("dh-open-update", h);
     return () => window.removeEventListener("dh-open-update", h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -206,7 +207,7 @@ export function UpdateButton() {
   const showRun = !!job && (running || watching === job.id);
   return (
     <>
-      <button className={`upd-btn ${running ? "busy" : ""}`} onClick={show} aria-label={running ? `Data update running, ${Math.round(job!.percent)} percent` : "Update data"} title="Download the latest data">
+      <button className={`upd-btn ${running ? "busy" : ""}`} onClick={() => show()} aria-label={running ? `Data update running, ${Math.round(job!.percent)} percent` : "Update data"} title="Download the latest data">
         <span>{running ? `Updating ${Math.round(job!.percent)}%` : "↻ Update data"}</span>
         {running && <Progress percent={job!.percent} />}
       </button>
@@ -214,7 +215,7 @@ export function UpdateButton() {
         <div className="modal-body">
           {error && <div className="alert" role="alert" style={{ marginBottom: 10 }}><strong>Could not reach the data service.</strong> <span className="muted">{error}</span></div>}
           {showRun && job ? <RunView job={job} onNew={() => setWatching(null)} onClose={hide} />
-            : <><PickView last={job} onStarted={() => { void refresh(); }} /><div className="row" style={{ marginTop: 10 }}><span className="spacer" /><button className="btn" onClick={hide}>Close</button></div></>}
+            : <><PickView key={preset.key} preset={preset.datasets} last={job} onStarted={() => { void refresh(); }} /><div className="row" style={{ marginTop: 10 }}><span className="spacer" /><button className="btn" onClick={hide}>Close</button></div></>}
         </div>
       </dialog>
     </>

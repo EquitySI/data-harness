@@ -61,9 +61,11 @@ dh plot CL=F --start 2025-01-01      # chart in the terminal      dh plot --seri
 dh find "brent crude"                # tables, macro series and instruments matching all words
 dh describe free_float               # grain, columns, time semantics, caveats
 dh get future_ohlcv_1d --symbols CL=F,GC=F,NG=F --start 2024-01-01 --out oil_gold_gas.csv
+dh get index_weights --market jp --where "index=TOPIX" --sort index_weight --desc --limit 20      # filters, sorting, the SQL it ran
+dh profile share_structure --market jp   # statistics: nulls, distinct, min, max, quartiles per column      dh profile share_structure --column free_float_ratio
 dh sql "select market, count(distinct symbol) from equity_ohlcv_1d group by 1 order by 2 desc"
 dh update commodities fx_ohlcv_1d     # download the latest data of some skills / datasets, with a progress bar (percent, ETA)      dh validate      dh doctor
-dh tui                               # full-screen terminal UI: watch, markets, find, macro, catalog, SQL, charts (keys 1-7, Enter = chart)
+dh tui                               # full-screen terminal UI, the same screens as the dashboard: datasets, filter / statistics / schema / SQL, update
 ```
 ### From Python
 ```python
@@ -79,19 +81,19 @@ Without the package: DuckDB / Polars over `~/.cache/equitysi-dh/data/<domain>/<t
 dh web                                 # http://localhost:9876  (starts the web server: the Next.js dashboard and the API it calls)
 DH_PORT=9000 DH_HOST=127.0.0.1 dh web  # another port, loopback only          make up = the same in Docker
 ```
-A Next.js dashboard that is a client of the JSON API only (it never reads the Parquet files and never writes):
+The dashboard and the terminal UI (`dh tui`) do the same three things, with the same screens; they are clients of the JSON API only (they never read the Parquet files and never write):
 
-| page | shows |
+| screen | what you do |
 |---|---|
-| Overview | headline prices with sparklines (the watchlist `catalog/watchlist.yaml`) |
-| Explore | any instrument; add more to compare: rebased overlay, return correlation, lead-lag |
-| Relations | correlation map of a basket and lead-lag candidates, with the time-zone caveat for cross-region pairs |
-| Markets / Commodities / Macro | coverage per country; futures, World Bank benchmarks, CFTC positioning; 5,000+ macro series |
-| Catalog / SQL | every table (columns, key, time semantics, caveats, sources, preview); read-only DuckDB |
-| Skills / Sources / Quality | the skill documents; trust tier, terms and cadence of every source; validation and freshness |
+| **Datasets** (home) | every dataset with rows, symbols, coverage, freshness, size and trust tier; search, filter by domain or "out of date"; statistics of the whole lake; open one, or press its **↻** to update just that dataset |
+| **Dataset** | tabs **Data** (filter by market, symbols, dates and any column conditions, sort, page; the SQL that ran, one click to edit it), **Statistics** (rows per year, per market, every column's nulls / distinct / min / max / quartiles, the distribution of one column), **Schema** (key, time semantics, caveats, sources, columns), **SQL** |
+| **SQL** | read-only DuckDB over every dataset |
+| **Update data** | everything, one data skill or chosen datasets, with a progress bar (below) |
+
+The same from the command line: `dh list`, `dh get TABLE --market jp --where "close>=100" --sort=-date --limit 50`, `dh profile TABLE [--column C]`, `dh sql "..."`, `dh update ...`.
 
 ## Update the data
-One downloader behind three front ends: the command, a **button in the dashboard** and a **window in the terminal UI** (`u`). Each shows a progress bar with percent and ETA, runs in the
+One downloader behind three front ends: the command, a **button in the dashboard** (top right and per dataset) and a **window in the terminal UI** (`u`, or `U` for the highlighted dataset). Each shows a progress bar with percent and ETA, runs in the
 background, can be stopped, and can watch an update the others started. An update merges the latest data into the lake (new rows added, restated rows replaced; files written atomically).
 ```bash
 dh update                              # everything, incremental          dh update --full equity_ohlcv_1d --only in   # full history of one market

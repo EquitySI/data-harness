@@ -58,7 +58,8 @@ tests/                      pytest (unit on temp lakes + integration on the real
 ## Commands
 ```bash
 dh | watch | markets | instruments WORDS | macro WORDS | plot SYMBOL                   # explore (terminal charts, coverage, find tickers)
-dh tui                                                                              # the same in a full-screen terminal UI (docs/TUI.md)
+dh tui                                                                              # the same screens as the dashboard in a terminal: datasets, filter / statistics / schema / SQL, update (docs/TUI.md)
+dh get T --where "close>=100" --sort=-date --limit 50   dh profile T [--column C]  # filtered rows, statistics (what the dataset page shows)
 dh doctor | list | describe T | find WORDS | sample T | get T ... | sql "..."      # discover and query
 dh api ENDPOINT ['{"k":"v"}']   dh web [--api] [--dev]                             # JSON for UIs; `dh web` = dashboard + API on $DH_HOST:$DH_PORT, `--api` = JSON only
 dh update [DATASET|SKILL ...] [--only vn,yahoo] [--full] [--plan|--list|--detach|--follow|--status|--cancel|--json]   # download latest data, progress bar; `dh refresh` = same (docs/UPDATING.md)

@@ -3,6 +3,7 @@ export type SourceRef = { id: string; name: string; trust: Trust; url?: string |
 export type TableInfo = {
   id: string; title: string; domain: string; freq: string | null; grain: string[]; partition: string | null; time_column: string | null; time_kind: string | null;
   skills: string[]; tags: string[]; sources: SourceRef[]; columns: number; rows: number; partitions: number; mb: number; symbols: number; from: string | null; to: string | null;
+  age_days: number | null; stale: boolean; updatable: boolean; update_note: string | null;
 };
 export type ColumnInfo = { name: string; type: string; unit: string | null; desc: string; note: string | null; key: boolean };
 export type TableDetail = Omit<TableInfo, "columns"> & {
@@ -23,7 +24,14 @@ export type WatchItem = { label: string; table: string; market: string; symbol: 
 export type WatchGroup = { group: string; items: WatchItem[] };
 export type Instrument = { asset_class: string; market: string; symbol: string; name: string | null; exchange: string | null; sector: string | null; currency: string | null; table: string | null };
 export type Series = { table: string; points: number; step: number; dates: string[]; last_date?: string; last?: Record<string, number>; [col: string]: unknown };
-export type RowsResult = { table: string; total: number; returned: number; columns: { name: string; type: string }[]; rows: Record<string, unknown>[] };
+export type RowsResult = { table: string; total: number; returned: number; offset: number; sql: string; columns: { name: string; type: string }[]; rows: Record<string, unknown>[] };
+export type Condition = { col: string; op: "eq" | "ne" | "gt" | "ge" | "lt" | "le" | "contains" | "in" | "null" | "notnull"; value: string };
+export type ColumnStat = { name: string; type: string; key: boolean; non_null: number; null_pct: number | null; distinct: number; min: string | null; max: string | null; mean?: number | null; std?: number | null; p25?: number | null; p50?: number | null; p75?: number | null };
+export type TableStats = { id: string; market: string | null; rows: number; columns: ColumnStat[]; by_year: { year: number; rows: number }[]; by_partition: { partition: string; rows: number; symbols: number | null }[]; time_column: string | null };
+export type ColumnDist = {
+  id: string; column: string; type: string; total: number; nulls: number; distinct: number; kind: "numeric" | "categorical" | "years";
+  bins?: { lo: number; hi: number; n: number }[]; range?: [number, number] | null; below?: number; above?: number; values?: { value: string; n: number }[]; other?: number;
+};
 export type SqlResult = { columns: { name: string; type: string }[]; rows: Record<string, unknown>[]; returned: number; truncated: boolean };
 export type MacroMeta = { series_id: string; market: string; name: string; topic: string; frequency: string; unit: string | null; seasonal_adj: string | null; lag_days: number | null; source: string; source_code: string | null; description: string | null };
 export type MacroList = { total: number; facets: Record<string, { value: string; n: number }[]>; series: MacroMeta[] };

@@ -41,16 +41,59 @@ def _show(df: pl.DataFrame, rows: int = 50) -> None:
         print(df)
 
 
-def _get(args) -> None:
-    from . import store
+def _profile(args) -> None:
+    from . import api
 
-    filters = {}
+    if args.column:
+        r = api.call("column_dist", {"id": args.table, "column": args.column, "market": args.market})
+        if not r["ok"]:
+            raise SystemExit(r["error"])
+        d = r["data"]
+        print(f"{d['column']} ({d['type']}): {d['total']:,} rows, {d['nulls']:,} empty, about {d['distinct']:,} distinct")
+        if d["kind"] == "numeric":
+            top = max((b["n"] for b in d["bins"]), default=1) or 1
+            for b in d["bins"]:
+                print(f"{b['lo']:>16,.4g} .. {b['hi']:<16,.4g} {'#' * round(b['n'] / top * 40):<40} {b['n']:,}")
+            print(f"(1st-99th percentile; {(d.get('below') or 0) + (d.get('above') or 0):,} values outside)")
+        else:
+            top = max((v["n"] for v in d["values"]), default=1) or 1
+            for v in d["values"]:
+                print(f"{v['value'][:40]:<40} {'#' * round(v['n'] / top * 40):<40} {v['n']:,}")
+        return
+    r = api.call("table_stats", {"id": args.table, "market": args.market})
+    if not r["ok"]:
+        raise SystemExit(r["error"])
+    d = r["data"]
+    print(f"{d['id']}: {d['rows']:,} rows" + (f" in market {d['market']}" if d["market"] else ""))
+    if d["by_year"]:
+        print("rows per year: " + "  ".join(f"{y['year']}:{y['rows']:,}" for y in d["by_year"][-8:]))
+    import polars as pl
+
+    _show(pl.DataFrame([{k: (round(v, 4) if isinstance(v, float) else v) for k, v in c.items() if k not in ("non_null", "type") or k == "type"} for c in d["columns"]]), 200)
+
+
+def _get(args) -> None:
+    """Rows of a dataset: the same filters, sorting and SQL as the dataset page of `dh web` / `dh tui`."""
+    import sys
+
+    from . import api, store
+
+    spec = store.spec_of(args.table)
+    where = [api.parse_condition(w) for w in args.where or []]
     for f in args.filter or []:
         k, _, v = f.partition("=")
-        filters[k] = v.split(",")
-    lf = store.scan(args.table, market=args.market.split(",") if args.market else None, symbols=args.symbols.split(",") if args.symbols else None,
-                    start=args.start, end=args.end, **filters)
-    df = lf.head(args.limit).collect() if args.limit else lf.collect()
+        where.append({"col": k, "op": "in", "value": v})
+    clauses = api.where_clauses(spec, {"market": args.market, "symbols": args.symbols, "start": args.start, "end": args.end, "where": where})
+    order = ""
+    if args.sort:
+        col = args.sort.lstrip("-+ ")
+        if col not in spec.names:
+            raise SystemExit(f"cannot sort by '{col}': not a column of {args.table}")
+        order = f" ORDER BY {api._ident(col)} {'DESC' if args.desc or args.sort.startswith('-') else 'ASC'} NULLS LAST"
+    query = f"SELECT * FROM {args.table}{api._where_sql(clauses)}{order}" + (f" LIMIT {args.limit}" if args.limit else "")
+    if not args.json:
+        print(f"-- {query}", file=sys.stderr)
+    df = store.sql(query).select(spec.names)
     if args.json:
         from . import api
 
@@ -153,7 +196,11 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--market"); a.add_argument("--symbols"); a.add_argument("--start"); a.add_argument("--end")
     a = sub.add_parser("get"); a.add_argument("table"); a.add_argument("--market"); a.add_argument("--symbols"); a.add_argument("--start")
     a.add_argument("--end"); a.add_argument("--filter", action="append", help="col=v1,v2 (repeatable)"); a.add_argument("--limit", type=int)
+    a.add_argument("--where", action="append", help="condition: 'close>=100', 'name~bank', 'sector is null', 'symbol in A,B' (repeatable)")
+    a.add_argument("--sort", help="column to sort by (write --sort=-column, or add --desc, for descending)"); a.add_argument("--desc", action="store_true")
     a.add_argument("--out", help=".csv, .parquet or .json"); a.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    a = sub.add_parser("profile", help="statistics of a dataset: per column nulls, distinct, min, max, quartiles; distribution of one column")
+    a.add_argument("table"); a.add_argument("--market"); a.add_argument("--column", help="show the distribution of this column")
     a = sub.add_parser("sql"); a.add_argument("query")
     a = sub.add_parser("validate"); a.add_argument("tables", nargs="*"); a.add_argument("--strict", action="store_true")
     sub.add_parser("stats")
@@ -260,6 +307,8 @@ def main(argv: list[str] | None = None) -> int:
         _show(store.scan(args.table, market=args.market, symbols=syms, start=args.start, end=args.end).head(args.n).collect())
     elif args.cmd == "get":
         _get(args)
+    elif args.cmd == "profile":
+        _profile(args)
     elif args.cmd == "sql":
         _show(store.sql(args.query), 100)
     elif args.cmd == "validate":

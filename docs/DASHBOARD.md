@@ -36,7 +36,7 @@ The command line wins over the environment, the environment over the defaults. A
   (`UID`/`GID`, default 1000) so files stay writable from the host. Run `make install` (or `dh restore`) on the host first, so there is data to show.
 
 ## Update data from the dashboard
-The sidebar button **Update data** (and the Overview page, or the link `/#update`) opens a dialog: choose everything, one data skill or datasets, optionally the full history and some markets or
+The sidebar button **Update data** (a **↻** on every dataset, and the link `/#update`) opens a dialog: choose everything, one data skill or datasets, optionally the full history and some markets or
 sources, see the estimate, start. It then shows the progress bar with percent, current dataset, ETA and log, and the button shows `Updating NN%` until it ends; *Stop the update* cancels. The update runs
 in a separate process (`dh update --detach`), so closing the dialog or reloading the page does not stop it. Full description: [UPDATING.md](UPDATING.md).
 
@@ -44,19 +44,13 @@ The two endpoints that change anything, `update_start` and `update_cancel`, acce
 The dashboard has no login: without `DH_READONLY`, whoever can reach the port can start an update. Reading the status and the plan stays open.
 
 ## Pages
+The dashboard and `dh tui` ([TUI.md](TUI.md)) show the same screens.
+
 | route | what |
 |---|---|
-| `/` | headline series (`catalog/watchlist.yaml`): last level, 1d / 1w / 1m / ytd / 1y change, sparklines; coverage and freshness counters |
-| `/explore` | one or many instruments (stocks, indices, ETFs, FX, futures, crypto): price chart, rebased overlay, return correlation, lead-lag |
-| `/relations` | correlation map of a basket and lead-lag candidates; warns when the lag is smaller than the time-zone gap between markets |
-| `/markets`, `/markets/[code]` | coverage per country: stocks, indices, ETFs, fundamentals, macro series; instrument list of one market |
-| `/commodities` | futures, World Bank Pink Sheet benchmarks since 1960, CFTC positioning |
-| `/macro` | search and chart any of the 5,000+ macro series |
-| `/catalog`, `/catalog/[id]` | every table: grain, columns, time semantics, caveats, sources, preview rows |
-| `/sql` | read-only DuckDB over all tables (each table id is a view) |
-| `/skills`, `/skills/[name]` | the skill documents |
-| `/sources` | every source with trust tier, terms, cadence, credentials |
-| `/quality` | last `dh validate` result and table freshness |
+| `/` | **Datasets**: every dataset with rows, symbols, coverage, freshness (age, out of date), size, trust tier and a **↻** update button; totals, rows-per-dataset chart, search and domain filter |
+| `/d/[id]` | one dataset, four tabs (`#data`, `#stats`, `#schema`, `#sql`): **Data** = filters (market, symbols, dates, any number of column conditions), sort, page size, paging, the SQL that ran with *Open in SQL* and *Copy*, CSV of the page; **Statistics** = rows per year and per market, a profile of every column (nulls, distinct, min, max, mean, quartiles), click a column for its distribution; **Schema** = key, time semantics, refresh, sources with trust tier, caveats, columns; **SQL** = a console pre-filled with `select * from <id> limit 100` |
+| `/sql` | read-only DuckDB over all datasets (each id is a view), with a dataset and column browser |
 
 ## JSON API
 `dh api ENDPOINT ['{"param":"value"}']` prints `{"ok": true, "data": ...}` or `{"ok": false, "error": "..."}`. `dh web --api` serves the same on
@@ -66,12 +60,14 @@ The dashboard has no login: without `DH_READONLY`, whoever can reach the port ca
 |---|---|---|
 | `health` | | data home, whether data is present |
 | `overview` | | counts (stocks, indices, ETFs, FX, futures, crypto, macro series), rows, MB, domains, source trust counts |
-| `tables`, `table` | `domain`; `id` | table list with coverage; one table's spec: columns, key, time semantics, caveats, partitions |
+| `tables`, `table` | `domain`; `id` | dataset list with coverage, freshness (`age_days`, `stale`) and whether it can be updated; one dataset's spec: columns, key, time semantics, caveats, partitions |
 | `search` | `q`, `limit` | tables, macro series and instruments matching all words |
 | `sources` | | sources with trust, terms, cadence |
 | `markets` | | coverage by market |
 | `instruments` | `q`, `market`, `asset_class`, `limit` | tickers |
-| `rows` | `table`, `market`, `symbols`, `columns`, `order`, `limit` | rows of a table |
+| `rows` | `table`, `market`, `symbols`, `start`, `end`, `where` (list of `"close>=100"` or `{col, op, value}`; op = eq ne gt ge lt le contains in null notnull), `sort`, `dir`, `columns`, `limit`, `offset` | filtered, sorted, paged rows of a dataset, the total, and the SQL that ran |
+| `table_stats` | `id`, `market` | per-column profile (non-null share, distinct, min, max, mean, quartiles), rows per year and per partition; cached until the files change |
+| `column_dist` | `id`, `column`, `market`, `bins`, `top` | distribution of one column: histogram (1st-99th percentile), top values, or rows per year |
 | `series` | `table`, `market`, `symbol`, `columns`, `start`, `end`, `max_points` | one instrument's time series (downsampled) |
 | `compare` | `items` (2-6 objects `{table, market, symbol, column?}`; macro: `{table:"macro_series", series_id}`), `start` | overlay rebased to 100, return correlation, lead-lag of the first pair |
 | `relations` | `items` (2-30 objects as above), `max_lag`, `start` | correlation matrix and lead-lag pairs |
@@ -88,5 +84,5 @@ The dashboard has no login: without `DH_READONLY`, whoever can reach the port ca
 
 ## Develop the web app
 `web/` is Next.js 16 / React 19 (App Router; `output: "standalone"` only in the Docker build, `DH_STANDALONE=1`). Server code (`src/lib/server.ts`) talks to `DH_SERVE_URL` (set by `dh web` to the private API port)
-and falls back to `DH_BIN` (default `dh`); the browser only calls `/api/<endpoint>`. Charts are plain SVG (`Chart.tsx`) with a light and a dark palette in `globals.css`.
+and falls back to `DH_BIN` (default `dh`); the browser only calls `/api/<endpoint>`. Distributions are CSS bars (`Hist.tsx`, `Bars`) with a light and a dark palette in `globals.css`.
 `cd web && npm run typecheck && npm run build` before committing UI changes.

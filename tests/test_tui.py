@@ -46,72 +46,71 @@ async def _settle(app, pilot, wait=0.4):
 
 
 @needs_lake
-def test_every_tab_loads_and_keys_switch_tabs():
+def test_dataset_list_search_and_tabs():
     async def go():
+        from textual.widgets import Input
+
         app = tui.DhApp()
         async with app.run_test(size=(140, 40)) as pilot:
             await _settle(app, pilot)
-            assert app.pane("overview").query_one("#ov-domains", DataTable).row_count >= 5
-            for key, tid, table, minimum in [("2", "watch", "#watch-table", 10), ("3", "markets", "#mk-table", 100), ("4", "find", "#instruments-table", 50),
-                                             ("5", "macro", "#macro-table", 50), ("6", "catalog", "#cat-table", 30), ("7", "sql", "#sql-table", 5)]:
-                await pilot.press(key)
-                await _settle(app, pilot)
-                assert app.base.query_one(TabbedContent).active == tid
-                assert app.pane(tid).query_one(table, DataTable).row_count >= minimum, tid
-            await pilot.press("1")
+            lst = app.pane("datasets")
+            assert lst.query_one("#ds-table", DataTable).row_count >= 30 and "datasets" in str(lst.query_one("#ds-summary", Static).render())
+            lst.query_one("#ds-search", Input).value = "share_structure"
             await _settle(app, pilot)
-            assert app.base.query_one(TabbedContent).active == "overview"
-    asyncio.run(go())
-
-
-@needs_lake
-def test_chart_opens_ranges_log_and_ignores_tab_keys():
-    async def go():
-        app = tui.DhApp()
-        async with app.run_test(size=(140, 40)) as pilot:
-            await _settle(app, pilot)
+            assert lst.query_one("#ds-table", DataTable).row_count == 1 and lst.highlighted() == "share_structure"
+            lst.query_one("#ds-search", Input).value = ""
             await pilot.press("2")
             await _settle(app, pilot)
-            await pilot.press("down", "enter")                      # first item under the first group header
-            await _settle(app, pilot, 0.8)
-            chart = app.screen
-            assert isinstance(chart, tui.ChartScreen) and chart.dates and not chart.error
-            first = chart.query_one("#chart", Static).render()
-            assert "│" in str(first)
-            await pilot.press("l")
+            assert app.base.query_one(TabbedContent).active == "sql" and app.pane("sql").query_one("#sql-table", DataTable).row_count >= 5
+            await pilot.press("1")
             await _settle(app, pilot)
-            assert chart.logscale
-            await pilot.press("6")                                  # Max range
-            await _settle(app, pilot, 0.8)
-            assert chart.range_i == 5 and chart.dates
-            await pilot.press("7", "r", "slash")                    # app-level keys must do nothing under a chart
-            await _settle(app, pilot)
-            assert isinstance(app.screen, tui.ChartScreen)
-            await pilot.press("escape")
-            await _settle(app, pilot)
-            assert not isinstance(app.screen, tui.ChartScreen) and app.base.query_one(TabbedContent).active == "watch"
+            assert app.base.query_one(TabbedContent).active == "datasets"
     asyncio.run(go())
 
 
 @needs_lake
-def test_market_enter_opens_find_filtered_and_sql_runs():
+def test_dataset_screen_filters_stats_schema_and_sql():
     async def go():
+        from textual.widgets import Input
+
         app = tui.DhApp()
-        async with app.run_test(size=(140, 40)) as pilot:
+        async with app.run_test(size=(150, 45)) as pilot:
             await _settle(app, pilot)
+            app.pane("datasets").query_one("#ds-search", Input).value = "index_weights"
+            await _settle(app, pilot)
+            app.pane("datasets").focus_main()
+            await pilot.press("enter")
+            await _settle(app, pilot, 1.5)
+            scr = app.screen
+            assert isinstance(scr, tui.DatasetScreen) and scr.tid == "index_weights"
+            data = scr.pane("data")
+            assert data.query_one("#d-table", DataTable).row_count == 100
+            data.query_one("#f-market", Input).value = "jp"
+            data.query_one("#f-where", Input).value = "index=TOPIX; index_weight>0.001; shares_held is null"
+            data.query_one("#f-sort", Input).value = "-index_weight"
+            data.apply()
+            await _settle(app, pilot, 1)
+            sql = str(data.query_one("#d-sql", Static).render())
+            assert "\"market\" IN ('jp')" in sql and "\"index\" = 'TOPIX'" in sql and "IS NULL" in sql and 'ORDER BY "index_weight" DESC' in sql
+            assert 0 < data.query_one("#d-table", DataTable).row_count <= 100 and "of " in str(data.query_one("#d-note", Static).render())
+            data.query_one("#f-where", Input).value = "nope=1"          # a bad column is reported, not raised
+            data.apply()
+            await _settle(app, pilot)
+            assert "not a column" in str(data.query_one("#d-note", Static).render())
+            await pilot.press("2")
+            await _settle(app, pilot, 1.5)
+            stats = scr.pane("stats")
+            assert stats.query_one("#st-cols", DataTable).row_count >= 10
+            assert "distinct" in str(stats.query_one("#st-dist", Static).render())
             await pilot.press("3")
             await _settle(app, pilot)
-            tb = app.pane("markets").query_one("#mk-table", DataTable)
-            code = app.pane("markets").shown[0]["market"]
-            await pilot.press("enter")
-            await _settle(app, pilot, 0.8)
-            assert app.base.query_one(TabbedContent).active == "find"
-            rows = app.pane("find").results
-            assert rows and {r["market"] for r in rows} == {code} and tb.row_count > 0
-            await pilot.press("7")
-            await _settle(app, pilot, 0.8)
-            note = str(app.pane("sql").query_one("#sql-note", Static).render())
-            assert "rows" in note
+            assert scr.pane("schema").query_one("#sc-cols", DataTable).row_count >= 10
+            data.to_sql()
+            await _settle(app, pilot, 1)
+            assert scr.query_one("#dtabs", TabbedContent).active == "sql" and "index_weights" in scr.pane("sql").query_one("#sql-text").text
+            await pilot.press("escape")
+            await _settle(app, pilot)
+            assert not isinstance(app.screen, tui.DatasetScreen)
     asyncio.run(go())
 
 
@@ -121,7 +120,7 @@ def test_sql_pane_reports_a_rejected_statement():
         app = tui.DhApp()
         async with app.run_test(size=(140, 40)) as pilot:
             await _settle(app, pilot)
-            await pilot.press("7")
+            await pilot.press("2")
             await _settle(app, pilot)
             from textual.widgets import TextArea
             app.pane("sql").query_one("#sql-text", TextArea).text = "drop table instruments"
@@ -129,6 +128,12 @@ def test_sql_pane_reports_a_rejected_statement():
             await _settle(app, pilot)
             assert "read-only" in str(app.pane("sql").query_one("#sql-note", Static).render())
     asyncio.run(go())
+
+
+def test_helpers():
+    assert tui.compact(1234567) == "1.23M" and tui.compact(None) == "" and tui.compact(950) == "950"
+    assert tui.spark_line([0, 1, 8]) == " ▂█" or tui.spark_line([0, 1, 8]).endswith("█")
+    assert "█" in str(tui.hbars([("a", 10), ("b", 5)], 10))
 
 
 # ---- the update window (a fake job file stands in for the downloader: nothing is downloaded)
@@ -226,9 +231,9 @@ def test_an_update_started_elsewhere_shows_in_the_header_and_reloads_when_done(j
             await _settle(app, pilot)
             assert app.screen.query_one("#urun").display
             await pilot.press("escape")
-            app.pane("watch").loaded = True
+            app.pane("datasets").loaded = True
             write_job(jobs, state="done", percent=100)
             await pilot.pause(1.5)
             assert "updating" not in app.sub_title
-            assert app.pane("watch").loaded is False                # tabs reload after the data changed
+            assert app.pane("datasets").loaded is True and app.pane("sql").loaded is False   # the list reloads after the data changed, the SQL tab when shown
     asyncio.run(go())

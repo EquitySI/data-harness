@@ -5,7 +5,7 @@ One downloader, three front ends. They start the same code (`src/data_harness/up
 | where | how |
 |---|---|
 | command line | `dh update` (all) or `dh update <dataset|skill> ...`; a progress bar with percent and ETA |
-| web dashboard | sidebar button **Update data** (also on the Overview page, and the link `/#update`): choose what, start, watch the bar, stop |
+| web dashboard | sidebar button **Update data** (also on the Datasets page, a **↻** on every dataset row and on the dataset page, and the link `/#update`): choose what, start, watch the bar, stop |
 | terminal UI | key `u`: the same window; the header shows `updating data NN%` while one runs |
 
 ## What an update does
@@ -65,7 +65,7 @@ anyone who can reach the port can start a (legitimate, bounded) download. Set **
 The command line and the TUI are local and never affected.
 
 ## In the terminal UI
-`u` opens the window: *Everything* or *Choose datasets* (Space ticks), *Re-download the full history*, *only* markets or sources, the plan with the estimate, **Start update**. The view then shows the bar, percent,
+`u` opens the window (`U` on a highlighted dataset, or `u` inside a dataset, opens it with that dataset ticked): *Everything* or *Choose datasets* (Space ticks), *Re-download the full history*, *only* markets or sources, the plan with the estimate, **Start update**. The view then shows the bar, percent,
 datasets and log; **Stop the update** stops it; **Close** (or Esc) leaves it running. A running update, whoever started it, shows in the header, and when it finishes a notice appears and the tabs reload.
 
 ## Docker

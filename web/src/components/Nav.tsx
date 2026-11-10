@@ -4,10 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { UpdateButton } from "@/components/UpdateDialog";
 
-const ITEMS = [
-  ["/", "Overview"], ["/explore", "Explore"], ["/relations", "Relations"], ["/markets", "Markets"], ["/commodities", "Commodities"], ["/macro", "Macro"],
-  ["/catalog", "Catalog"], ["/sql", "SQL"], null, ["/skills", "Skills"], ["/sources", "Sources"], ["/quality", "Quality"],
-] as const;
+const ITEMS = [["/", "Datasets"], ["/sql", "SQL"]] as const;
 
 export function Nav() {
   const path = usePathname();
@@ -24,8 +21,8 @@ export function Nav() {
   return (
     <nav className="nav" aria-label="Main">
       <Link href="/" className="brand"><span className="logo">dh</span>data-harness</Link>
-      {ITEMS.map((it, i) => it === null ? <div key={i} className="sep" /> : (
-        <Link key={it[0]} href={it[0]} className={`item ${it[0] === "/" ? (path === "/" ? "active" : "") : path.startsWith(it[0]) ? "active" : ""}`}>{it[1]}</Link>
+      {ITEMS.map((it) => (
+        <Link key={it[0]} href={it[0]} className={`item ${it[0] === "/" ? (path === "/" || path.startsWith("/d/") ? "active" : "") : path.startsWith(it[0]) ? "active" : ""}`}>{it[1]}</Link>
       ))}
       <UpdateButton />
       <button className="theme" onClick={cycle} aria-label="Switch theme">Theme: {theme}</button>

@@ -1,19 +1,20 @@
 # Dashboard, JSON API and Docker
 
 ```
- browser  ->  Next.js dashboard (web/)  ->  JSON API (data_harness.api, loopback only)  ->  Parquet / DuckDB
-              $DH_HOST:$DH_PORT          started by `dh serve` on a private port
-                                         \-- fallback: spawns `dh api <endpoint> '<json>'` if the API is not reachable
+ browser  ->  Next.js (web/)  ->  the dh CLI's read-only API  ->  Parquet / DuckDB          dh tui  ->  the same API, in the same process
+ $DH_HOST:$DH_PORT              hosted by `dh web` on a private loopback port
+                                \-- if that is not reachable: spawns `dh api <endpoint> '<json>'` per call
 ```
-The dashboard is a **client of the API only**. It never reads Parquet files and never writes anything; every endpoint in `ENDPOINTS` is read-only.
+The dashboard reads **through the CLI** (`dh web` starts the CLI's API layer and Next.js together). It never reads Parquet files and never writes anything; every endpoint in `ENDPOINTS` is read-only.
+The terminal UI (`dh tui`, [TUI.md](TUI.md)) is another client of the same layer.
 
 ## Run it
 ```bash
-dh serve                  # http://localhost:9876   - starts the JSON API and the dashboard, Ctrl+C stops both
-make web                  # the same (uv run dh serve);   make web-dev = Next.js dev server with hot reload
+dh web                    # http://localhost:9876   - starts the API and the Next.js dashboard, Ctrl+C stops both
+make web                  # the same (uv run dh web);   make web-dev = Next.js dev server with hot reload
 make up                   # the same stack in Docker; docker compose exec dh dh watch / dh update for the CLI inside; make down
 ```
-`dh serve` needs node >= 22. On the first run (and when `web/` changed) it installs the dependencies and builds the dashboard, then starts it.
+`dh web` needs node >= 22. On the first run (and when `web/` changed) it installs the dependencies and builds the dashboard, then starts it.
 
 | setting | default | meaning |
 |---|---|---|
@@ -22,14 +23,14 @@ make up                   # the same stack in Docker; docker compose exec dh dh 
 
 ```bash
 export DH_PORT=9876 DH_HOST=0.0.0.0     # these are the defaults; set them only to change them
-dh serve
-DH_PORT=9000 DH_HOST=127.0.0.1 dh serve
-dh serve --api                           # only the JSON API (default 127.0.0.1:8787), no Node needed
+dh web
+DH_PORT=9000 DH_HOST=127.0.0.1 dh web
+dh web --api                           # only the JSON API (default 127.0.0.1:8787), no Node needed
 ```
 The command line wins over the environment, the environment over the defaults. A port that is already taken stops with a message.
 - **No login.** With `DH_HOST=0.0.0.0` anyone who can reach the port can read the whole lake (the SQL page is read-only, but it reads everything). Use `127.0.0.1`
   on an untrusted network, or put a reverse proxy with authentication in front.
-- Docker: one image (Python 3.12 + the `dh` package + the Node 22 standalone Next.js build); the entrypoint is `dh serve`, with `DH_HOST=0.0.0.0` and `DH_PORT` from the environment
+- Docker: one image (Python 3.12 + the `dh` package + the Node 22 standalone Next.js build); the entrypoint is `dh web`, with `DH_HOST=0.0.0.0` and `DH_PORT` from the environment
   (`DH_PORT=9000 docker compose up -d` changes the published port too).
 - The lake is **never inside the image**. `docker-compose.yml` mounts `~/.cache/equitysi-dh` read-write at `/home/dh/.cache/equitysi-dh` and runs as your user
   (`UID`/`GID`, default 1000) so files stay writable from the host. Run `make install` (or `dh restore`) on the host first, so there is data to show.
@@ -50,7 +51,7 @@ The command line wins over the environment, the environment over the defaults. A
 | `/quality` | last `dh validate` result and table freshness |
 
 ## JSON API
-`dh api ENDPOINT ['{"param":"value"}']` prints `{"ok": true, "data": ...}` or `{"ok": false, "error": "..."}`. `dh serve --api` serves the same on
+`dh api ENDPOINT ['{"param":"value"}']` prints `{"ok": true, "data": ...}` or `{"ok": false, "error": "..."}`. `dh web --api` serves the same on
 127.0.0.1:8787: `GET /<endpoint>?a=b` or `POST /<endpoint>` with a JSON body. List parameters take comma-separated values.
 
 | endpoint | parameters | returns |
@@ -73,6 +74,6 @@ The command line wins over the environment, the environment over the defaults. A
 | `quality` | | validation result and freshness |
 
 ## Develop the web app
-`web/` is Next.js 16 / React 19 (App Router; `output: "standalone"` only in the Docker build, `DH_STANDALONE=1`). Server code (`src/lib/server.ts`) talks to `DH_SERVE_URL` (set by `dh serve` to the private API port)
+`web/` is Next.js 16 / React 19 (App Router; `output: "standalone"` only in the Docker build, `DH_STANDALONE=1`). Server code (`src/lib/server.ts`) talks to `DH_SERVE_URL` (set by `dh web` to the private API port)
 and falls back to `DH_BIN` (default `dh`); the browser only calls `/api/<endpoint>`. Charts are plain SVG (`Chart.tsx`) with a light and a dark palette in `globals.css`.
 `cd web && npm run typecheck && npm run build` before committing UI changes.

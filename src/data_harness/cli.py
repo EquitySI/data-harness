@@ -21,7 +21,8 @@
     dh install [--agent a,b|--detected|--all] [--no-data] [--no-plugin]    skills into every agent harness (+ data: snapshot, else download)
     dh uninstall [--yes] [--keep-data]      remove skills, plugins, data and the command
     dh agents                       supported agent harnesses (detected ones marked)
-    dh api ENDPOINT ['{"k":"v"}']   the same data as JSON (what the web dashboard reads);  dh serve  = the dashboard (+ API) on $DH_HOST:$DH_PORT, default 0.0.0.0:9876;  dh serve --api = JSON only
+    dh api ENDPOINT ['{"k":"v"}']   the same data as JSON (what the web dashboard reads);  dh web  = the dashboard (Next.js + the API it calls) on $DH_HOST:$DH_PORT, default 0.0.0.0:9876;  dh web --api = JSON only
+    dh tui                          terminal UI: overview, watch, markets, find, macro, catalog, SQL, charts (keyboard and mouse)
 """
 
 from __future__ import annotations
@@ -141,8 +142,9 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("plot"); a.add_argument("symbol", nargs="?"); a.add_argument("--series"); a.add_argument("--table"); a.add_argument("--market")
     a.add_argument("--column"); a.add_argument("--start", help="YYYY-MM-DD, default full history"); a.add_argument("--height", type=int, default=12)
     a = sub.add_parser("api"); a.add_argument("endpoint"); a.add_argument("params", nargs="?", default="{}", help="JSON object")
-    a = sub.add_parser("serve"); a.add_argument("--host", help="default: $DH_HOST or 0.0.0.0"); a.add_argument("--port", type=int, help="default: $DH_PORT or 9876")
+    a = sub.add_parser("web"); a.add_argument("--host", help="default: $DH_HOST or 0.0.0.0"); a.add_argument("--port", type=int, help="default: $DH_PORT or 9876")
     a.add_argument("--api", action="store_true", help="only the JSON API (127.0.0.1:8787)"); a.add_argument("--dev", action="store_true", help="Next.js dev server (hot reload)")
+    a = sub.add_parser("tui")
     a = sub.add_parser("list"); a.add_argument("--domain")
     a = sub.add_parser("describe"); a.add_argument("table")
     a = sub.add_parser("find"); a.add_argument("words", nargs="+"); a.add_argument("--limit", type=int, default=25)
@@ -227,7 +229,11 @@ def main(argv: list[str] | None = None) -> int:
         res = api.call(args.endpoint, params)
         print(api.dumps(res))
         return 0 if res["ok"] else 1
-    if args.cmd == "serve":
+    if args.cmd == "tui":
+        from . import tui
+
+        return tui.run()
+    if args.cmd == "web":
         from . import webstack
 
         return webstack.run(args.host, args.port, dev=args.dev, api_only=args.api)

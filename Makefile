@@ -8,18 +8,19 @@
 #   make restore               unpack snapshot/ over the lake (FORCE=1 to overwrite existing data)
 #   make uninstall             remove skills, plugins, the data lake and the command
 #   make up                    web dashboard + CLI in Docker on http://localhost:9876 (reads the lake in ~/.cache/equitysi-dh);  make down
-#   make web                   dashboard from source = `dh serve` (needs node >= 22): http://localhost:9876;  DH_PORT / DH_HOST change it
+#   make web                   dashboard from source = `dh web` (needs node >= 22): http://localhost:9876;  DH_PORT / DH_HOST change it
 #   make web-dev               the same with the Next.js dev server (hot reload)
+#   make tui                   terminal UI (dh tui)
 #   make status | test | validate | generate
 #
 # Nothing to configure: data lives in ~/.cache/equitysi-dh. Environment variables exist only for data sources that need an
-# account (DH_FRED_API_KEY, optional) - see skills/<data-skill>/references/sources.md - and for `dh serve` (DH_HOST, DH_PORT).
+# account (DH_FRED_API_KEY, optional) - see skills/<data-skill>/references/sources.md - and for `dh web` (DH_HOST, DH_PORT).
 SHELL := /bin/bash
 BIN   := $(shell uv tool dir --bin 2>/dev/null || echo $(HOME)/.local/bin)
 DH    := $(BIN)/dh
 FLAGS := $(if $(ALL),--all,$(if $(AGENT),--agent $(AGENT),--detected)) $(if $(SKIP_DATA),--no-data) $(if $(NO_PLUGIN),--no-plugin) $(if $(DRY_RUN),--dry-run)
 
-.PHONY: install uninstall update status test validate generate agents up down web web-dev snapshot restore
+.PHONY: install uninstall update status test validate generate agents up down web web-dev tui snapshot restore
 
 install:
 	@command -v uv >/dev/null || { echo "uv is required: https://docs.astral.sh/uv/"; exit 1; }
@@ -64,7 +65,10 @@ down:
 	docker compose down
 
 web:
-	uv run dh serve
+	uv run dh web
 
 web-dev:
-	uv run dh serve --dev
+	uv run dh web --dev
+
+tui:
+	uv run dh tui

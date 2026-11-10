@@ -1,9 +1,9 @@
-"""`dh serve`: the whole dashboard stack in one command.
+"""`dh web`: the whole dashboard stack in one command.
 
-    dh serve                       dashboard on DH_HOST:DH_PORT (defaults 0.0.0.0:9876)
-    DH_PORT=9000 DH_HOST=127.0.0.1 dh serve
-    dh serve --api                 only the JSON API (127.0.0.1:8787)
-    dh serve --dev                 Next.js dev server with hot reload (source checkout)
+    dh web                       dashboard on DH_HOST:DH_PORT (defaults 0.0.0.0:9876)
+    DH_PORT=9000 DH_HOST=127.0.0.1 dh web
+    dh web --api                 only the JSON API (127.0.0.1:8787)
+    dh web --dev                 Next.js dev server with hot reload (source checkout)
 
 Two parts run together: the JSON API (data_harness.api, in this process, on a private loopback port) and the Next.js dashboard (a Node child process)
 that talks to it. In the Docker image the dashboard is the prebuilt standalone server; in a source checkout `web/` is installed and built on first use.
@@ -56,17 +56,17 @@ def _node_command(host: str, port: int, dev: bool, log) -> tuple[list[str], Path
     if standalone.exists() and not dev:
         return ["node", str(standalone)], WEB_DIR
     if not (WEB_DIR / "package.json").exists():
-        raise SystemExit(f"the dashboard sources are not here ({WEB_DIR}); run dh serve from a data-harness checkout, or `dh serve --api` for the JSON API only")
-    npm = shutil.which("npm") or sys.exit("npm is needed to build the dashboard (https://nodejs.org). No Node? Use Docker: make up. Only the JSON API: dh serve --api")
+        raise SystemExit(f"the dashboard sources are not here ({WEB_DIR}); run dh web from a data-harness checkout, or `dh web --api` for the JSON API only")
+    npm = shutil.which("npm") or sys.exit("npm is needed to build the dashboard (https://nodejs.org). No Node? Use Docker: make up. Only the JSON API: dh web --api")
     if not (WEB_DIR / "node_modules" / "next").exists():
-        log("dh serve: installing the dashboard's dependencies (first run only) ...")
+        log("dh web: installing the dashboard's dependencies (first run only) ...")
         subprocess.run([npm, "install", "--no-audit", "--no-fund"], cwd=WEB_DIR, check=True)
     next_bin = str(WEB_DIR / "node_modules" / ".bin" / "next")
     if dev:
         return [next_bin, "dev", "-H", host, "-p", str(port)], WEB_DIR
     build_id = WEB_DIR / ".next" / "BUILD_ID"
     if not build_id.exists() or _newest(WEB_DIR / "src", ()) > build_id.stat().st_mtime or max((WEB_DIR / n).stat().st_mtime for n in ("package.json", "next.config.mjs")) > build_id.stat().st_mtime:
-        log("dh serve: building the dashboard (first run, or the sources changed) ...")
+        log("dh web: building the dashboard (first run, or the sources changed) ...")
         subprocess.run([npm, "run", "build"], cwd=WEB_DIR, check=True)
     return [next_bin, "start", "-H", host, "-p", str(port)], WEB_DIR
 
@@ -98,14 +98,14 @@ def run(host: str | None, port: int | None, dev: bool = False, api_only: bool = 
         api.serve(host, port)
         return 0
     if not shutil.which("node") and not (WEB_DIR / "server.js").exists():
-        raise SystemExit("node >= 22 is needed for the dashboard (https://nodejs.org). No Node? Use Docker: make up. Only the JSON API: dh serve --api")
+        raise SystemExit("node >= 22 is needed for the dashboard (https://nodejs.org). No Node? Use Docker: make up. Only the JSON API: dh web --api")
     cmd, cwd = _node_command(host, port, dev, log)
     if _in_use(port):
-        raise SystemExit(f"port {port} is already in use: choose another with DH_PORT=<port> dh serve")
+        raise SystemExit(f"port {port} is already in use: choose another with DH_PORT=<port> dh web")
     srv, api_port = _private_api()
     env = {**os.environ, "DH_SERVE_URL": f"http://127.0.0.1:{api_port}", "PORT": str(port), "HOSTNAME": host, "NODE_ENV": "development" if dev else "production"}
     child = subprocess.Popen(cmd, cwd=cwd, env=env)
-    log(f"dh serve: dashboard on http://{_shown(host)}:{port}" + ("  (listening on all interfaces, no login: keep it on a trusted network)" if host in ("0.0.0.0", "::") else "")
+    log(f"dh web: dashboard on http://{_shown(host)}:{port}" + ("  (listening on all interfaces, no login: keep it on a trusted network)" if host in ("0.0.0.0", "::") else "")
         + f"   [api 127.0.0.1:{api_port}]   Ctrl+C to stop")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: child.terminate())

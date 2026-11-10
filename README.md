@@ -21,7 +21,7 @@ make install            # needs uv. Installs the dh command, the skills in every
 dh                      # what is in the lake, how fresh it is
 dh update               # bring the snapshot up to today (incremental: minutes)
 ```
-Nothing to configure: the data path is fixed. Environment variables exist only for sources that need an account (`DH_FRED_API_KEY`, optional) and for where `dh serve` listens (`DH_HOST`, `DH_PORT`).
+Nothing to configure: the data path is fixed. Environment variables exist only for sources that need an account (`DH_FRED_API_KEY`, optional) and for where `dh web` listens (`DH_HOST`, `DH_PORT`).
 
 ## Install and remove
 | command | does |
@@ -32,7 +32,8 @@ Nothing to configure: the data path is fixed. Environment variables exist only f
 | `make update` | download the latest data, incremental |
 | `make snapshot` | pack the current lake into `snapshot/` for commit (maintainers; [docs/SNAPSHOT.md](docs/SNAPSHOT.md)) |
 | `make restore [FORCE=1]` | unpack `snapshot/` over the lake |
-| `dh serve` / `make web` | the dashboard from source on `$DH_HOST:$DH_PORT` (default `0.0.0.0:9876`; needs node >= 22; first run installs and builds it) |
+| `dh web` / `make web` | the web server: Next.js dashboard + the API it calls, on `$DH_HOST:$DH_PORT` (default `0.0.0.0:9876`; needs node >= 22; first run installs and builds it) |
+| `dh tui` / `make tui` | the terminal UI ([docs/TUI.md](docs/TUI.md)); nothing to configure |
 | `make up` / `make down` | the same dashboard + CLI in Docker on http://localhost:9876 ([docs/DASHBOARD.md](docs/DASHBOARD.md)) |
 | `make uninstall` | remove skills, plugins, the data lake and the command (also `dh uninstall [--keep-data]`) |
 | `make status` / `test` / `validate` / `generate` | doctor / pytest / quality gate / regenerate skill files |
@@ -61,6 +62,7 @@ dh describe free_float               # grain, columns, time semantics, caveats
 dh get future_ohlcv_1d --symbols CL=F,GC=F,NG=F --start 2024-01-01 --out oil_gold_gas.csv
 dh sql "select market, count(distinct symbol) from equity_ohlcv_1d group by 1 order by 2 desc"
 dh update --skill commodities        # download one skill's tables      dh validate      dh doctor
+dh tui                               # full-screen terminal UI: watch, markets, find, macro, catalog, SQL, charts (keys 1-7, Enter = chart)
 ```
 ### From Python
 ```python
@@ -73,8 +75,8 @@ Without the package: DuckDB / Polars over `~/.cache/equitysi-dh/data/<domain>/<t
 
 ### From the browser
 ```bash
-dh serve                                 # http://localhost:9876  (starts the JSON API and the Next.js dashboard)
-DH_PORT=9000 DH_HOST=127.0.0.1 dh serve  # another port, loopback only          make up = the same in Docker
+dh web                                 # http://localhost:9876  (starts the web server: the Next.js dashboard and the API it calls)
+DH_PORT=9000 DH_HOST=127.0.0.1 dh web  # another port, loopback only          make up = the same in Docker
 ```
 A Next.js dashboard that is a client of the JSON API only (it never reads the Parquet files and never writes):
 
@@ -145,7 +147,7 @@ then commit `snapshot/`. Details and GitHub limits: [docs/SNAPSHOT.md](docs/SNAP
 ## Maintain and extend
 ```bash
 dh update && dh validate && dh stats && dh coverage --write && dh skills generate
-uv run pytest -q                       # 71 tests: unit on temp lakes + integration on the real lake
+uv run pytest -q                       # 80 tests: unit on temp lakes + integration on the real lake
 ```
 Add instruments by editing `catalog/universes/*.yaml`; add a source or table with `/dh:ingest` (spec + `sources.yaml` + `dh skills generate` + test).
 Rules for contributors and agents: [AGENTS.md](AGENTS.md).
@@ -155,7 +157,8 @@ Rules for contributors and agents: [AGENTS.md](AGENTS.md).
 catalog/            columns.yaml (dictionary), tables/*.yaml (specs), sources.yaml (trust, terms), universes/*.yaml, watchlist.yaml
 skills/             the agent skills (SKILL.md canonical; data skills add scripts/ and references/)
 src/data_harness/   store, catalog, pit (as-of joins), validate, refresh, sources/*, api, explore, snapshot, install, cli
-web/                Next.js dashboard (started by `dh serve`)  Dockerfile, docker-compose.yml, docker-entrypoint.sh
+web/                Next.js dashboard (started by `dh web`)  Dockerfile, docker-compose.yml, docker-entrypoint.sh
+docs/TUI.md         the terminal UI (`dh tui`)
 snapshot/           the data, compressed and chunked           docs/   COVERAGE, DATA_QUALITY_LOG, SNAPSHOT, DASHBOARD, USING_FROM_PROJECTS
 tests/              pytest
 ```

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# One image: the `dh` CLI (Python) + the web dashboard (Next.js). `dh serve` starts both: the JSON API and the prebuilt dashboard.
+# One image: the `dh` CLI (Python) + the web dashboard (Next.js). `dh web` starts both: the JSON API and the prebuilt dashboard.
 # The data lake is never part of the image: it is mounted from the host (~/.cache/equitysi-dh).
 #
 #   docker compose up -d --build           dashboard on http://localhost:9876   (DH_PORT=<port> to change it)

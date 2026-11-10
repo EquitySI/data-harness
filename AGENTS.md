@@ -21,11 +21,12 @@ make install              # `dh` command, skills in every detected harness, data
 make update               # download the latest data (incremental)
 make snapshot             # pack the lake into snapshot/ (gzip chunks < 90 MB, MANIFEST.json with sha256) - commit it; `make install` / `dh restore` unpack it
 make uninstall            # remove skills, plugins, the data lake and the command  (also: dh uninstall)
-dh serve                  # web dashboard (+ the JSON API it uses) on $DH_HOST:$DH_PORT, default 0.0.0.0:9876; needs node >= 22; `make web` = same
+dh web                    # web server: Next.js dashboard (+ the API it calls) on $DH_HOST:$DH_PORT, default 0.0.0.0:9876; needs node >= 22; `make web` = same
+dh tui                    # terminal UI (no configuration); `make tui` = same
 make up                   # the same dashboard + dh CLI in Docker on http://localhost:9876 (make down)
 ```
 Environment variables exist only for data sources that need an account: `DH_FRED_API_KEY` (optional), `DH_SEC_CONTACT` (optional
-courtesy contact for SEC), and `DH_HOST` / `DH_PORT` for where `dh serve` listens (default 0.0.0.0:9876). Nothing else is configurable; the data path is fixed.
+courtesy contact for SEC), and `DH_HOST` / `DH_PORT` for where `dh web` listens (default 0.0.0.0:9876). Nothing else is configurable; the data path is fixed.
 
 ## Non-negotiables
 1. **Real data only.** No synthetic rows, interpolation or zero-fill; gaps are `null`. If no free real source exists, don't create the table.
@@ -47,7 +48,7 @@ skills/<skill>/SKILL.md     the agent skills (canonical); data skills add script
 snapshot/                   versioned, chunked, compressed copy of the lake (written by `make snapshot`; the lake itself stays plain Parquet in the cache)
 catalog/watchlist.yaml      headline series of `dh watch` and the dashboard home page
 src/data_harness/           store (read/write), catalog (find/describe), pit (as-of joins), validate, refresh, install, sources/*, build/*, cli,
-                            api (read-only JSON endpoints, `dh api` / `dh serve`), explore (terminal views)
+                            api (read-only JSON endpoints, `dh api` / `dh web`), explore (terminal views), tui (`dh tui`), webstack (`dh web`)
 web/                        Next.js dashboard: a client of `dh api` only (never reads Parquet, never writes); Dockerfile + docker-compose.yml at the root
 ~/.cache/equitysi-dh/       data/<domain>/<table>/<partition>=<value>/part.parquet (zstd, hive), cache/, stats.json
 docs/                       COVERAGE.md (generated), DATA_QUALITY_LOG.md, USING_FROM_PROJECTS.md, SNAPSHOT.md (shipping the data in git), DASHBOARD.md (web, JSON API, Docker)
@@ -57,8 +58,9 @@ tests/                      pytest (unit on temp lakes + integration on the real
 ## Commands
 ```bash
 dh | watch | markets | instruments WORDS | macro WORDS | plot SYMBOL                   # explore (terminal charts, coverage, find tickers)
+dh tui                                                                              # the same in a full-screen terminal UI (docs/TUI.md)
 dh doctor | list | describe T | find WORDS | sample T | get T ... | sql "..."      # discover and query
-dh api ENDPOINT ['{"k":"v"}']   dh serve [--api] [--dev]                             # JSON for UIs; `dh serve` = dashboard + API on $DH_HOST:$DH_PORT, `--api` = JSON only
+dh api ENDPOINT ['{"k":"v"}']   dh web [--api] [--dev]                             # JSON for UIs; `dh web` = dashboard + API on $DH_HOST:$DH_PORT, `--api` = JSON only
 dh update [--skill S] [--full]    dh refresh T... [--only vn,yahoo] [--full]       # download latest data
 dh validate [T...]                                                                  # quality gate
 dh stats && dh coverage --write   dh skills generate                                # derived files

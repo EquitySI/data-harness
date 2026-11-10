@@ -26,9 +26,10 @@ oil = dh.load("future_ohlcv_1d", market="global", symbols=["CL=F", "BZ=F", "NG=F
 dh.find("unemployment japan")                                     # tables / macro series / instruments matching all words
 dh.sql("select market, count(distinct symbol) from equity_ohlcv_1d group by 1")      # DuckDB; every table is a view
 ```
+**In a terminal window**: `dh tui` ([TUI.md](TUI.md)); **in a browser**: `dh web` ([DASHBOARD.md](DASHBOARD.md)).
 **From the shell**: `dh find "brent crude"`, `dh get future_ohlcv_1d --symbols CL=F --start 2024-01-01 --out wti.csv`, `dh sql "select ..."`, `dh plot CL=F`.
 **Without the package**: Polars / DuckDB over `~/.cache/equitysi-dh/data/<domain>/<table>/**/*.parquet` (hive partitioning, see `/dh:load`).
-**From another service**: `dh serve --api` exposes the read-only JSON API on `127.0.0.1:8787` ([DASHBOARD.md](DASHBOARD.md)); `dh api <endpoint> '<json>'` prints the same without a server.
+**From another service**: `dh web --api` exposes the read-only JSON API on `127.0.0.1:8787` ([DASHBOARD.md](DASHBOARD.md)); `dh api <endpoint> '<json>'` prints the same without a server.
 
 ## 3. Rules for consuming code
 - Pipelines call `dh.load/scan/sql` and the point-in-time helpers; they never hand-roll a join on a scrape time, `report_date` or `fiscal_date`.

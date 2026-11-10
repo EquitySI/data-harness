@@ -11,7 +11,8 @@ export const ENDPOINTS = [
   "watch", "macro_list", "macro", "sql", "skills", "skill", "quality",
 ] as const;
 
-// `dh serve` keeps Python and DuckDB warm (tens of ms per call); without it every call spawns `dh api` (about a second).
+// The dashboard reads through the CLI. `dh web` hosts the CLI's API in-process (Python and DuckDB stay warm: tens of ms per call); if that is not
+// reachable, every call spawns `dh api <endpoint>` instead (about a second). Either way no Parquet file is read here.
 const SERVE_URL = process.env.DH_SERVE_URL || "http://127.0.0.1:8787";
 const DH_BIN = process.env.DH_BIN || "dh";
 let serveDownUntil = 0;

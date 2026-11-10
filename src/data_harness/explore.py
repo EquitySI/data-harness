@@ -41,6 +41,19 @@ def spark(values: list[float | None], width: int = 40) -> str:
     return "".join(BLOCKS[min(7, int((x - lo) / (hi - lo) * 8))] for x in v)
 
 
+FILL = " ▁▂▃▄▅▆▇█"
+
+
+def area_rows(vals: list[float], width: int, height: int) -> list[str]:
+    """Area chart as `height` text rows (top first), `min(width, len(vals))` columns wide, eighth-block vertical resolution. The lowest value keeps a sliver."""
+    k = len(vals) / width if len(vals) > width else 1
+    cols = [vals[min(len(vals) - 1, int((i + 1) * k) - 1) if k > 1 else i] for i in range(min(width, len(vals)))]
+    lo, hi = min(cols), max(cols)
+    span = (hi - lo) or 1.0
+    eighths = [1 + round((v - lo) / span * (height * 8 - 1)) for v in cols]
+    return ["".join(FILL[max(0, min(8, e - r * 8))] for e in eighths) for r in range(height - 1, -1, -1)]
+
+
 def pct(x: float | None) -> str:
     if x is None:
         return "      -"
@@ -135,18 +148,14 @@ def plot(symbol: str | None, series_id: str | None, table: str | None, market: s
         raise SystemExit("no data in that range")
     width = min(shutil.get_terminal_size((100, 20)).columns - 14, 110)
     vals = [v for _, v in pts]
-    k = len(vals) / width if len(vals) > width else 1
-    cols = [vals[int(i * k)] for i in range(min(width, len(vals)))]
     lo, hi = min(vals), max(vals)
     print(_c(title, BOLD))
-    rows = []
-    for r in range(height, 0, -1):
-        thr = lo + (hi - lo) * (r - 0.5) / height
-        rows.append("".join("█" if v >= thr else " " for v in cols))
+    rows = area_rows(vals, width, height)
     for i, line in enumerate(rows):
         lab = _fmt(hi) if i == 0 else _fmt(lo) if i == height - 1 else ""
         print(f"{lab:>12} │{_c(line, GREEN if vals[-1] >= vals[0] else RED)}")
-    print(f"{'':>12} └{'─' * len(cols)}")
-    print(f"{'':>13}{pts[0][0]}{pts[-1][0]:>{max(1, len(cols) - 10)}}")
+    n = len(rows[0])
+    print(f"{'':>12} └{'─' * n}")
+    print(f"{'':>13}{pts[0][0]}{pts[-1][0]:>{max(1, n - 10)}}")
     chg = (vals[-1] / vals[0] - 1) * 100 if vals[0] else None
     print(f"  {len(pts):,} points  first {_fmt(vals[0])}  last {_fmt(vals[-1])}  min {_fmt(lo)}  max {_fmt(hi)}  change {pct(chg).strip()}")

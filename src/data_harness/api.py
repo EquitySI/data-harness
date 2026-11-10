@@ -1,10 +1,10 @@
 """Read-only JSON API over the lake, for UIs and scripts.
 
     dh api <endpoint> ['{"param": "value"}']     one JSON document on stdout:  {"ok": true, "data": ...}
-    dh serve [--port 8787]                        the same endpoints over HTTP on localhost (keeps Python and DuckDB warm)
+    dh web --api [--port 8787]                    the same endpoints over HTTP on localhost (keeps Python and DuckDB warm)
 
 Every function takes a params dict and returns JSON-ready data. Nothing here writes to the lake. The web dashboard (web/) is a thin client of these
-endpoints; so is `dh overview`, `dh markets`, `dh watch` and `dh plot`.
+endpoints; so are `dh overview`, `dh markets`, `dh watch`, `dh plot` and `dh tui`.
 """
 
 from __future__ import annotations
@@ -566,7 +566,7 @@ def call(endpoint: str, params: dict | None = None) -> dict:
         return {"ok": False, "error": f"{type(e).__name__}: {str(e)[:400]}"}
 
 
-# ------------------------------------------------------------------------------------------------ HTTP (dh serve)
+# ------------------------------------------------------------------------------------------------ HTTP (dh web)
 def make_server(host: str = "127.0.0.1", port: int = 8787):
     """Tiny HTTP server: GET /<endpoint>?a=b  or  POST /<endpoint> with a JSON body. Read-only by construction (see ENDPOINTS). port 0 = any free port."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -606,7 +606,7 @@ def make_server(host: str = "127.0.0.1", port: int = 8787):
 
 
 def serve(host: str = "127.0.0.1", port: int = 8787) -> None:
-    """Blocking JSON API only (`dh serve --api`); the dashboard stack is data_harness.webstack."""
+    """Blocking JSON API only (`dh web --api`); the dashboard stack is data_harness.webstack."""
     srv = make_server(host, port)
-    print(f"dh serve --api: http://{host}:{srv.server_address[1]}/<endpoint>   endpoints: {', '.join(ENDPOINTS)}", flush=True)
+    print(f"dh web --api: http://{host}:{srv.server_address[1]}/<endpoint>   endpoints: {', '.join(ENDPOINTS)}", flush=True)
     srv.serve_forever()

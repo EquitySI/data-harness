@@ -68,9 +68,10 @@ dh instruments "vinamilk"        # find a ticker (name, sector, exchange); --mar
 dh macro unemployment --market us   # find macro series;   dh plot --series us.labor.unemployment_rate_oecd
 dh plot CL=F --start 2025-01-01  # chart in the terminal;  dh find / describe / get / sql for tables and rows
 dh api overview                  # the same as JSON (what the dashboard reads)
-dh serve                         # the web dashboard (and its JSON API) on $DH_HOST:$DH_PORT, default 0.0.0.0:9876
+dh tui                           # terminal UI: watch, markets, find, macro, catalog, SQL, charts (keys 1-7, Enter opens a chart)
+dh web                           # web server: the Next.js dashboard and its API on $DH_HOST:$DH_PORT, default 0.0.0.0:9876
 ```
-A web dashboard (Next.js, in `web/`) shows the same: `dh serve` starts it on http://localhost:9876 (needs node >= 22; set `DH_PORT` / `DH_HOST` to change where it listens), or `make up` runs it in Docker.
+A web dashboard (Next.js, in `web/`) shows the same: `dh web` starts it on http://localhost:9876 (needs node >= 22; set `DH_PORT` / `DH_HOST` to change where it listens), or `make up` runs it in Docker.
 It is a client of the CLI/API only; it never reads the Parquet files itself and never writes.
 
 ## Trust
@@ -97,4 +98,4 @@ dh get future_ohlcv_1d --symbols CL=F,GC=F,NG=F --start 2024-01-01 --out oil_gas
 - Before using a table for a backtest read its `caveats` (`dh describe <table>`): survivorship, restatements, snapshots and unit quirks are listed there.
 - Do not edit the lake by hand. Change data through `dh update` / `dh refresh` / a source module, then `dh validate`.
 - Universe tables are today's membership: results from "stocks that exist now" are survivorship-biased unless you build the universe point-in-time.
-- Credentials (environment variables) exist only for data sources that need an account, e.g. `DH_FRED_API_KEY` (and `DH_HOST` / `DH_PORT` choose where `dh serve` listens); they are listed in each data skill's `references/sources.md`.
+- Credentials (environment variables) exist only for data sources that need an account, e.g. `DH_FRED_API_KEY` (and `DH_HOST` / `DH_PORT` choose where `dh web` listens); they are listed in each data skill's `references/sources.md`.

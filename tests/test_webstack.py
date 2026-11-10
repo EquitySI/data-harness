@@ -1,4 +1,4 @@
-"""`dh serve`: host and port come from the command line, then DH_HOST / DH_PORT, then the defaults; the private API server answers."""
+"""`dh web`: host and port come from the command line, then DH_HOST / DH_PORT, then the defaults; the private API server answers."""
 import json
 import threading
 import urllib.request

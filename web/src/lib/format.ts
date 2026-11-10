@@ -41,3 +41,10 @@ export function daysAgo(n: number): string {
   const d = new Date(); d.setDate(d.getDate() - n);
   return d.toISOString().slice(0, 10);
 }
+export function duration(sec: number | null | undefined): string {
+  if (sec === null || sec === undefined) return "?";
+  const s = Math.round(sec);
+  if (s < 90) return `${s}s`;
+  if (s < 5400) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+  return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`;
+}

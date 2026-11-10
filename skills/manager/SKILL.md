@@ -19,7 +19,7 @@ package, or plain DuckDB/Polars over the Parquet files; they never download or r
 ```bash
 dh doctor            # is the lake there? how big? which skills are installed where?
 dh                   # overview: size, coverage by asset class, trust of sources, stale tables
-dh update            # download the latest data for everything (incremental) -- or per skill: see the data skills below
+dh update            # download the latest data (incremental), with a progress bar; `dh update commodities macro`, `--plan`, `--list`, `--detach`, `--follow`, `--cancel` (docs/UPDATING.md)
 ```
 Not installed yet: clone the repository, run `make install` (installs the command, the skills into every agent harness found and the
 data into `~/.cache/equitysi-dh`), `make uninstall` / `dh uninstall` removes all of it.

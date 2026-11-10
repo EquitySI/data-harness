@@ -43,3 +43,16 @@ export type Relations = {
   items: { table: string; market: string; symbol: string; series_id?: string; label?: string }[];
   pairs: { a: string; b: string; ia: number; ib: number; corr: number; n: number; best_lag: number | null; best_lag_corr: number | null; lag_beats_same_day: boolean }[];
 };
+
+export type UpdateState = "queued" | "running" | "done" | "failed" | "cancelled";
+export type UpdateParams = { datasets: string[]; skill: string | null; only: string[]; full: boolean };
+export type UpdateJob = {
+  id: string; state: UpdateState; params: UpdateParams; percent: number; job: string | null; job_index: number; jobs_total: number;
+  jobs: { name: string; status: "pending" | "running" | "done" | "failed" | "cancelled"; seconds: number; expected: number }[];
+  sub: { done: number; total: number; label: string } | null; message: string; tail: string[]; elapsed: number; eta_seconds: number | null;
+  error: string | null; failed_jobs: string[]; finished_at?: string | null;
+};
+export type UpdateDataset = { name: string; title: string; domain: string; skills: string[]; feeds: string[]; last: string | null; age_days: number | null; expected_seconds: number; expected_full_seconds: number };
+export type UpdateDatasets = { datasets: UpdateDataset[]; skills: string[]; running: UpdateJob | null };
+export type UpdateStatus = { job: UpdateJob | null; running: boolean };
+export type UpdatePlan = { params: UpdateParams; jobs: { name: string; title: string; expected_seconds: number; last: string | null }[]; expected_seconds: number; running: UpdateJob | null };

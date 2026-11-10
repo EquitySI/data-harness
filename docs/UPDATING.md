@@ -1,0 +1,74 @@
+# Updating the data: `dh update`, the dashboard button, the TUI window
+
+One downloader, three front ends. They start the same code (`src/data_harness/updater.py`), show the same progress and can watch each other's runs.
+
+| where | how |
+|---|---|
+| command line | `dh update` (all) or `dh update <dataset|skill> ...`; a progress bar with percent and ETA |
+| web dashboard | sidebar button **Update data** (also on the Overview page, and the link `/#update`): choose what, start, watch the bar, stop |
+| terminal UI | key `u`: the same window; the header shows `updating data NN%` while one runs |
+
+## What an update does
+It downloads the latest data from the sources again and **merges it into the lake**: new rows are added, and rows the source now reports differently (restated
+macro values, adjusted prices) replace the stored ones. Incremental by default: each symbol starts from its last stored date minus 7 days; symbols not stored yet get their full
+history. `--full` re-downloads the whole history. Files are written atomically (temporary file, then rename), so stopping an update at any moment leaves every file either old or new, never half written.
+Data older than the source keeps (a delisted symbol the vendor no longer serves) is never deleted.
+
+## Command line
+```bash
+dh update                                  # everything, incremental
+dh update commodities macro                # data skills ...
+dh update future_ohlcv_1d fx_ohlcv_1d      # ... and / or datasets (tables or job names; aliases such as `instruments` or `corporate_actions` work)
+dh update --skill equities --only us,jp    # one skill, restricted to markets or sources (comma list)
+dh update --full equity_ohlcv_1d --only in # re-download the full history of one market
+dh update --list                           # every dataset: last data date, age, usual duration (incremental / full), what it feeds
+dh update --plan commodities               # what would run and how long it usually takes; starts nothing
+dh update --detach                         # run in the background and return at once (this is what the dashboard does)
+dh update --follow                         # attach to the running update (started anywhere) and show the bar
+dh update --status                         # state of the running or last update, per dataset
+dh update --cancel [--force]               # stop it (SIGTERM; --force = SIGKILL)
+dh update --json                           # one JSON object per progress change on stdout, for scripts
+dh update -v                               # every log line instead of the bar (also what you get when stdout is not a terminal)
+dh refresh ...                             # the same command under its old name
+```
+Dataset names: `dh update --list` (24 jobs, in the order they run: prices first, because later jobs read the instruments they create). A skill name expands to the tables that skill owns.
+`--only` takes market codes (`us`, `jp`, `vn` ...) or source ids (`yahoo`, `worldbank`, `bis`, `sec` ...); what a job accepts is in its table's page of `dh describe`.
+
+Exit codes: `0` finished, `1` finished with failed datasets (the others were updated) or failed, `2` bad arguments (unknown dataset), `3` another update is running, `130` cancelled.
+A failing source never stops the rest: it is reported (`✗ name`) and listed at the end.
+
+## Progress and percent
+The percent is **an estimate**: each dataset has a weight, its duration in the previous run (kept in `~/.cache/equitysi-dh/cache/update_timing.json`; built-in guesses the first time,
+roughly 15 minutes for equities), plus a fixed 15 s for the final coverage-stats rebuild. Inside the long downloads (Yahoo batches, exchange lists market by market, SEC company
+batches, macro providers) the running dataset reports how far it is, so the bar moves smoothly; short datasets jump when they finish. The ETA is the remaining weight at the speed measured so far.
+The bar never goes backwards and shows 100% only when everything including the stats rebuild is done.
+
+## One update at a time
+A lock (`cache/jobs/update.lock`, with the process id) allows a single update. A second `dh update`, button click or `u` while one runs is refused and shows the running job instead
+(exit code 3 on the command line). A lock left by a crashed process is detected and ignored.
+
+## Job files
+Every run writes `~/.cache/equitysi-dh/cache/jobs/<id>.json` (state, percent, per-dataset results, the last log lines; written at most four times a second), and a background run
+also `<id>.log` (the full log). The last 25 runs are kept. This is how the dashboard and the TUI watch a run that another process executes, and what `--follow` and `--status` read.
+States: `queued` (process starting), `running`, `done` (possibly with `failed_jobs`), `failed` (the run itself crashed), `cancelled`.
+
+## In the dashboard
+Sidebar **Update data**: *Everything*, *One data skill* or *Choose datasets* (with the last data date and usual duration of each), *Re-download the full history*, *Only some markets or sources*,
+and an estimate (`24 datasets, about 48m`). Start closes nothing: the dialog turns into the progress view (percent, current dataset and step, elapsed and time left, a line per dataset, the log) and the
+button in the sidebar shows `Updating 37%` while it runs, also after you close the dialog or reload the page. *Stop the update* asks for confirmation; *Force stop* appears if it does not stop.
+When it ends, **Reload the page with the new data** refreshes what you see.
+
+Who may start an update: the endpoints `update_start` and `update_cancel` accept only a same-origin `POST` (a page of another site cannot trigger them). The dashboard has no login, so on a shared network
+anyone who can reach the port can start a (legitimate, bounded) download. Set **`DH_READONLY=1`** to disable starting and stopping on a server (the status and the plan stay visible): `DH_READONLY=1 dh web`, or in docker-compose.
+The command line and the TUI are local and never affected.
+
+## In the terminal UI
+`u` opens the window: *Everything* or *Choose datasets* (Space ticks), *Re-download the full history*, *only* markets or sources, the plan with the estimate, **Start update**. The view then shows the bar, percent,
+datasets and log; **Stop the update** stops it; **Close** (or Esc) leaves it running. A running update, whoever started it, shows in the header, and when it finishes a notice appears and the tabs reload.
+
+## Docker
+The compose file mounts the lake read-write, so `docker compose exec dh dh update ...` and the dashboard button both write into `~/.cache/equitysi-dh` on the host. The container uses the Python of the image;
+nothing else is needed. Use `DH_READONLY=1` in `environment:` for a read-only dashboard.
+
+## Snapshot
+An update changes the lake in `~/.cache/equitysi-dh`, not the `snapshot/` of the repository. To publish a new snapshot: `dh update && dh validate && make snapshot` ([SNAPSHOT.md](SNAPSHOT.md)).

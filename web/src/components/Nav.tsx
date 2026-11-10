@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { UpdateButton } from "@/components/UpdateDialog";
 
 const ITEMS = [
   ["/", "Overview"], ["/explore", "Explore"], ["/relations", "Relations"], ["/markets", "Markets"], ["/commodities", "Commodities"], ["/macro", "Macro"],
@@ -26,6 +27,7 @@ export function Nav() {
       {ITEMS.map((it, i) => it === null ? <div key={i} className="sep" /> : (
         <Link key={it[0]} href={it[0]} className={`item ${it[0] === "/" ? (path === "/" ? "active" : "") : path.startsWith(it[0]) ? "active" : ""}`}>{it[1]}</Link>
       ))}
+      <UpdateButton />
       <button className="theme" onClick={cycle} aria-label="Switch theme">Theme: {theme}</button>
       <div className="foot">Same data as the <code>dh</code> CLI and the <code>/dh:manager</code> skills.</div>
     </nav>

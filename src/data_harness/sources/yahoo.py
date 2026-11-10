@@ -14,6 +14,8 @@ import pandas as pd
 import polars as pl
 import yfinance as yf
 
+from .. import progress
+
 warnings.filterwarnings("ignore")
 OHLCV = ["open", "high", "low", "close", "adj_close", "volume"]
 EMPTY_BARS = pl.DataFrame(schema={"symbol": pl.String, "date": pl.Date, **{c: pl.Float64 for c in OHLCV}})
@@ -93,6 +95,7 @@ def download(symbols: Iterable[str], *, start: str | None = "2010-01-01", chunk:
                 actions.append(a)
             got += 1
         log(f"    yahoo {min(i + chunk, len(symbols))}/{len(symbols)}: {got}/{len(batch)} symbols ok")
+        progress.sub(min(i + chunk, len(symbols)), len(symbols), "yahoo")
     return (pl.concat(bars) if bars else EMPTY_BARS), (pl.concat(actions) if actions else EMPTY_ACTIONS), failed
 
 

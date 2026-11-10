@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { Spark } from "@/components/Chart";
 import { Bars, ErrorBox, Loading, PageHead, Stat, TrustBadge } from "@/components/ui";
+import { openUpdate } from "@/components/UpdateDialog";
 import { useApi } from "@/lib/client";
 import { compact, num, pct } from "@/lib/format";
 import type { MarketRow, Overview, Quality, WatchGroup } from "@/lib/types";
@@ -23,7 +24,7 @@ export default function Home() {
   const stale = (q.data?.freshness ?? []).filter((f) => f.stale);
   return (
     <>
-      <PageHead title="Overview">One validated, multi-market data lake: prices, commodities, macro, fundamentals, flows and text. Every table has one meaning per column and carries its caveats.</PageHead>
+      <PageHead title="Overview" actions={<button className="btn" onClick={openUpdate}>↻ Update data</button>}>One validated, multi-market data lake: prices, commodities, macro, fundamentals, flows and text. Every table has one meaning per column and carries its caveats.</PageHead>
       <div className="grid g4">
         <Stat label="Rows" value={compact(o.rows)} hint={`${o.tables_with_data}/${o.tables} tables · ${num(o.mb, 0)} MB`} />
         <Stat label="Equities" value={num(o.counts.equities, 0)} hint={`${o.markets} markets with data`} />
@@ -62,7 +63,7 @@ export default function Home() {
           <p className="muted">Sources by trust tier. Official numbers are used as published; vendor prices are flagged on every table.</p>
           <div className="row" style={{ gap: 14, margin: "8px 0" }}>{Object.entries(o.trust).sort((a, b) => b[1] - a[1]).map(([k, v]) => <span key={k} className="row" style={{ gap: 6 }}><TrustBadge trust={k} /><strong>{v}</strong></span>)}</div>
           <Link href="/sources">All sources and terms →</Link>
-          {stale.length > 0 && <div className="alert" style={{ marginTop: 12 }}><strong>{stale.length} table(s) behind schedule:</strong> {stale.map((s) => `${s.table} (${s.age_days}d)`).join(", ")}. Run <code>dh update</code>.</div>}
+          {stale.length > 0 && <div className="alert" style={{ marginTop: 12 }}><strong>{stale.length} table(s) behind schedule:</strong> {stale.map((s) => `${s.table} (${s.age_days}d)`).join(", ")}. Run <code>dh update</code> or <button className="btn" style={{ padding: "1px 8px" }} onClick={openUpdate}>update now</button>.</div>}
         </div>
       </div>
 

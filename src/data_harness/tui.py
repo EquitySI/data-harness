@@ -20,9 +20,10 @@ from textual.binding import Binding
 from textual.css.query import NoMatches
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, DataTable, Footer, Header, Input, Static, TabbedContent, TabPane, TextArea
+from textual.widgets import Button, Checkbox, DataTable, Footer, Header, Input, ProgressBar, RadioButton, RadioSet, SelectionList, Static, TabbedContent, TabPane, TextArea
+from textual.widgets.selection_list import Selection
 
-from . import api
+from . import api, progress, updater
 from .explore import _fmt, area_rows, spark
 
 RANGES = [("1M", 31), ("6M", 183), ("1Y", 366), ("5Y", 1830), ("10Y", 3660), ("Max", 0)]
@@ -479,6 +480,182 @@ class SqlPane(Pane):
         self.query_one("#sql-note", Static).update(Text(f"{r['returned']:,} rows" + (" (first 1000)" if r["truncated"] else "") + f"  {secs * 1000:.0f} ms   read-only: one SELECT / WITH / DESCRIBE ...", style=DIM))
 
 
+class UpdateScreen(ModalScreen):
+    """Download the latest data: choose what, start, watch the progress bar, stop. The update runs in its own process, so closing this window keeps it going."""
+
+    BINDINGS = [Binding("escape", "close", "Close"), Binding("q", "close", "Close", show=False)]
+    DEFAULT_CSS = """
+    UpdateScreen { align: center middle; }
+    #ubox { width: 92%; height: 92%; border: round $primary; background: $surface; padding: 0 1; }
+    #utitle { text-style: bold; }
+    #udatasets { height: 1fr; min-height: 6; }
+    #ujobs { height: auto; max-height: 12; margin: 1 0; }
+    #ubar { margin: 1 0 0 0; width: 100%; }
+    #ubar Bar { width: 1fr; }
+    #ubuttons { height: auto; }
+    #ubuttons Button { margin-right: 1; }
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.watching: str | None = None
+        self.all_jobs: list[dict] = []
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="ubox"):
+            yield Static("Update data", id="utitle")
+            with Vertical(id="upick"):
+                yield Static(Text("Downloads the latest data from the sources again and merges it into the lake: new rows are added, rows the source now reports differently are replaced. "
+                                  "It runs in the background; you can close this window.", style=DIM))
+                with RadioSet(id="uscope"):
+                    yield RadioButton("Everything", value=True, id="scope-all")
+                    yield RadioButton("Choose datasets", id="scope-pick")
+                yield SelectionList(id="udatasets")
+                yield Checkbox("Re-download the full history (slower; replaces what is stored)", id="ufull")
+                yield Input(placeholder="only markets / sources, e.g. us,jp  (optional)", id="uonly")
+                yield Static("", id="uplan")
+            with Vertical(id="urun"):
+                yield Static("", id="uhead")
+                yield ProgressBar(total=100, show_eta=False, id="ubar")
+                yield Static("", id="udetail")
+                with VerticalScroll(id="ujobs"):
+                    yield Static("", id="ujoblist")
+                yield Static("", id="ulog")
+            with Horizontal(id="ubuttons"):
+                yield Button("Start update", id="ustart", variant="primary")
+                yield Button("Stop the update", id="ustop", variant="error")
+                yield Button("New update", id="unew")
+                yield Button("Close", id="uclose")
+
+    def on_mount(self) -> None:
+        self.query_one("#udatasets").display = False
+        self.load_datasets()
+        self.set_interval(0.5, self.tick)
+        self.tick()
+        self.refresh_plan()
+
+    @work(thread=True, exclusive=True, group="ud")
+    def load_datasets(self) -> None:
+        try:
+            rows = updater.datasets()
+        except Exception as e:
+            self.app.call_from_thread(self.app.notify, str(e)[:200], severity="error")
+            return
+        self.app.call_from_thread(self.fill_datasets, rows)
+
+    def fill_datasets(self, rows: list[dict]) -> None:
+        self.all_jobs = rows
+        self.query_one("#udatasets", SelectionList).add_options([Selection(f"{r['name']:<26} data to {r['last'] or '-':<10}  ~{progress.duration(r['expected_seconds'])}  {r['title']}", r["name"]) for r in rows])
+
+    # --- the request
+    def params(self) -> dict:
+        pick = self.query_one("#scope-pick", RadioButton).value
+        return {"datasets": list(self.query_one("#udatasets", SelectionList).selected) if pick else [], "only": self.query_one("#uonly", Input).value,
+                "full": self.query_one("#ufull", Checkbox).value}
+
+    def refresh_plan(self) -> None:
+        box, p = self.query_one("#uplan", Static), self.params()
+        start = self.query_one("#ustart", Button)
+        if self.query_one("#scope-pick", RadioButton).value and not p["datasets"]:
+            box.update(Text("Select at least one dataset (Space ticks, arrows move).", style=DIM))
+            start.disabled = True
+            return
+        try:
+            pl = updater.plan(p)
+        except ValueError as e:
+            box.update(Text(str(e), style=DOWN))
+            start.disabled = True
+            return
+        start.disabled = False
+        box.update(Text(f"{len(pl['jobs'])} dataset(s), about {progress.duration(pl['expected_seconds'])} (estimated from earlier runs)" + ("; an update is already running" if pl["running"] else "")
+                        + f"      same as: dh update {' '.join(p['datasets'])}{' --full' if p['full'] else ''}".rstrip(), style=DIM))
+
+    @on(RadioSet.Changed, "#uscope")
+    def scope_changed(self, ev: RadioSet.Changed) -> None:
+        self.query_one("#udatasets").display = self.query_one("#scope-pick", RadioButton).value
+        self.refresh_plan()
+
+    @on(SelectionList.SelectedChanged)
+    def selection_changed(self, *_) -> None:
+        self.refresh_plan()
+
+    @on(Checkbox.Changed, "#ufull")
+    def full_changed(self, *_) -> None:
+        self.refresh_plan()
+
+    @on(Input.Changed, "#uonly")
+    def only_changed(self, *_) -> None:
+        self.refresh_plan()
+
+    # --- buttons
+    @on(Button.Pressed, "#ustart")
+    def start(self, *_) -> None:
+        try:
+            r = updater.start(self.params())
+        except ValueError as e:
+            self.app.notify(str(e), severity="error")
+            return
+        self.watching = r["job"]["id"]
+        self.tick()
+
+    @on(Button.Pressed, "#ustop")
+    def stop(self, *_) -> None:
+        r = updater.cancel(self.watching)
+        self.app.notify(r["message"], severity="warning")
+
+    @on(Button.Pressed, "#unew")
+    def new(self, *_) -> None:
+        self.watching = None
+        self.tick()
+
+    @on(Button.Pressed, "#uclose")
+    def close_pressed(self, *_) -> None:
+        self.action_close()
+
+    def action_close(self) -> None:
+        self.dismiss(self.watching)
+
+    # --- progress
+    def tick(self) -> None:
+        running = progress.running()
+        if running and not self.watching:
+            self.watching = running["id"]
+        st = progress.read(self.watching) if self.watching else None
+        pick, run = self.query_one("#upick"), self.query_one("#urun")
+        pick.display, run.display = st is None, st is not None
+        is_active = bool(st) and st["state"] in ("running", "queued")
+        self.query_one("#ustart").display = st is None
+        self.query_one("#ustop").display = is_active
+        self.query_one("#unew").display = st is not None and not is_active
+        if st is None:
+            self.query_one("#utitle", Static).update("Update data")
+            return
+        head = {"queued": "Starting ...", "running": "Updating data", "cancelled": "Update stopped", "failed": "Update failed"}.get(st["state"], "Update finished")
+        if st["state"] == "done" and st["failed_jobs"]:
+            head = "Update finished with errors"
+        color = "bold " + (UP if st["state"] == "done" and not st["failed_jobs"] else DOWN if st["state"] in ("failed", "cancelled") or st["failed_jobs"] else "")
+        self.query_one("#utitle", Static).update(Text(head, style=color.strip()))
+        self.query_one("#uhead", Static).update(Text(f"job {st['id']}   {'full history' if st['params'].get('full') else 'incremental'}"
+                                                     + (f"   only {','.join(st['params']['only'])}" if st["params"].get("only") else ""), style=DIM))
+        self.query_one("#ubar", ProgressBar).update(total=100, progress=st["percent"])
+        sub = st.get("sub")
+        where = "finishing: rebuilding the coverage stats" if st.get("job") == "stats" else (f"{st['job']} ({st['job_index']}/{st['jobs_total']})" if st.get("job") else "")
+        d = Text(f"{st['percent']:.1f}%   {where}" + (f"   {sub['label'] + ' ' if sub['label'] else ''}{sub['done']:,}/{sub['total']:,}" if sub and st.get("job") != "stats" else "")
+                 + f"   elapsed {progress.duration(st['elapsed'])}" + (f"   about {progress.duration(st['eta_seconds'])} left" if is_active and st.get("eta_seconds") is not None else ""))
+        if st.get("error") and st["state"] == "failed":
+            d.append(f"\n{st['error']}", style=DOWN)
+        self.query_one("#udetail", Static).update(d)
+        icons = {"done": ("✓", UP), "failed": ("✗", DOWN), "running": ("…", "cyan"), "pending": ("·", DIM), "cancelled": ("■", DOWN)}
+        t = Text()
+        for j in st["jobs"]:
+            ic, col = icons.get(j["status"], ("·", DIM))
+            t.append(f"{ic} ", style=col)
+            t.append(f"{j['name']:<28}", style="bold" if j["status"] == "running" else "")
+            t.append((progress.duration(j["seconds"]) if j["status"] in ("done", "failed") else f"~{progress.duration(j['expected'])}" if j["status"] == "pending" else "") + "\n", style=DIM)
+        self.query_one("#ujoblist", Static).update(t)
+        self.query_one("#ulog", Static).update(Text("\n".join(l[:160] for l in st["tail"][-4:]), style=DIM))
+
+
 TABS = [("overview", "1 Overview", OverviewPane), ("watch", "2 Watch", WatchPane), ("markets", "3 Markets", MarketsPane), ("find", "4 Find", FindPane),
         ("macro", "5 Macro", MacroPane), ("catalog", "6 Catalog", CatalogPane), ("sql", "7 SQL", SqlPane)]
 
@@ -497,7 +674,7 @@ class DhApp(App):
     #sql-note { padding: 1 2; }
     #ov-domains { height: auto; max-height: 14; }
     """
-    BINDINGS = [Binding("q", "quit", "Quit"), Binding("r", "reload", "Reload"), Binding("slash", "search", "Search", key_display="/"), Binding("escape", "back", "List", show=False),
+    BINDINGS = [Binding("q", "quit", "Quit"), Binding("r", "reload", "Reload"), Binding("u", "update", "Update data"), Binding("slash", "search", "Search", key_display="/"), Binding("escape", "back", "List", show=False),
                 Binding("f5", "run_sql", "Run SQL", show=False), Binding("ctrl+r", "run_sql", "Run SQL", show=False)] + [
         Binding(str(i + 1), f"tab('{t[0]}')", t[1][2:], show=False) for i, t in enumerate(TABS)]
 
@@ -512,6 +689,36 @@ class DhApp(App):
     def on_mount(self) -> None:
         self.pane("overview").ensure_loaded()
         self.focus_pane("overview")
+        self._updating: str | None = None
+        self.set_interval(1.0, self.poll_update)
+        self.poll_update()
+
+    def poll_update(self) -> None:
+        """Show a running update (started here, in the dashboard or in another terminal) in the header; when it ends, tell the user and reload the tabs."""
+        running = progress.running()
+        base = self.sub_title.split("   ")[0] if self.sub_title else ""
+        if running:
+            self._updating = running["id"]
+            self.sub_title = f"{base}   updating data {running.get('percent', 0):.0f}%  (u)"
+        elif self._updating:
+            job, self._updating = progress.read(self._updating), None
+            self.sub_title = base
+            if job and job["state"] == "done":
+                self.notify("Data update finished" + (f" with {len(job['failed_jobs'])} failed: {', '.join(job['failed_jobs'])}" if job["failed_jobs"] else ""),
+                            severity="warning" if job["failed_jobs"] else "information")
+                self.reload_all()
+            elif job:
+                self.notify(f"Data update {job['state']}", severity="warning")
+
+    def reload_all(self) -> None:
+        """The data changed: every tab reloads the next time it is shown (the current one now)."""
+        for tid, _, _ in TABS:
+            self.pane(tid).loaded = False
+        self.current().ensure_loaded()
+
+    def action_update(self) -> None:
+        if self.idle:
+            self.push_screen(UpdateScreen())
 
     @property
     def base(self):

@@ -152,3 +152,25 @@ tr.click { cursor: pointer; }
 .kv { display: grid; grid-template-columns: 150px 1fr; gap: 4px 14px; font-size: 13px; }
 .kv dt { color: var(--text-2); } .kv dd { margin: 0; }
 .heat td { text-align: center; font-variant-numeric: tabular-nums; }
+
+.upd-btn { margin: 6px 4px 0; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--accent); background: var(--accent-bg); color: var(--accent); cursor: pointer; font-weight: 600; text-align: left; display: flex; flex-direction: column; gap: 5px; }
+.upd-btn:hover { filter: brightness(1.05); }
+.upd-btn .pbar { height: 5px; }
+.pbar { height: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.pbar > i { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width .4s ease; }
+.pbar.done > i { background: var(--up); } .pbar.failed > i, .pbar.cancelled > i { background: var(--down); }
+.pbar.running > i, .pbar.queued > i, .upd-btn .pbar > i { background-image: linear-gradient(90deg, rgba(255,255,255,.0), rgba(255,255,255,.28), rgba(255,255,255,.0)); background-size: 200% 100%; animation: shine 1.6s linear infinite; }
+@keyframes shine { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .pbar > i { animation: none !important; transition: none; } }
+dialog.modal { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); padding: 0; width: min(760px, 94vw); max-height: 90vh; box-shadow: 0 16px 48px rgba(0,0,0,.35); }
+dialog.modal::backdrop { background: rgba(0,0,0,.45); }
+.modal-body { padding: 18px 20px 16px; max-height: 90vh; overflow: auto; }
+.upd-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 14px; margin-top: 8px; }
+@media (max-width: 640px) { .upd-cols { grid-template-columns: minmax(0, 1fr); } }
+.upd-jobs { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; font-size: 13px; }
+.upd-jobs li { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; padding: 2px 0; color: var(--text-3); }
+.upd-jobs li.done { color: var(--text); } .upd-jobs li.done .ic { color: var(--up); } .upd-jobs li.failed .ic { color: var(--down); } .upd-jobs li.failed { color: var(--down); }
+.upd-jobs li.running { color: var(--accent); font-weight: 600; }
+.upd-log { max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 11.5px; margin: 0; }
+.upd-pick { max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px 8px; }
+.upd-item { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px; align-items: baseline; padding: 2px 0; font-size: 13px; cursor: pointer; }

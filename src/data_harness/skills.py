@@ -101,6 +101,7 @@ UPDATE_PY = '''#!/usr/bin/env python3
     python scripts/update.py             incremental: new days, new symbols get full history
     python scripts/update.py --full      rebuild history of these tables
     python scripts/update.py --only vn   limit to markets / sources (comma list)
+    python scripts/update.py --plan      what would run and how long it takes;  --detach runs it in the background,  --follow / --status / --cancel
 Needs the `dh` command (make install in the data-harness repository). Standard library only.
 """
 import shutil

@@ -26,11 +26,18 @@ dashboard and the CLI views (`data_harness.api`), in the same process; it never 
 | `Esc` | back from a search box to the list |
 | `Enter` | open the chart of the selected row |
 | `r` | reload the current tab |
+| `u` | **update the data** (see below) |
 | `q` / `Ctrl+Q` | quit (`q` closes a chart first) |
 | `Ctrl+P` | command palette (themes, quit) |
 
 **Chart window**: `1`-`6` range (1M 6M 1Y 5Y 10Y Max), `l` log scale, `Esc` or `q` close. It shows the number of points, last, min, max and the change over the range.
 Price series use the split-adjusted close; macro series their value. For the overlay and correlation of several series, use the web dashboard (`dh web`, Explore and Relations).
+
+## Update the data (`u`)
+A window to download the latest data: *Everything* or *Choose datasets* (arrows move, Space ticks), *Re-download the full history*, an optional *only markets / sources* box (`us,jp`),
+and the plan with an estimate (`24 dataset(s), about 48m07s`). **Start update** switches to the progress view: percent bar, current dataset and step, elapsed and time left, one line per dataset
+and the last log lines; **Stop the update** cancels it; **Close** or `Esc` leaves it running in the background. While an update runs (started here, in the dashboard or with `dh update` in another terminal)
+the header shows `updating data NN%`, and when it ends a notice appears and every tab reloads. Details: [UPDATING.md](UPDATING.md).
 
 ## Same views without the UI
 `dh` (overview), `dh watch`, `dh markets`, `dh instruments WORDS`, `dh macro WORDS`, `dh plot SYMBOL`, `dh describe TABLE`, `dh sql "..."` print the same content

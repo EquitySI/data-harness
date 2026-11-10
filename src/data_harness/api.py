@@ -3,7 +3,7 @@
     dh api <endpoint> ['{"param": "value"}']     one JSON document on stdout:  {"ok": true, "data": ...}
     dh web --api [--port 8787]                    the same endpoints over HTTP on localhost (keeps Python and DuckDB warm)
 
-Every function takes a params dict and returns JSON-ready data. Nothing here writes to the lake. The web dashboard (web/) is a thin client of these
+Every function takes a params dict and returns JSON-ready data. Nothing here writes to the lake directly; the two ACTIONS (update_start, update_cancel) start and stop the downloader. The web dashboard (web/) is a thin client of these
 endpoints; so are `dh overview`, `dh markets`, `dh watch`, `dh plot` and `dh tui`.
 """
 
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -545,23 +546,68 @@ def quality(params: dict) -> dict:
     return {"validate": report, "freshness": sorted(fresh, key=lambda r: -r["age_days"])}
 
 
+# ------------------------------------------------------------------------------------------------ data updates (see updater.py)
+def update_datasets(params: dict) -> dict:
+    """What can be updated: every refresh job with its last data date and expected duration, the data skills, and the update running now (if any)."""
+    from . import progress, updater
+
+    return {"datasets": updater.datasets(), "skills": updater.known_names()["skills"], "running": progress.running()}
+
+
+def update_plan(params: dict) -> dict:
+    """What an update with these parameters (datasets, skill, only, full) would run, with estimated times. Starts nothing."""
+    from . import updater
+
+    return updater.plan(params)
+
+
+def update_status(params: dict) -> dict:
+    """State of the running update, or of the last one (or of `job_id`): percent, current dataset, ETA, per-dataset results, log tail."""
+    from . import updater
+
+    job = updater.status(params.get("job_id"))
+    return {"job": job, "running": bool(job and job.get("state") in ("running", "queued"))}
+
+
+def update_start(params: dict) -> dict:
+    """ACTION: start an update in the background (datasets, skill, only, full). Returns at once; poll update_status. Refused while one is running."""
+    from . import updater
+
+    return updater.start(params)
+
+
+def update_cancel(params: dict) -> dict:
+    """ACTION: stop the running update. Finished datasets stay updated; files are written atomically."""
+    from . import updater
+
+    return updater.cancel(params.get("job_id"), bool(params.get("force")))
+
+
 # ------------------------------------------------------------------------------------------------ dispatch
 ENDPOINTS: dict[str, Callable[[dict], Any]] = {
     "health": health, "overview": overview, "tables": tables, "table": table, "search": search, "sources": sources, "markets": markets,
     "instruments": instruments, "rows": rows, "series": series, "compare": compare, "relations": relations, "watch": watch, "macro_list": macro_list, "macro": macro,
-    "sql": sql, "skills": skills, "skill": skill, "quality": quality,
+    "sql": sql, "skills": skills, "skill": skill, "quality": quality, "update_datasets": update_datasets, "update_plan": update_plan, "update_status": update_status,
 }
+# The only endpoints that change anything: they start / stop the downloader. A server can switch them off (DH_READONLY=1).
+ACTIONS: dict[str, Callable[[dict], Any]] = {"update_start": update_start, "update_cancel": update_cancel}
 
 
-def call(endpoint: str, params: dict | None = None) -> dict:
-    """-> {"ok": True, "data": ...} or {"ok": False, "error": ...}. Never raises."""
+def call(endpoint: str, params: dict | None = None, *, actions: bool = True) -> dict:
+    """-> {"ok": True, "data": ...} or {"ok": False, "error": ...}. Never raises. `actions=False` refuses the endpoints that start or stop an update."""
     fn = ENDPOINTS.get(endpoint)
+    if fn is None and endpoint in ACTIONS:
+        if not actions:
+            return {"ok": False, "error": "updates are disabled on this server (read-only)"}
+        fn = ACTIONS[endpoint]
     if fn is None:
-        return {"ok": False, "error": f"unknown endpoint '{endpoint}'. Endpoints: {', '.join(ENDPOINTS)}"}
+        return {"ok": False, "error": f"unknown endpoint '{endpoint}'. Endpoints: {', '.join([*ENDPOINTS, *ACTIONS])}"}
     try:
         return {"ok": True, "data": fn(params or {})}
     except KeyError as e:
         return {"ok": False, "error": str(e.args[0]) if e.args else "not found"}
+    except ValueError as e:  # a request the user can fix (unknown dataset, ...): the message alone
+        return {"ok": False, "error": str(e)[:400]}
     except Exception as e:  # a UI must get a message, not a stack trace
         return {"ok": False, "error": f"{type(e).__name__}: {str(e)[:400]}"}
 
@@ -584,8 +630,13 @@ def make_server(host: str = "127.0.0.1", port: int = 8787):
 
         def _run(self, params: dict) -> None:
             ep = urlparse(self.path).path.strip("/").removeprefix("api/")
-            res = call(ep, params)
-            self._reply(200 if res["ok"] else (404 if ep not in ENDPOINTS else 400), res)
+            if ep in ACTIONS:
+                # starting or stopping an update: POST only, same origin only (a web page of another site must not be able to trigger it), and not on a read-only server
+                origin = self.headers.get("Origin")
+                if self.command != "POST" or (origin and urlparse(origin).netloc != self.headers.get("Host")) or self.headers.get("Sec-Fetch-Site") == "cross-site":
+                    return self._reply(403, {"ok": False, "error": "this action needs a same-origin POST"})
+            res = call(ep, params, actions=not os.environ.get("DH_READONLY"))
+            self._reply(200 if res["ok"] else (404 if ep not in ENDPOINTS and ep not in ACTIONS else 400), res)
 
         def do_GET(self):  # noqa: N802
             q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}

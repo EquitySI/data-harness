@@ -129,3 +129,106 @@ def test_sql_pane_reports_a_rejected_statement():
             await _settle(app, pilot)
             assert "read-only" in str(app.pane("sql").query_one("#sql-note", Static).render())
     asyncio.run(go())
+
+
+# ---- the update window (a fake job file stands in for the downloader: nothing is downloaded)
+import json  # noqa: E402
+
+from data_harness import progress, updater  # noqa: E402
+
+
+@pytest.fixture()
+def jobs(tmp_path, monkeypatch):
+    d = tmp_path / "jobs"
+    d.mkdir()
+    monkeypatch.setattr(progress, "JOBS_DIR", d)
+    monkeypatch.setattr(progress, "LOCK_FILE", d / "update.lock")
+    return d
+
+
+def write_job(jobs_dir, state="running", percent=41.5, job="index_ohlcv_1d"):
+    d = {"id": "20261110T100000-0001", "state": state, "params": {"datasets": [], "skill": None, "only": [], "full": False}, "pid": __import__("os").getpid(), "percent": percent,
+         "job": job if state == "running" else None, "job_index": 2, "jobs_total": 3, "sub": {"done": 80, "total": 120, "label": "yahoo"} if state == "running" else None,
+         "jobs": [{"name": "equity_ohlcv_1d", "status": "done", "seconds": 12.0, "expected": 60}, {"name": "index_ohlcv_1d", "status": "running" if state == "running" else "done", "seconds": 0, "expected": 60},
+                  {"name": "fx_ohlcv_1d", "status": "pending", "seconds": 0, "expected": 30}], "message": "x", "tail": ["yahoo 80/120: 40/40 symbols ok"], "elapsed": 95.0,
+         "eta_seconds": 210, "error": None, "failed_jobs": [], "finished_at": None}
+    (jobs_dir / f"{d['id']}.json").write_text(json.dumps(d))
+    if state == "running":
+        progress.LOCK_FILE.write_text(json.dumps({"pid": d["pid"], "job": d["id"]}))
+    else:
+        progress.LOCK_FILE.unlink(missing_ok=True)
+    return d
+
+
+@needs_lake
+def test_u_opens_the_update_window_and_shows_a_plan(jobs):
+    async def go():
+        app = tui.DhApp()
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _settle(app, pilot)
+            await pilot.press("u")
+            await _settle(app, pilot)
+            scr = app.screen
+            assert isinstance(scr, tui.UpdateScreen)
+            assert "dataset(s)" in str(scr.query_one("#uplan", Static).render())
+            assert scr.query_one("#upick").display and not scr.query_one("#urun").display
+            assert not scr.query_one("#ustart").disabled
+            await pilot.press("escape")
+            await _settle(app, pilot)
+            assert not isinstance(app.screen, tui.UpdateScreen)
+    asyncio.run(go())
+
+
+@needs_lake
+def test_choosing_datasets_needs_a_selection_and_start_goes_to_the_run_view(jobs, monkeypatch):
+    started = []
+
+    def fake_start(params):
+        started.append(params)
+        return {"started": True, "job": write_job(jobs)}
+
+    monkeypatch.setattr(updater, "start", fake_start)
+
+    async def go():
+        from textual.widgets import RadioButton, SelectionList
+
+        app = tui.DhApp()
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _settle(app, pilot)
+            await pilot.press("u")
+            await _settle(app, pilot)
+            scr = app.screen
+            scr.query_one("#scope-pick", RadioButton).value = True
+            await _settle(app, pilot)
+            assert scr.query_one("#udatasets").display and scr.query_one("#ustart").disabled       # nothing ticked yet
+            scr.query_one("#udatasets", SelectionList).select("fx_ohlcv_1d")
+            await _settle(app, pilot)
+            assert not scr.query_one("#ustart").disabled
+            scr.start()
+            await _settle(app, pilot, 0.8)
+            assert started == [{"datasets": ["fx_ohlcv_1d"], "only": "", "full": False}]
+            assert scr.query_one("#urun").display and scr.query_one("#ustop").display and not scr.query_one("#ustart").display
+            assert scr.query_one("#ubar").progress == pytest.approx(41.5)
+            assert "index_ohlcv_1d (2/3)" in str(scr.query_one("#udetail", Static).render())
+    asyncio.run(go())
+
+
+@needs_lake
+def test_an_update_started_elsewhere_shows_in_the_header_and_reloads_when_done(jobs):
+    async def go():
+        app = tui.DhApp()
+        async with app.run_test(size=(140, 40)) as pilot:
+            await _settle(app, pilot)
+            write_job(jobs)
+            await pilot.pause(1.3)
+            assert "updating data 42%" in app.sub_title
+            await pilot.press("u")                                  # opens straight on the running job
+            await _settle(app, pilot)
+            assert app.screen.query_one("#urun").display
+            await pilot.press("escape")
+            app.pane("watch").loaded = True
+            write_job(jobs, state="done", percent=100)
+            await pilot.pause(1.5)
+            assert "updating" not in app.sub_title
+            assert app.pane("watch").loaded is False                # tabs reload after the data changed
+    asyncio.run(go())

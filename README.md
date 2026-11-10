@@ -21,7 +21,7 @@ make install            # needs uv. Installs the dh command, the skills in every
 dh                      # what is in the lake, how fresh it is
 dh update               # bring the snapshot up to today (incremental: minutes)
 ```
-Nothing to configure: the data path is fixed. Environment variables exist only for sources that need an account (`DH_FRED_API_KEY`, optional) and for where `dh web` listens (`DH_HOST`, `DH_PORT`).
+Nothing to configure: the data path is fixed. Environment variables exist only for sources that need an account (`DH_FRED_API_KEY`, optional) for where `dh web` listens (`DH_HOST`, `DH_PORT`) and to make the dashboard read-only (`DH_READONLY=1`).
 
 ## Install and remove
 | command | does |
@@ -33,7 +33,7 @@ Nothing to configure: the data path is fixed. Environment variables exist only f
 | `make snapshot` | pack the current lake into `snapshot/` for commit (maintainers; [docs/SNAPSHOT.md](docs/SNAPSHOT.md)) |
 | `make restore [FORCE=1]` | unpack `snapshot/` over the lake |
 | `dh web` / `make web` | the web server: Next.js dashboard + the API it calls, on `$DH_HOST:$DH_PORT` (default `0.0.0.0:9876`; needs node >= 22; first run installs and builds it) |
-| `dh tui` / `make tui` | the terminal UI ([docs/TUI.md](docs/TUI.md)); nothing to configure |
+| `dh tui` / `make tui` | the terminal UI ([docs/TUI.md](docs/TUI.md)); nothing to configure; key `u` updates the data |
 | `make up` / `make down` | the same dashboard + CLI in Docker on http://localhost:9876 ([docs/DASHBOARD.md](docs/DASHBOARD.md)) |
 | `make uninstall` | remove skills, plugins, the data lake and the command (also `dh uninstall [--keep-data]`) |
 | `make status` / `test` / `validate` / `generate` | doctor / pytest / quality gate / regenerate skill files |
@@ -61,7 +61,7 @@ dh find "brent crude"                # tables, macro series and instruments matc
 dh describe free_float               # grain, columns, time semantics, caveats
 dh get future_ohlcv_1d --symbols CL=F,GC=F,NG=F --start 2024-01-01 --out oil_gold_gas.csv
 dh sql "select market, count(distinct symbol) from equity_ohlcv_1d group by 1 order by 2 desc"
-dh update --skill commodities        # download one skill's tables      dh validate      dh doctor
+dh update commodities fx_ohlcv_1d     # download the latest data of some skills / datasets, with a progress bar (percent, ETA)      dh validate      dh doctor
 dh tui                               # full-screen terminal UI: watch, markets, find, macro, catalog, SQL, charts (keys 1-7, Enter = chart)
 ```
 ### From Python
@@ -88,6 +88,16 @@ A Next.js dashboard that is a client of the JSON API only (it never reads the Pa
 | Markets / Commodities / Macro | coverage per country; futures, World Bank benchmarks, CFTC positioning; 5,000+ macro series |
 | Catalog / SQL | every table (columns, key, time semantics, caveats, sources, preview); read-only DuckDB |
 | Skills / Sources / Quality | the skill documents; trust tier, terms and cadence of every source; validation and freshness |
+
+## Update the data
+One downloader behind three front ends: the command, a **button in the dashboard** and a **window in the terminal UI** (`u`). Each shows a progress bar with percent and ETA, runs in the
+background, can be stopped, and can watch an update the others started. An update merges the latest data into the lake (new rows added, restated rows replaced; files written atomically).
+```bash
+dh update                              # everything, incremental          dh update --full equity_ohlcv_1d --only in   # full history of one market
+dh update commodities macro            # data skills and / or datasets    dh update --plan | --list                  # what would run, how long | every dataset and its last data date
+dh update --detach                     # background, returns at once      dh update --follow | --status | --cancel   # watch, inspect, stop        --json for scripts
+```
+Details, exit codes, how the percent is estimated, the job files and who may start an update from the web: [docs/UPDATING.md](docs/UPDATING.md).
 
 ## Skills
 | skill | for |
@@ -147,7 +157,7 @@ then commit `snapshot/`. Details and GitHub limits: [docs/SNAPSHOT.md](docs/SNAP
 ## Maintain and extend
 ```bash
 dh update && dh validate && dh stats && dh coverage --write && dh skills generate
-uv run pytest -q                       # 80 tests: unit on temp lakes + integration on the real lake
+uv run pytest -q                       # 102 tests: unit on temp lakes + integration on the real lake
 ```
 Add instruments by editing `catalog/universes/*.yaml`; add a source or table with `/dh:ingest` (spec + `sources.yaml` + `dh skills generate` + test).
 Rules for contributors and agents: [AGENTS.md](AGENTS.md).
@@ -156,9 +166,9 @@ Rules for contributors and agents: [AGENTS.md](AGENTS.md).
 ```
 catalog/            columns.yaml (dictionary), tables/*.yaml (specs), sources.yaml (trust, terms), universes/*.yaml, watchlist.yaml
 skills/             the agent skills (SKILL.md canonical; data skills add scripts/ and references/)
-src/data_harness/   store, catalog, pit (as-of joins), validate, refresh, sources/*, api, explore, snapshot, install, cli
+src/data_harness/   store, catalog, pit (as-of joins), validate, refresh, updater + progress (dh update), sources/*, api, explore, tui, webstack, snapshot, install, cli
 web/                Next.js dashboard (started by `dh web`)  Dockerfile, docker-compose.yml, docker-entrypoint.sh
-docs/TUI.md         the terminal UI (`dh tui`)
+docs/TUI.md         the terminal UI (`dh tui`)        docs/UPDATING.md   updating the data (CLI, dashboard, TUI)
 snapshot/           the data, compressed and chunked           docs/   COVERAGE, DATA_QUALITY_LOG, SNAPSHOT, DASHBOARD, USING_FROM_PROJECTS
 tests/              pytest
 ```

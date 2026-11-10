@@ -8,8 +8,10 @@ export type Envelope = { ok: true; data: unknown } | { ok: false; error: string 
 
 export const ENDPOINTS = [
   "health", "overview", "tables", "table", "search", "sources", "markets", "instruments", "rows", "series", "compare", "relations",
-  "watch", "macro_list", "macro", "sql", "skills", "skill", "quality",
+  "watch", "macro_list", "macro", "sql", "skills", "skill", "quality", "update_datasets", "update_plan", "update_status",
 ] as const;
+/** The only endpoints that change anything (start / stop the downloader); see route.ts for who may call them. */
+export const ACTIONS = ["update_start", "update_cancel"] as const;
 
 // The dashboard reads through the CLI. `dh web` hosts the CLI's API in-process (Python and DuckDB stay warm: tens of ms per call); if that is not
 // reachable, every call spawns `dh api <endpoint>` instead (about a second). Either way no Parquet file is read here.
@@ -36,7 +38,7 @@ async function viaServe(endpoint: string, params: Record<string, unknown>): Prom
 }
 
 export async function callDh(endpoint: string, params: Record<string, unknown> = {}): Promise<Envelope> {
-  if (!(ENDPOINTS as readonly string[]).includes(endpoint)) return { ok: false, error: `unknown endpoint '${endpoint}'` };
+  if (!(ENDPOINTS as readonly string[]).includes(endpoint) && !(ACTIONS as readonly string[]).includes(endpoint)) return { ok: false, error: `unknown endpoint '${endpoint}'` };
   const served = await viaServe(endpoint, params);
   if (served) return served;
   try {

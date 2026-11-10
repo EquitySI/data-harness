@@ -1,74 +1,113 @@
 # data-harness
 
-One uniform, validated, multi-market data lake - exposed as **agent skills** (`/dh:manager`, `/dh:<skill>`), a `dh` command and a Python package.
-Prices, **commodities (oil, gas, gold, metals, agriculture)**, macro, fundamentals, flows and text for ~20 equity markets, ~190 countries and crypto.
-Projects consume it ([docs/USING_FROM_PROJECTS.md](docs/USING_FROM_PROJECTS.md)); they never download, reshape or document data themselves.
+One uniform, validated, multi-market data lake for the whole world, exposed as **agent skills** (`/dh:manager`, `/dh:<skill>`), a **`dh` command**,
+a **Python package** and a **web dashboard**. Projects consume it ([docs/USING_FROM_PROJECTS.md](docs/USING_FROM_PROJECTS.md)); they never
+download, reshape or document data themselves.
 
-## Install
+| | |
+|---|---|
+| **Stocks** | 50,085 across 42 markets - whole exchanges, not only the large caps (India 6,921, US 5,870, China 5,254, Japan 3,693, UK 2,587, Korea 2,557, Hong Kong 2,551 ...) |
+| **Commodities** | oil, gas, gold, silver, copper, grains, softs, livestock: futures, 71 World Bank monthly benchmarks since 1960, CFTC positioning, commodity ETFs |
+| **Macro** | 5,178 series for ~190 countries (BIS, World Bank, OECD, ECB, Eurostat, BLS, central banks, FRED) |
+| **Also** | indices, ETFs, FX, crypto, fundamentals (every US-listed company from SEC filings), flows, free float, filings, central-bank text |
+| **Size** | 35 tables, 173 million rows, 2.1 GB of Parquet - and it ships with the repository, so `make install` has data in seconds |
+
+Live numbers per table: [docs/COVERAGE.md](docs/COVERAGE.md). What was wrong and repaired: [docs/DATA_QUALITY_LOG.md](docs/DATA_QUALITY_LOG.md).
+
+## Quick start
 ```bash
 git clone https://github.com/EquitySI/data-harness && cd data-harness
-make install            # dh command + skills in every detected agent harness + the data snapshot of this repository unpacked into ~/.cache/equitysi-dh
-make install SKIP_DATA=1            # without data; later: dh restore (unpack the snapshot) or dh update (download)
-make install AGENT=claude,codex     # only some harnesses (dh agents lists 55)
-# Claude Code only, without make:  /plugin marketplace add EquitySI/data-harness  then  /plugin install dh@dh-skills
-make update             # latest data, incremental (after install: minutes, not hours)
-make snapshot           # pack the current lake into snapshot/ (gzip chunks < 90 MB + checksums): commit it, make install unpacks it        make uninstall    # remove everything (also: dh uninstall)
-make up                 # web dashboard + CLI in Docker: http://localhost:3200 (reads the lake in ~/.cache/equitysi-dh)   make down
+make install            # needs uv. Installs the dh command, the skills in every agent you have, and the data into ~/.cache/equitysi-dh
+dh                      # what is in the lake, how fresh it is
+dh update               # bring the snapshot up to today (incremental: minutes)
 ```
-No environment setup: the data path is fixed. Variables exist only for sources that need an account (`DH_FRED_API_KEY`, optional).
+Nothing to configure: the data path is fixed. Environment variables exist only for sources that need an account (`DH_FRED_API_KEY`, optional).
 
-## Use
+## Install and remove
+| command | does |
+|---|---|
+| `make install` | `dh` command (uv tool) + skills in every detected agent harness + data: unpacks `snapshot/` into `~/.cache/equitysi-dh` (downloads instead only if the repo has no snapshot) |
+| `make install SKIP_DATA=1` | no data; later `dh restore` (unpack the snapshot) or `dh update` (download) |
+| `make install AGENT=claude,codex` | only these agents (`ALL=1` for all; `dh agents` lists the 55 supported) |
+| `make update` | download the latest data, incremental |
+| `make snapshot` | pack the current lake into `snapshot/` for commit (maintainers; [docs/SNAPSHOT.md](docs/SNAPSHOT.md)) |
+| `make restore [FORCE=1]` | unpack `snapshot/` over the lake |
+| `make up` / `make down` | web dashboard + CLI in Docker on http://localhost:3200 ([docs/DASHBOARD.md](docs/DASHBOARD.md)); `make web` runs it from source |
+| `make uninstall` | remove skills, plugins, the data lake and the command (also `dh uninstall [--keep-data]`) |
+| `make status` / `test` / `validate` / `generate` | doctor / pytest / quality gate / regenerate skill files |
+
+Claude Code only, without make: `/plugin marketplace add EquitySI/data-harness`, then `/plugin install dh@dh-skills`.
+
+## Use it
+### From an agent
 | agent | entry | other skills |
 |---|---|---|
 | Claude Code | `/dh:manager` | `/dh:<skill>` |
 | Codex | `$dh:manager` | `$dh:<skill>` |
 | oh-my-pi | `/skill:manager` | `/skill:<skill>` |
-| Hermes, OpenCode, Gemini CLI, Cursor, ... | `dh` | `dh-<skill>` |
+| Hermes, OpenCode, Gemini CLI, Cursor ... | `dh-manager` | `dh-<skill>` |
 
+`manager` is the single entry point: it checks the lake, picks the skill that owns the data or the method, and keeps the rules in force.
+
+### From the terminal
 ```bash
-dh doctor                              # installed? data size? skills where?
-dh find "brent crude"                  # tables / macro series / instruments matching all words
-dh describe free_float                 # grain, time semantics, caveats
+dh                                   # overview: size, coverage, source trust, stale tables
+dh watch                             # oil, gas, gold, indices, FX, crypto: last level and 1d / 1w / 1m / ytd / 1y change
+dh markets                           # coverage by country        dh instruments toyota        dh macro unemployment --market us
+dh plot CL=F --start 2025-01-01      # chart in the terminal      dh plot --series global.commodity.crude_oil_brent
+dh find "brent crude"                # tables, macro series and instruments matching all words
+dh describe free_float               # grain, columns, time semantics, caveats
 dh get future_ohlcv_1d --symbols CL=F,GC=F,NG=F --start 2024-01-01 --out oil_gold_gas.csv
 dh sql "select market, count(distinct symbol) from equity_ohlcv_1d group by 1 order by 2 desc"
-dh update --skill commodities          # download the latest data of one skill
+dh update --skill commodities        # download one skill's tables      dh validate      dh doctor
 ```
+### From Python
 ```python
 import data_harness as dh
 px = dh.load("equity_ohlcv_1d", market=["us", "jp"], symbols=["AAPL", "7203.T"], start="2020-01-01")
-ff = dh.free_float_asof(panel, dh.load("free_float", market="vn"), index="VN30")      # joins on effective_date, resolves membership
+ff = dh.free_float_asof(panel, dh.load("free_float", market="vn"), index="VN30")     # joins on effective_date, resolves membership
 fa = dh.fundamentals_asof(panel, dh.load("fundamental_facts", market="us"), concepts=["NetIncomeLoss"], duration="quarter")
 ```
+Without the package: DuckDB / Polars over `~/.cache/equitysi-dh/data/<domain>/<table>/**/*.parquet` (hive partitioning, see `/dh:load`).
 
-## Explore it: terminal and web
-```bash
-dh                          # overview: size, coverage, source trust, stale tables
-dh watch                    # oil, gas, gold, indices, FX, crypto: last level and 1d / 1w / 1m / ytd / 1y
-dh markets                  # coverage by country        dh instruments "toyota"      dh macro "unemployment" --market us
-dh plot CL=F --start 2025-01-01      # chart in the terminal       dh plot --series global.commodity.crude_oil_brent
-dh api overview             # the same data as JSON        dh serve    # ... over HTTP on localhost
-```
-The **dashboard** (`web/`, Next.js) is a client of that CLI/API: *Overview* (headline prices with sparklines), *Explore* (any instrument; add
-more to compare: rebased overlay, return correlation, lead-lag), *Relations* (correlation map of a basket and lead-lag candidates, with the time-zone caveat), *Markets* (coverage per country), *Commodities* (futures, World Bank benchmarks
-since 1960, CFTC positioning), *Macro*, *Catalog* (every table: columns, key, time semantics, caveats, sources, preview rows), *SQL* (read-only DuckDB),
-*Skills*, *Sources* (trust tier, terms, cadence) and *Quality* (validation and freshness). `make up` (Docker) or `make web` (from source).
+### From the browser
+`make up` -> http://localhost:3200. A Next.js dashboard that is a client of `dh api` only (it never reads the Parquet files and never writes):
+
+| page | shows |
+|---|---|
+| Overview | headline prices with sparklines (the watchlist `catalog/watchlist.yaml`) |
+| Explore | any instrument; add more to compare: rebased overlay, return correlation, lead-lag |
+| Relations | correlation map of a basket and lead-lag candidates, with the time-zone caveat for cross-region pairs |
+| Markets / Commodities / Macro | coverage per country; futures, World Bank benchmarks, CFTC positioning; 5,000+ macro series |
+| Catalog / SQL | every table (columns, key, time semantics, caveats, sources, preview); read-only DuckDB |
+| Skills / Sources / Quality | the skill documents; trust tier, terms and cadence of every source; validation and freshness |
 
 ## Skills
 | skill | for |
 |---|---|
-| `dh` | start here: what exists, rules, where things are |
+| `manager` | start here: what exists, rules, routing to the others |
 | `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest` | find, read, understand, avoid look-ahead, build panels, check quality, add data |
 | `equities` `indices-etf-factors` `commodities` `fx-crypto` `macro` `fundamentals` `vietnam-market` `events-text` | **data skills**: each has `scripts/update.py` (download), `scripts/retrieve.py`, `references/tables.md` (every column), `references/sources.md` (origin, terms, credentials) |
 
-## What is in it (live numbers: [docs/COVERAGE.md](docs/COVERAGE.md))
+Data-skill `scripts/` and `references/` are generated from the catalog (`dh skills generate`); edit the catalog, not the generated files.
+
+## What is in it
 | domain | tables |
 |---|---|
-| prices | stocks of ~25 markets (whole-exchange lists for US, JP, TW, AU, KR, CN-SZ + ~35 index lists), ~100 indices (incl. the S&P GSCI commodity index), ~170 ETFs (incl. commodity and miners), 49 FX pairs, ~40 futures (oil, gas, gold, metals, grains, softs, livestock, rates, equity index), crypto (Yahoo + Binance top-100), dividends and splits, Fama-French factors (5 regions) |
-| commodities | futures, 71 World Bank monthly benchmark prices since 1960 (crude oil, coal, natural gas, LNG, gold, silver, copper, ...), CFTC positioning of ~330 commodity contracts |
-| macro | thousands of series for ~190 countries (BIS, World Bank, OECD, ECB, Eurostat, BLS, NY Fed, BoC, BoE), US Treasury nominal + real curves, Fed decisions and text |
-| fundamentals | SEC XBRL statements with filing times (every US-listed company), VNDirect statements + ratios (VN) with publication timestamps, Yahoo valuation snapshots |
-| reference | instrument master, classification (GICS / ICB), index constituents |
+| prices | stocks of 42 markets (official exchange lists for US, JP, TW, AU, KR, CN-Shenzhen; Yahoo's screener for the other exchanges; ~35 index lists), ~100 indices (incl. the S&P GSCI commodity index), ~170 ETFs (incl. commodity and miners), 49 FX pairs, ~40 futures (oil, gas, gold, metals, grains, softs, livestock, rates, equity index), crypto (Yahoo + Binance top-100), dividends and splits, Fama-French factors (5 regions) |
+| commodities | futures, 71 World Bank monthly benchmark prices since 1960 (crude oil, coal, natural gas, LNG, gold, silver, copper ...), CFTC positioning of ~330 commodity contracts |
+| macro | BIS, World Bank, OECD (104 series, ~50 countries), ECB, Eurostat, BLS, NY Fed, Bank of Canada, Bank of England, optional FRED; US Treasury nominal + real curves; Fed decisions and text |
+| fundamentals | SEC XBRL statements with filing times for every US-listed company (4,967 companies, 11.4M facts), VNDirect statements + ratios (VN) with publication timestamps, Yahoo valuation snapshots |
+| reference | instrument master (51,033 rows), classification (GICS / ICB), index constituents |
 | structure / flows / events / text | free float (point-in-time), ownership and network, foreign flow, order imbalance, CFTC positioning, perpetual funding, capital events, SEC 8-K, Fed communications, public posts |
+
+Stock coverage per market (equity instruments; `exchange` = official list, `screener` = Yahoo's screener, aggregator tier):
+
+| source | markets |
+|---|---|
+| official exchange or regulator list | us 5,870 - jp 3,693 - tw 1,990 - kr 2,557 - au 1,745 - cn-sz (part of cn 5,254) |
+| screener (aggregator) | in 6,921 - gb 2,587 - hk 2,551 - ca 1,860 - th 1,691 - br 1,408 - de 1,072 - my 1,046 - id 837 - se 729 - mx 702 - pl 673 - tr 624 - fr 591 - il 522 - sg 506 - sa 374 - it 373 - ar 331 - no 286 - ch 269 - za 243 - fi 191 - es 184 - dk 140 - gr 139 - nz 121 - be 108 - nl 106 - cl 98 - co 51 - cz 47 - pt 32 - hu 28 - ie 20 (cn-sh in cn) |
+| vendor API | vn 1,974 (VNDirect, including 452 delisted tickers) |
 
 ## The format in four lines
 1. One table per concept, many markets inside (`market` = lowercase ISO-3166 alpha-2, or `global` / `crypto` / `eu`).
@@ -77,11 +116,41 @@ since 1960, CFTC positioning), *Macro*, *Catalog* (every table: columns, key, ti
 4. Dimensions are tables (`instruments`, `classification`, `index_membership`), not repeated columns.
 
 Real data only (no synthetic rows, no interpolation) - point-in-time by construction - every caveat next to the data (`dh describe`).
-Every source has a **trust tier**: *official* (statistical offices, central banks, exchanges, regulators), *institutional*, *aggregator* (vendor prices; cross-check before money decisions), *community* (reference only) - see the dashboard's Sources page or `catalog/sources.yaml`.
 
-## Maintain
+## How far to trust it
+Every source has a **trust tier** in `catalog/sources.yaml` (also on the dashboard's Sources page and in each data skill's `references/sources.md`):
+
+| tier | sources (count) | meaning |
+|---|---|---|
+| official | 18: SEC, CFTC, US Treasury, Fed, BLS, NY Fed, BIS, ECB, Eurostat, OECD, World Bank, Bank of Canada, Bank of England, FRED, exchange listings ... | the producer of the number |
+| institutional | 2: Binance, Kenneth French Data Library | |
+| aggregator | 6: Yahoo Finance (all prices), Yahoo screener, VNDirect ... | fine for research; cross-check before money decisions |
+| community | 5: Wikipedia, Hacker News, Mastodon, Stack Exchange, Truth Social archive | reference only |
+| derived | 1 | computed inside data-harness |
+
+Known limits: no official list was reachable for HKEX, NSE/BSE, TMX, LSE, Deutsche Boerse and Euronext (their stock lists come from the screener); prices are
+always Yahoo; index constituents are current members only (survivorship bias unless a universe is built point-in-time); IMF is not loaded.
+More in [docs/DATA_QUALITY_LOG.md](docs/DATA_QUALITY_LOG.md) and in each table's `caveats`.
+
+## Data travels with the repository
+`snapshot/` holds the lake compressed per file (gzip, chunks under 90 MB, `MANIFEST.json` with sha256). `make install` / `dh restore` verify and
+unpack it into `~/.cache/equitysi-dh` (about 7 s); the lake itself stays plain Parquet, never chunked. Maintainers: `dh update && dh validate && make snapshot`,
+then commit `snapshot/`. Details and GitHub limits: [docs/SNAPSHOT.md](docs/SNAPSHOT.md).
+
+## Maintain and extend
 ```bash
 dh update && dh validate && dh stats && dh coverage --write && dh skills generate
-uv run pytest -q
+uv run pytest -q                       # 60 tests: unit on temp lakes + integration on the real lake
 ```
-Add instruments by editing `catalog/universes/*.yaml`; add a source with `/dh:ingest`. Quality history: [docs/DATA_QUALITY_LOG.md](docs/DATA_QUALITY_LOG.md).
+Add instruments by editing `catalog/universes/*.yaml`; add a source or table with `/dh:ingest` (spec + `sources.yaml` + `dh skills generate` + test).
+Rules for contributors and agents: [AGENTS.md](AGENTS.md).
+
+## Repository layout
+```
+catalog/            columns.yaml (dictionary), tables/*.yaml (specs), sources.yaml (trust, terms), universes/*.yaml, watchlist.yaml
+skills/             the agent skills (SKILL.md canonical; data skills add scripts/ and references/)
+src/data_harness/   store, catalog, pit (as-of joins), validate, refresh, sources/*, api, explore, snapshot, install, cli
+web/                Next.js dashboard (calls `dh api`)         Dockerfile, docker-compose.yml, docker-entrypoint.sh
+snapshot/           the data, compressed and chunked           docs/   COVERAGE, DATA_QUALITY_LOG, SNAPSHOT, DASHBOARD, USING_FROM_PROJECTS
+tests/              pytest
+```

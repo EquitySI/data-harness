@@ -1,4 +1,4 @@
-# Coverage (generated 2026-11-09T17:25:16Z by `dh coverage --write`)
+# Coverage (generated 2026-11-10T01:22:46Z by `dh coverage --write`)
 
 35 tables, 173,048,436 rows.
 

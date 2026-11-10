@@ -58,7 +58,7 @@ Single partition files do **not** contain the partition column - add it from the
 2. Prefer `scan` -> expressions -> one `collect()`. No Python loops over symbols; use `.over("symbol")`.
 3. Panels: sort once by `["symbol","date"]` before `shift/rolling` expressions; `rolling_*` need contiguous sessions per symbol.
 4. Never `to_pandas()` except at the very end for a library that requires it.
-5. Largest tables: `fundamental_facts` (~M rows), `equity_ohlcv_1d[market=us]`, `macro_series` (1.4M, 220 markets), `text_posts[source=truth_social]` (text). Filter by `concept`/`symbol`/`series_id` first.
+5. Largest tables: `fundamental_facts` (~19M rows), `equity_ohlcv_1d` (140M rows; filter by `market`), `macro_series` (1.5M, 221 markets), `text_posts[source=truth_social]` (text). Filter by `concept`/`symbol`/`series_id` first.
 6. Text columns (`text_posts.text`, `central_bank_comms.text`) are heavy: select them only when needed.
 
 ## Returns done right

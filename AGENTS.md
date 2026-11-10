@@ -49,7 +49,7 @@ src/data_harness/           store (read/write), catalog (find/describe), pit (as
                             api (read-only JSON endpoints, `dh api` / `dh serve`), explore (terminal views)
 web/                        Next.js dashboard: a client of `dh api` only (never reads Parquet, never writes); Dockerfile + docker-compose.yml at the root
 ~/.cache/equitysi-dh/       data/<domain>/<table>/<partition>=<value>/part.parquet (zstd, hive), cache/, stats.json
-docs/                       COVERAGE.md (generated), DATA_QUALITY_LOG.md, USING_FROM_PROJECTS.md
+docs/                       COVERAGE.md (generated), DATA_QUALITY_LOG.md, USING_FROM_PROJECTS.md, SNAPSHOT.md (shipping the data in git), DASHBOARD.md (web, JSON API, Docker)
 tests/                      pytest (unit on temp lakes + integration on the real lake)
 ```
 

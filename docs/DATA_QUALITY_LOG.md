@@ -1,5 +1,8 @@
-# Data quality log: what was wrong in the original lake and how it was repaired
+# Data quality log
 
+What was wrong in the data and how it was repaired, newest entry last. Current validation state: `dh validate` (0 errors; the warnings are listed in each table's caveats).
+
+## First conversion - the original lake
 Written when the first lake (70 loose files, 3.1M rows) was converted into the 34 catalogued tables. Every drop and repair is listed.
 
 
@@ -40,3 +43,4 @@ Written when the first lake (70 loose files, 3.1M rows) was converted into the 3
 - New source OECD (unemployment, CPI inflation, composite leading indicator; 104 series, ~50 countries). IMF is not loaded: the anonymous API is blocked and WEO mixes forecasts with actuals.
 - Every source now has a trust tier (official / institutional / aggregator / community) in `catalog/sources.yaml`.
 - Remaining limits: no official list was reachable for HKEX, NSE/BSE, TMX, LSE, Deutsche Boerse, Euronext (screener used); prices are always Yahoo (aggregator); constituents of indices are current members only (survivorship).
+- Validation after this change: 0 errors, 3 documented warnings (equity rows with high < low from the vendor: 4,850; free float announced after its effective date: 795; futures high < low: 25).

@@ -21,10 +21,11 @@ make install              # `dh` command, skills in every detected harness, data
 make update               # download the latest data (incremental)
 make snapshot             # pack the lake into snapshot/ (gzip chunks < 90 MB, MANIFEST.json with sha256) - commit it; `make install` / `dh restore` unpack it
 make uninstall            # remove skills, plugins, the data lake and the command  (also: dh uninstall)
-make up                   # web dashboard + dh CLI in Docker on http://localhost:3200 (make down); `make web` runs it from source
+dh serve                  # web dashboard (+ the JSON API it uses) on $DH_HOST:$DH_PORT, default 0.0.0.0:9876; needs node >= 22; `make web` = same
+make up                   # the same dashboard + dh CLI in Docker on http://localhost:9876 (make down)
 ```
 Environment variables exist only for data sources that need an account: `DH_FRED_API_KEY` (optional), `DH_SEC_CONTACT` (optional
-courtesy contact for SEC). Nothing else is configurable; the data path is fixed.
+courtesy contact for SEC), and `DH_HOST` / `DH_PORT` for where `dh serve` listens (default 0.0.0.0:9876). Nothing else is configurable; the data path is fixed.
 
 ## Non-negotiables
 1. **Real data only.** No synthetic rows, interpolation or zero-fill; gaps are `null`. If no free real source exists, don't create the table.
@@ -57,7 +58,7 @@ tests/                      pytest (unit on temp lakes + integration on the real
 ```bash
 dh | watch | markets | instruments WORDS | macro WORDS | plot SYMBOL                   # explore (terminal charts, coverage, find tickers)
 dh doctor | list | describe T | find WORDS | sample T | get T ... | sql "..."      # discover and query
-dh api ENDPOINT ['{"k":"v"}']   dh serve                                            # JSON for UIs (read-only; the dashboard uses it)
+dh api ENDPOINT ['{"k":"v"}']   dh serve [--api] [--dev]                             # JSON for UIs; `dh serve` = dashboard + API on $DH_HOST:$DH_PORT, `--api` = JSON only
 dh update [--skill S] [--full]    dh refresh T... [--only vn,yahoo] [--full]       # download latest data
 dh validate [T...]                                                                  # quality gate
 dh stats && dh coverage --write   dh skills generate                                # derived files

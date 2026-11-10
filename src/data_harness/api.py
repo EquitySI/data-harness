@@ -567,8 +567,8 @@ def call(endpoint: str, params: dict | None = None) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ HTTP (dh serve)
-def serve(host: str = "127.0.0.1", port: int = 8787) -> None:
-    """Tiny local HTTP server: GET /<endpoint>?a=b  or  POST /<endpoint> with a JSON body. Read-only by construction (see ENDPOINTS)."""
+def make_server(host: str = "127.0.0.1", port: int = 8787):
+    """Tiny HTTP server: GET /<endpoint>?a=b  or  POST /<endpoint> with a JSON body. Read-only by construction (see ENDPOINTS). port 0 = any free port."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import parse_qs, urlparse
 
@@ -602,6 +602,11 @@ def serve(host: str = "127.0.0.1", port: int = 8787) -> None:
         def log_message(self, *a):  # quiet
             pass
 
-    srv = ThreadingHTTPServer((host, port), H)
-    print(f"dh serve: http://{host}:{port}/<endpoint>   endpoints: {', '.join(ENDPOINTS)}", flush=True)
+    return ThreadingHTTPServer((host, port), H)
+
+
+def serve(host: str = "127.0.0.1", port: int = 8787) -> None:
+    """Blocking JSON API only (`dh serve --api`); the dashboard stack is data_harness.webstack."""
+    srv = make_server(host, port)
+    print(f"dh serve --api: http://{host}:{srv.server_address[1]}/<endpoint>   endpoints: {', '.join(ENDPOINTS)}", flush=True)
     srv.serve_forever()

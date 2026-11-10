@@ -28,7 +28,7 @@ dh.sql("select market, count(distinct symbol) from equity_ohlcv_1d group by 1") 
 ```
 **From the shell**: `dh find "brent crude"`, `dh get future_ohlcv_1d --symbols CL=F --start 2024-01-01 --out wti.csv`, `dh sql "select ..."`, `dh plot CL=F`.
 **Without the package**: Polars / DuckDB over `~/.cache/equitysi-dh/data/<domain>/<table>/**/*.parquet` (hive partitioning, see `/dh:load`).
-**From another service**: `dh serve` exposes the read-only JSON API on `127.0.0.1:8787` ([DASHBOARD.md](DASHBOARD.md)); `dh api <endpoint> '<json>'` prints the same without a server.
+**From another service**: `dh serve --api` exposes the read-only JSON API on `127.0.0.1:8787` ([DASHBOARD.md](DASHBOARD.md)); `dh api <endpoint> '<json>'` prints the same without a server.
 
 ## 3. Rules for consuming code
 - Pipelines call `dh.load/scan/sql` and the point-in-time helpers; they never hand-roll a join on a scrape time, `report_date` or `fiscal_date`.
@@ -44,5 +44,5 @@ dh.sql("select market, count(distinct symbol) from equity_ohlcv_1d group by 1") 
 See [SNAPSHOT.md](SNAPSHOT.md).
 
 ## 5. Docker
-`make up` serves the dashboard and the CLI from one container on http://localhost:3200, reading the host's `~/.cache/equitysi-dh`
+`make up` serves the dashboard and the CLI from one container on http://localhost:9876, reading the host's `~/.cache/equitysi-dh`
 (`docker compose exec dh dh update` downloads into it). See [DASHBOARD.md](DASHBOARD.md).

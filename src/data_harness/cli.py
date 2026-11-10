@@ -21,7 +21,7 @@
     dh install [--agent a,b|--detected|--all] [--no-data] [--no-plugin]    skills into every agent harness (+ data: snapshot, else download)
     dh uninstall [--yes] [--keep-data]      remove skills, plugins, data and the command
     dh agents                       supported agent harnesses (detected ones marked)
-    dh api ENDPOINT ['{"k":"v"}']   the same data as JSON (what the web dashboard reads);  dh serve  = it over HTTP on localhost
+    dh api ENDPOINT ['{"k":"v"}']   the same data as JSON (what the web dashboard reads);  dh serve  = the dashboard (+ API) on $DH_HOST:$DH_PORT, default 0.0.0.0:9876;  dh serve --api = JSON only
 """
 
 from __future__ import annotations
@@ -141,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("plot"); a.add_argument("symbol", nargs="?"); a.add_argument("--series"); a.add_argument("--table"); a.add_argument("--market")
     a.add_argument("--column"); a.add_argument("--start", help="YYYY-MM-DD, default full history"); a.add_argument("--height", type=int, default=12)
     a = sub.add_parser("api"); a.add_argument("endpoint"); a.add_argument("params", nargs="?", default="{}", help="JSON object")
-    a = sub.add_parser("serve"); a.add_argument("--host", default="127.0.0.1"); a.add_argument("--port", type=int, default=8787)
+    a = sub.add_parser("serve"); a.add_argument("--host", help="default: $DH_HOST or 0.0.0.0"); a.add_argument("--port", type=int, help="default: $DH_PORT or 9876")
+    a.add_argument("--api", action="store_true", help="only the JSON API (127.0.0.1:8787)"); a.add_argument("--dev", action="store_true", help="Next.js dev server (hot reload)")
     a = sub.add_parser("list"); a.add_argument("--domain")
     a = sub.add_parser("describe"); a.add_argument("table")
     a = sub.add_parser("find"); a.add_argument("words", nargs="+"); a.add_argument("--limit", type=int, default=25)
@@ -227,10 +228,9 @@ def main(argv: list[str] | None = None) -> int:
         print(api.dumps(res))
         return 0 if res["ok"] else 1
     if args.cmd == "serve":
-        from . import api
+        from . import webstack
 
-        api.serve(args.host, args.port)
-        return 0
+        return webstack.run(args.host, args.port, dev=args.dev, api_only=args.api)
     if args.cmd == "agents":
         from .install import AGENTS, detected
         for k, ag in AGENTS.items():

@@ -21,7 +21,7 @@ make install            # needs uv. Installs the dh command, the skills in every
 dh                      # what is in the lake, how fresh it is
 dh update               # bring the snapshot up to today (incremental: minutes)
 ```
-Nothing to configure: the data path is fixed. Environment variables exist only for sources that need an account (`DH_FRED_API_KEY`, optional).
+Nothing to configure: the data path is fixed. Environment variables exist only for sources that need an account (`DH_FRED_API_KEY`, optional) and for where `dh serve` listens (`DH_HOST`, `DH_PORT`).
 
 ## Install and remove
 | command | does |
@@ -32,7 +32,8 @@ Nothing to configure: the data path is fixed. Environment variables exist only f
 | `make update` | download the latest data, incremental |
 | `make snapshot` | pack the current lake into `snapshot/` for commit (maintainers; [docs/SNAPSHOT.md](docs/SNAPSHOT.md)) |
 | `make restore [FORCE=1]` | unpack `snapshot/` over the lake |
-| `make up` / `make down` | web dashboard + CLI in Docker on http://localhost:3200 ([docs/DASHBOARD.md](docs/DASHBOARD.md)); `make web` runs it from source |
+| `dh serve` / `make web` | the dashboard from source on `$DH_HOST:$DH_PORT` (default `0.0.0.0:9876`; needs node >= 22; first run installs and builds it) |
+| `make up` / `make down` | the same dashboard + CLI in Docker on http://localhost:9876 ([docs/DASHBOARD.md](docs/DASHBOARD.md)) |
 | `make uninstall` | remove skills, plugins, the data lake and the command (also `dh uninstall [--keep-data]`) |
 | `make status` / `test` / `validate` / `generate` | doctor / pytest / quality gate / regenerate skill files |
 
@@ -71,7 +72,11 @@ fa = dh.fundamentals_asof(panel, dh.load("fundamental_facts", market="us"), conc
 Without the package: DuckDB / Polars over `~/.cache/equitysi-dh/data/<domain>/<table>/**/*.parquet` (hive partitioning, see `/dh:load`).
 
 ### From the browser
-`make up` -> http://localhost:3200. A Next.js dashboard that is a client of `dh api` only (it never reads the Parquet files and never writes):
+```bash
+dh serve                                 # http://localhost:9876  (starts the JSON API and the Next.js dashboard)
+DH_PORT=9000 DH_HOST=127.0.0.1 dh serve  # another port, loopback only          make up = the same in Docker
+```
+A Next.js dashboard that is a client of the JSON API only (it never reads the Parquet files and never writes):
 
 | page | shows |
 |---|---|
@@ -140,7 +145,7 @@ then commit `snapshot/`. Details and GitHub limits: [docs/SNAPSHOT.md](docs/SNAP
 ## Maintain and extend
 ```bash
 dh update && dh validate && dh stats && dh coverage --write && dh skills generate
-uv run pytest -q                       # 60 tests: unit on temp lakes + integration on the real lake
+uv run pytest -q                       # 71 tests: unit on temp lakes + integration on the real lake
 ```
 Add instruments by editing `catalog/universes/*.yaml`; add a source or table with `/dh:ingest` (spec + `sources.yaml` + `dh skills generate` + test).
 Rules for contributors and agents: [AGENTS.md](AGENTS.md).
@@ -150,7 +155,7 @@ Rules for contributors and agents: [AGENTS.md](AGENTS.md).
 catalog/            columns.yaml (dictionary), tables/*.yaml (specs), sources.yaml (trust, terms), universes/*.yaml, watchlist.yaml
 skills/             the agent skills (SKILL.md canonical; data skills add scripts/ and references/)
 src/data_harness/   store, catalog, pit (as-of joins), validate, refresh, sources/*, api, explore, snapshot, install, cli
-web/                Next.js dashboard (calls `dh api`)         Dockerfile, docker-compose.yml, docker-entrypoint.sh
+web/                Next.js dashboard (started by `dh serve`)  Dockerfile, docker-compose.yml, docker-entrypoint.sh
 snapshot/           the data, compressed and chunked           docs/   COVERAGE, DATA_QUALITY_LOG, SNAPSHOT, DASHBOARD, USING_FROM_PROJECTS
 tests/              pytest
 ```

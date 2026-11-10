@@ -1,0 +1,59 @@
+"""`dh serve`: host and port come from the command line, then DH_HOST / DH_PORT, then the defaults; the private API server answers."""
+import json
+import threading
+import urllib.request
+
+import pytest
+
+from data_harness import api, webstack
+
+
+def test_dashboard_defaults():
+    assert webstack.settings(None, None, env={}) == ("0.0.0.0", 9876)
+
+
+def test_environment_sets_host_and_port():
+    assert webstack.settings(None, None, env={"DH_HOST": "127.0.0.1", "DH_PORT": "9000"}) == ("127.0.0.1", 9000)
+
+
+def test_command_line_beats_environment():
+    assert webstack.settings("10.0.0.5", 7000, env={"DH_HOST": "127.0.0.1", "DH_PORT": "9000"}) == ("10.0.0.5", 7000)
+
+
+def test_api_only_keeps_loopback_defaults():
+    assert webstack.settings(None, None, api_only=True, env={}) == ("127.0.0.1", 8787)
+
+
+def test_empty_port_variable_is_ignored():
+    assert webstack.settings(None, None, env={"DH_PORT": ""}) == ("0.0.0.0", 9876)
+
+
+@pytest.mark.parametrize("bad", ["abc", "0", "70000", "-1"])
+def test_bad_port_stops_with_a_message(bad):
+    with pytest.raises(SystemExit):
+        webstack.settings(None, None, env={"DH_PORT": bad})
+
+
+def test_private_api_server_answers_on_a_free_loopback_port():
+    srv = api.make_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        port = srv.server_address[1]
+        assert port > 0
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/health", data=b"{}", headers={"Content-Type": "application/json"})
+        body = json.load(urllib.request.urlopen(req, timeout=10))
+        assert body["ok"] is True
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/nope", timeout=10)
+        assert e.value.code == 404
+    finally:
+        srv.shutdown()
+
+
+def test_port_in_use_is_detected():
+    srv = api.make_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        assert webstack._in_use(srv.server_address[1])
+    finally:
+        srv.shutdown()

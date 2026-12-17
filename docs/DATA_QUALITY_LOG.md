@@ -64,5 +64,6 @@ Written when the first lake (70 loose files, 3.1M rows) was converted into the 3
   - Short interest: KRX (login), JPX (WAF). Covered: FINRA Reg SHO volume (flow, not open interest), SFC HK weekly short positions, TWSE margin / short balance.
   - Investor flows: India NSE FII-DII (HTTP 403 WAF), KRX (login), JPX category files. Covered: TWSE T86, HKEX Stock Connect top 10.
   - Options: HNX derivatives pages fail TLS from the build host (VN30F summary is built from VNDirect bars and VN30 spot, with exact basis).
+  - Central banks: ECB, BoE, BoJ communications and decisions are stored (PBoC decisions via BIS policy-rate series); the State Bank of Vietnam publishes no machine-readable decision or communication feed that was reachable, so `central_bank_comms` / `policy_rate_decisions` have no `vn` rows, and PBoC and SBV press text is not stored.
   - Research: sell-side broker PDFs are paywalled and excluded; only free public institutional PDFs are ingested.
 - Rules held: no synthetic rows, no interpolation, gaps are null; timestamps of scraping never go into `available_at` or `date`.

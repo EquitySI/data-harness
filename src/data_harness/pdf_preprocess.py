@@ -124,6 +124,14 @@ def parse_pages(spec: str | None, n_pages: int) -> list[int]:
     return out
 
 
+def _local_pdf(path: str | Path) -> str:
+    """Absolute path of an existing local file, so a name starting with '-' never reaches a tool as an option."""
+    p = Path(path).resolve()
+    if not p.is_file():
+        raise PrepError(f"no such file: {path}")
+    return str(p)
+
+
 def _pages_spec(pages: Iterable[int]) -> str:
     return ",".join(str(p) for p in pages)
 
@@ -132,10 +140,10 @@ def _pages_spec(pages: Iterable[int]) -> str:
 def render_page(pdf_path: str | Path, page: int, dpi: int, out_png: str | Path, *, timeout: float = 180) -> Path:
     """Render one page (1-based) to PNG at `dpi` with pdftoppm; the PNG carries the DPI in its pHYs chunk."""
     exe = _require("pdftoppm")["pdftoppm"]
-    out_png = Path(out_png)
+    out_png = Path(out_png).resolve()
     out_png.parent.mkdir(parents=True, exist_ok=True)
     stem = out_png.with_suffix("")
-    r = _run([exe, "-r", str(int(dpi)), "-png", "-f", str(page), "-l", str(page), "-singlefile", str(pdf_path), str(stem)], timeout)
+    r = _run([exe, "-r", str(int(dpi)), "-png", "-f", str(page), "-l", str(page), "-singlefile", _local_pdf(pdf_path), str(stem)], timeout)
     produced = stem.with_suffix(".png")
     if r.returncode != 0 or not produced.exists():
         raise PrepError(f"pdftoppm failed on page {page}: {r.stderr.strip()[:300]}")
@@ -189,7 +197,7 @@ def detect_orientation(png: str | Path, *, timeout: float = 120, single_thread: 
     """`tesseract <png> stdout --psm 0`. A page Tesseract cannot judge (blank, too little text) gets rotate 0 and an `error`."""
     exe = _require("tesseract")["tesseract"]
     env = {**os.environ, "OMP_THREAD_LIMIT": "1"} if single_thread else None
-    r = _run([exe, str(png), "stdout", "--psm", "0"], timeout, env)
+    r = _run([exe, str(Path(png).resolve()), "stdout", "--psm", "0"], timeout, env)
     o = parse_osd(r.stdout)
     if r.returncode != 0 or o.error:
         msg = " ".join(x for x in (r.stderr or "").splitlines() if "Warning" not in x).strip()
@@ -269,11 +277,11 @@ def preprocess_pdf(pdf_path: str | Path, out_dir: str | Path | None = None, *, d
     _require("pdftoppm", "tesseract")
     if dpi < 72 or dpi > 1200:
         raise ValueError(f"dpi must be within 72..1200, got {dpi}")
-    pdf_path = Path(pdf_path)
+    pdf_path = Path(pdf_path).resolve()
     if not pdf_path.is_file():
         raise PrepError(f"no such PDF: {pdf_path}")
     doc_hash = file_doc_hash(pdf_path)
-    out = Path(out_dir) if out_dir else PREP_DIR / doc_hash
+    out = (Path(out_dir) if out_dir else PREP_DIR / doc_hash).resolve()
     out.mkdir(parents=True, exist_ok=True)
     try:
         reader = PdfReader(str(pdf_path))
@@ -365,7 +373,7 @@ def convert_pdf_to_markdown(pdf_path: str | Path, *, pages: str | Iterable[int] 
         raise ValueError(f"ocr must be auto | tesseract | vlm | none, got {ocr!r}")
     if images not in ("refs", "none"):
         raise ValueError(f"images must be refs | none, got {images!r}")
-    cmd = [exe, str(pdf_path), *(["--no-ocr"] if ocr == "none" else ["--ocr", ocr]), "--images", images]
+    cmd = [exe, _local_pdf(pdf_path), *(["--no-ocr"] if ocr == "none" else ["--ocr", ocr]), "--images", images]
     if pages is not None:
         cmd += ["--pages", pages if isinstance(pages, str) else _pages_spec(pages)]
     r = _run(cmd, timeout)
@@ -381,7 +389,7 @@ def pdf_outline(pdf_path: str | Path, *, timeout: float = 300) -> dict[str, Any]
     exe = anymd_binary()
     if not exe:
         raise PrepError("anymd not found (PATH or ~/.bun/bin/anymd)")
-    r = _run([exe, "outline", str(pdf_path), "--format", "json"], timeout)
+    r = _run([exe, "outline", _local_pdf(pdf_path), "--format", "json"], timeout)
     if r.returncode != 0:
         raise PrepError(f"anymd outline failed ({r.returncode}): {r.stderr.strip()[:300]}")
     return json.loads(r.stdout)

@@ -307,3 +307,11 @@ def test_unresolved_missing_cell_keeps_the_printed_labels():
     vision = [{"page": 2, "row": "Operating Income", "column": "Q3 2026", "value": "210.4"}]
     res = pp.cross_check_loop(lambda *a: [], lambda *a: vision, max_rounds=1)
     assert res.records == [{"page": 2, "row": "Operating Income", "column": "Q3 2026", "value": None, "citation": res.unresolved[0]}]
+
+
+def test_a_file_named_like_an_option_is_passed_as_a_path(tools, scan_pdf, tmp_path, monkeypatch):
+    odd = tmp_path / "-r.pdf"
+    odd.write_bytes(scan_pdf.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    md = pp.convert_pdf_to_markdown("-r.pdf", pages="2", images="none")
+    assert "Management discussion" in md

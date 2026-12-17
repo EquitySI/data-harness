@@ -42,7 +42,7 @@ NOTICE_DATE) and Vietnam results announcements (`vietstock_snapshot` / VNDirect)
 | `accession` | str |  | Regulator filing id (SEC accession number). |
 | `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
 | `source_url` | str |  | URL of the page/document the row was extracted from. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / xlsx_parser / agent_html / agent_browser (JS-rendered public page via agent-browser) / pdf_parser (PDF text layer, pypdf fallback) / anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) / agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**
@@ -220,7 +220,8 @@ Sources by priority: SEC (us), SZSE and TWSE/TPEx (official), Eastmoney (cn, hk,
 ## `filing_documents` - Extracted regulatory filing sections (full text)
 
 Structured text sections extracted from official SEC EDGAR HTML filings (8-K Item 2.02 Earnings, Item 1.01 Material
-Agreements, Item 5.02 Officer/Director Changes; 10-K/10-Q Item 1A Risk Factors, Item 7 MD&A, and Debt Footnotes) with
+Agreements, Item 5.02 Officer/Director Changes; the latest 10-K (Item 1A Risk Factors, Item 7 MD&A, Debt Footnote) and
+10-Q (Item 1A, Part I Item 2 MD&A, Debt Footnote) of 40 large US issuers) with
 exact EDGAR acceptance timestamps (`available_at`), raw HTML SHA-256 `doc_hash`, and provenance metadata.
 
 - **domain / path**: `text/filing_documents`  (partition `market`, frequency `event`)
@@ -237,7 +238,7 @@ exact EDGAR acceptance timestamps (`available_at`), raw HTML SHA-256 `doc_hash`,
 | `cik` | i64 |  | SEC Central Index Key. |
 | `accession` | str |  | Regulator filing id (SEC accession number). |
 | `form` | str |  | Regulatory form type (10-K, 10-Q, 8-K ...). |
-| `section` | str |  | item_2_02 / item_1_01 / item_5_02 / item_1a_risk_factors / item_7_mda / debt_footnote / body. |
+| `section` | str |  | item_2_02 / item_1_01 / item_5_02 / item_1a_risk_factors / item_7_mda (10-K) / item_2_mda (10-Q) / debt_footnote / body. |
 | `report_date` | date |  | Calendar date stated on the filing/report. |
 | `available_at` | datetime |  | Exact SEC EDGAR acceptance timestamp (UTC ms). |
 | `title` | str |  | Title/headline. |
@@ -245,7 +246,7 @@ exact EDGAR acceptance timestamps (`available_at`), raw HTML SHA-256 `doc_hash`,
 | `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
 | `source_url` | str |  | URL of the page/document the row was extracted from. |
 | `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / xlsx_parser / agent_html / agent_browser (JS-rendered public page via agent-browser) / pdf_parser (PDF text layer, pypdf fallback) / anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) / agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**

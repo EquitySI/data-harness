@@ -71,6 +71,16 @@ def _commodity_families() -> dict[str, dict[str, Any]]:
     return dict(normalization_contract().get("commodity_units", {}))
 
 
+def _commodity_key(u: str) -> str:
+    """'Million Bushels' and 'million_bushels' name the same physical unit."""
+    return re.sub(r"[\s\-]+", "_", str(u).strip().lower())
+
+
+def _is_commodity_unit(key: str) -> bool:
+    k = _commodity_key(key)
+    return any(k in {_commodity_key(u) for u in fam.get("units", {})} for fam in _commodity_families().values())
+
+
 def allowed_extraction_methods() -> set[str]:
     return set(normalization_contract().get("provenance", {}).get("extraction_methods", []))
 
@@ -333,12 +343,12 @@ def normalize_rate(raw: Any, raw_unit: str | None = None, canonical_unit: str = 
 
 def resolve_commodity_multiplier(raw_unit: str, canonical_unit: str) -> float:
     """Resolve multiplier between two physical commodity units in the SAME physical family."""
-    rk = _clean_unit_key(raw_unit)
-    ck = _clean_unit_key(canonical_unit)
+    rk = _commodity_key(raw_unit)
+    ck = _commodity_key(canonical_unit)
     if rk == ck:
         return 1.0
     for fam in _commodity_families().values():
-        umap = {_clean_unit_key(k): float(v) for k, v in fam.get("units", {}).items()}
+        umap = {_commodity_key(k): float(v) for k, v in fam.get("units", {}).items()}
         if rk in umap and ck in umap:
             return umap[rk] / umap[ck]
     raise ValueError(f"cannot convert physical commodity unit {raw_unit!r} -> {canonical_unit!r} (incompatible or unknown units)")
@@ -560,6 +570,7 @@ def normalize_dataframe(
     has_market_col = "market" in df.columns
     markets_list = df["market"].to_list() if has_market_col else [None] * df.height
     row_raw_units = df["raw_unit"].to_list() if has_raw_unit_col else [None] * df.height
+    row_units = df["unit"].cast(pl.String).to_list() if "unit" in df.columns else [None] * df.height
     applied_multipliers: list[float | None] = [None] * df.height
     applied_raw_units: list[str | None] = list(row_raw_units)
 
@@ -643,7 +654,11 @@ def normalize_dataframe(
                     else:
                         # monetary or generic `value` with monetary/share/rate raw_unit
                         rk = _clean_unit_key(str(ru))
-                        if rk in _rate_units():
+                        if _is_commodity_unit(rk):
+                            # a physical quantity: convert into the row's `unit` when it is in the same family, else keep as printed
+                            target = row_units[idx] if row_units[idx] and _is_commodity_unit(_clean_unit_key(row_units[idx])) else ru
+                            nv, mult = normalize_commodity(v, ru, target)
+                        elif rk in _rate_units():
                             nv, mult = normalize_rate(v, ru, canon_unit if (canon_unit and _clean_unit_key(canon_unit) in _rate_units()) else "percent")
                         elif rk in _share_units() and rk not in _monetary_units():
                             nv, mult = normalize_shares(v, ru, "shares")

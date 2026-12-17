@@ -67,3 +67,32 @@ Written when the first lake (70 loose files, 3.1M rows) was converted into the 3
   - Central banks: ECB, BoE, BoJ communications and decisions are stored (PBoC decisions via BIS policy-rate series); the State Bank of Vietnam publishes no machine-readable decision or communication feed that was reachable, so `central_bank_comms` / `policy_rate_decisions` have no `vn` rows, and PBoC and SBV press text is not stored.
   - Research: sell-side broker PDFs are paywalled and excluded; only free public institutional PDFs are ingested.
 - Rules held: no synthetic rows, no interpolation, gaps are null; timestamps of scraping never go into `available_at` or `date`.
+
+## 2026-12-17: PDF / HTML re-collection through the vision loop (DH-03a)
+Every PDF went through `dh pdf-prep` (Tesseract OSD upright, 300 DPI PNGs, anymd Markdown); values were extracted from the Markdown, read again from the upright page images by a vision model (Claude Opus 5.5) and compared with `dh pdf-check`. Disagreements were looped up to three rounds (round 2: corrected Markdown parser or a 400 DPI re-render; round 3: an image-only PDF of the page PNGs through anymd OCR); what stayed unresolved was not stored or kept its lower extraction method, with a page citation below.
+
+PDFs through the loop: 87 (5 USDA WASDE, 78 research reports, 4 SBV press releases).
+- `commodity_fundamentals` + USDA WASDE (new source `usda_wasde`, files from esmis.nal.usda.gov because www.usda.gov answers HTTP 403): releases of 2026-08-12, 09-11, 10-09, 11-10 and 12-10; U.S. wheat (p. 11), corn (p. 12) and soybeans (p. 15) supply and use, current-month projection column only. 255 cells (51 per release), all 255 agree between Markdown and vision -> 255 rows, `extraction_method = agent_pdf_vision`. Caught: the yield row (bushels per acre) disagreed in 6 cells (2 per release in Oct, Nov, Dec; the Markdown cells read "53.3 Million Bushels" / "186.5 Million Bushels", which did not match the page image); still different after the 400 DPI round and the OCR round, so yields are not stored.
+- `research_reports`: 12 -> 78 rows (World Bank 24, BIS 15, Fed FEDS 15, ECB 15, BoE 8, BoJ 1). Title block of page 1 (series number, title, printed date; the World Bank date from the foot of the cover) read from the page image for all 78: 234 fields, 214 agreed in round 1. Caught and corrected: (a) BoE "No. 1,219" and BoJ "2026-E-14" numbers missed by the Markdown parser (9 fields; fixed parser, agree in round 2); (b) two FEDS titles carried the feed-only suffix "(Revised)" that is not printed on the paper (feds2022072, feds2025086): the title is now the printed one, `revised` is added to `tags`, and the collector strips it (`fed_feed_title`). Unresolved after 3 rounds: 9 ECB covers (wp3305, 3306, 3308, 3310, 3311, 3315, 3316, 3317, 3318; page 1) where the author column sits beside the title and anymd (also with OCR) interleaves author names into the title line; those 9 rows keep `extraction_method = anymd_pdf` (their RSS title matches the printed title on the image). 69 rows are `agent_pdf_vision`. FEDS rows are stored as `source = fed`: the first write under `source=federalreserve.gov` was rejected by `dh validate` (a partition name cannot hold a dot); the 15 rows were re-ingested under `fed` with `dh ingest-staged` and the invalid partition folder removed.
+- `central_bank_comms` + SBV (new source `sbv`, market vn): 20 press releases (FX and interbank market weekly notes, lending-rate notes), `available_at` 23:59:59 Asia/Ho_Chi_Minh of the publication date. 4 PDFs read; the vision pass checked 9 page-1 values each (week, VCB opening / closing buy and sell USD/VND, interbank VND and USD turnover and daily averages): 36 of 36 agree. The other 16 PDFs were refused by the sbv.gov.vn F5 WAF ("Request Rejected") after a few downloads; those rows carry the title only. Not bypassed.
+- `macro_release_calendar` + Eurostat Euro-indicators (418 releases, 2025-01 to 2026-12) from the JSON feed behind the client-rendered calendar (plain GET, no browser); the feed answers an empty list for years before 2025 and HTTP 429 to quick successive requests (one request per year, 15 s apart). Entries whose period cannot be parsed (typos such as "Febuary") are skipped. BLS schedule pages answered for 6 rows only (the rest HTTP 403).
+- `filing_documents`: 76 -> 340 sections; latest 10-K and 10-Q (Item 2 MD&A) of 40 large US issuers from SEC EDGAR HTML (no PDF).
+- Not stored, with reason:
+  - SBV policy-rate page: the decision is cited as "1123/QĐ-NHNN ngày 16/06/2023" but "Ngày áp dụng 19/03/2023" (effective before it was decided) and no prior rate is printed, so no `policy_rate_decisions` row was made. SBV interbank rates are not a government yield curve and are not stored in `yield_curve_1d`.
+  - IMF (imf.org) and ADB (adb.org) publication sites, OPEC MOMR, US Census and www.usda.gov answer HTTP 403 (WAF) to automated clients; not bypassed.
+  - HOSE (JavaScript single-page app; agent-browser's Chrome needs `--no-sandbox` on the build host, which was not used), HNX (TLS / connection failure), VSDC (connection failure), GSO / NSO Vietnam (unreachable): no new VN PDF notices.
+  - BoJ: one working paper of the feed (wp26e15) broke off mid-download (IncompleteRead), so BoJ has 1 row.
+- Rules held: no value was typed from an image into the lake without the Markdown agreeing; no interpolation, gaps are null; no CAPTCHA, login, paywall or WAF was bypassed; raw PDFs / PNGs stay in `~/.cache/equitysi-dh/raw` and `cache/pdf_prep`, not in git.
+- Row counts after this pass (tables that changed; the other 42 tables are unchanged; no table has fewer rows than before, `dh validate` 0 errors):
+
+| table | before | after |
+|---|---:|---:|
+| `central_bank_comms` | 1,898 | 1,938 |
+| `commodity_fundamentals` | 12,785 | 13,040 |
+| `earnings_events` | 21,970 | 21,974 |
+| `filing_documents` | 76 | 340 |
+| `insider_trades` | 873 | 1,000 |
+| `macro_release_calendar` | 69 | 487 |
+| `news_articles` | 429 | 433 |
+| `research_reports` | 12 | 78 |
+| `yield_curve_1d` | 373,874 | 374,368 |

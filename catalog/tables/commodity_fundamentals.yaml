@@ -5,22 +5,26 @@ description: |
   Official physical commodity inventory, production, and utilization time series parsed from US Energy Information
   Administration (EIA) Weekly Petroleum Status XLS reports (US crude oil stocks, Cushing OK crude stocks, gasoline
   stocks, distillate stocks, US crude oil field production, refinery utilization) and EIA Weekly Natural Gas Storage
-  reports (`ngsstats.xls`), normalized to canonical physical units with full provenance.
+  reports (`ngsstats.xls`), normalized to canonical physical units with full provenance. US wheat, corn and soybean
+  supply and use (beginning stocks, production, total supply, domestic use, exports, ending stocks; million bushels) from
+  the monthly USDA WASDE PDF, one vintage per release: pdf_preprocess (Tesseract OSD, 300 DPI) + anymd Markdown, checked
+  cell by cell against a vision reading of the upright page images (`extraction_method = agent_pdf_vision`).
 partition: market
 grain: [market, commodity, metric, period_end, available_at]
 columns: [market, commodity, metric, period_end, available_at, value, unit, raw_unit, unit_multiplier, agency, source, source_url, doc_hash, extraction_method, extractor_version]
 column_notes:
-  period_end: "Week-ending Friday date covered by the EIA petroleum or natural gas storage report."
-  available_at: "Official EIA publication timestamp (Wednesday 10:30 ET for petroleum, Thursday 10:30 ET for natural gas, converted to UTC ms)."
-  unit: "Canonical physical unit: thousand_barrels | thousand_barrels_per_day | bcf | percent."
+  period_end: "EIA: week-ending Friday date covered by the petroleum or natural gas storage report. USDA WASDE: last day of the marketing year (wheat May 31, corn and soybeans Aug 31 of the second year of '2026/27')."
+  available_at: "Official publication instant in UTC ms: EIA Wednesday 10:30 ET (petroleum) / Thursday 10:30 ET (natural gas); USDA WASDE 12:00 ET on the release date listed by USDA ESMIS."
+  unit: "Canonical physical unit: thousand_barrels | thousand_barrels_per_day | bcf | percent | million_bushels."
 freq: 1w
 time: {column: period_end, kind: reference_period_end, available: "available_at (EIA Wednesday/Thursday 10:30 America/New_York in UTC)", pit_safe: true}
-sources: [eia]
+sources: [eia, usda_wasde]
 refresh: {mode: live, command: "dh refresh commodity_fundamentals"}
 nullable_ok: [raw_unit, unit_multiplier, source_url, doc_hash]
 caveats:
   - "Join strictly on `available_at` (Wednesday/Thursday 10:30 ET release instant), NOT on `period_end` (the preceding Friday)."
-  - "OPEC MOMR and USDA WASDE direct downloads returned HTTP 403 WAF blocks from the build host and are logged in DATA_QUALITY_LOG.md."
+  - "WASDE rows are vintages: each release restates the previous marketing years ('2024/25', '2025/26 Est.') and projects the current one; keep `available_at` in the join. Only the current-month projection column is stored (the previous month's column is that month's own release)."
+  - "WASDE is read from esmis.nal.usda.gov (USDA's official archive); usda.gov answers HTTP 403 to automated clients. OPEC MOMR downloads return HTTP 403 (WAF) and are not collected. Logged in DATA_QUALITY_LOG.md."
 skills: [commodities, macro, point-in-time]
-tags: [eia, crude oil, inventory, natural gas, storage, petroleum, commodities]
+tags: [eia, crude oil, inventory, natural gas, storage, petroleum, commodities, usda, wasde, corn, soybeans, wheat, grains, pdf]
 see_also: [future_ohlcv_1d, commodity_positioning_1w, macro_series]

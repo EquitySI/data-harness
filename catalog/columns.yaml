@@ -686,7 +686,7 @@ doc_hash:
   desc: "SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>."
 extraction_method:
   type: str
-  desc: "How the row was extracted: api | html_parser | agent_html | agent_pdf | xlsx_parser | pdf_parser."
+  desc: "How the row was extracted: api | html_parser | xlsx_parser | agent_html | agent_browser (JS-rendered public page via agent-browser) | pdf_parser (PDF text layer, pypdf fallback) | anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) | agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods."
 extractor_version:
   type: str
   desc: "Identifier and version of the extractor or parser (e.g. data-harness/0.1)."

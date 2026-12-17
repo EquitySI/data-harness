@@ -96,13 +96,16 @@ release is the following Friday (available_at). Always lag by available_at, neve
 Official physical commodity inventory, production, and utilization time series parsed from US Energy Information
 Administration (EIA) Weekly Petroleum Status XLS reports (US crude oil stocks, Cushing OK crude stocks, gasoline
 stocks, distillate stocks, US crude oil field production, refinery utilization) and EIA Weekly Natural Gas Storage
-reports (`ngsstats.xls`), normalized to canonical physical units with full provenance.
+reports (`ngsstats.xls`), normalized to canonical physical units with full provenance. US wheat, corn and soybean
+supply and use (beginning stocks, production, total supply, domestic use, exports, ending stocks; million bushels) from
+the monthly USDA WASDE PDF, one vintage per release: pdf_preprocess (Tesseract OSD, 300 DPI) + anymd Markdown, checked
+cell by cell against a vision reading of the upright page images (`extraction_method = agent_pdf_vision`).
 
 - **domain / path**: `macro/commodity_fundamentals`  (partition `market`, frequency `1w`)
 - **grain** (unique key): `market, commodity, metric, period_end, available_at`
 - **time**: column `period_end` (reference_period_end); available: available_at (EIA Wednesday/Thursday 10:30 America/New_York in UTC); point-in-time safe: True
 - **refresh**: live - `dh refresh commodity_fundamentals`
-- **sources**: `eia`
+- **sources**: `eia`, `usda_wasde`
 - **see also**: `future_ohlcv_1d`, `commodity_positioning_1w`, `macro_series`
 
 | column | type | unit | meaning |
@@ -110,22 +113,23 @@ reports (`ngsstats.xls`), normalized to canonical physical units with full prove
 | `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
 | `commodity` | str |  | Commodity name as published by the regulator (CFTC: 'CRUDE OIL, LIGHT SWEET', 'GOLD'). |
 | `metric` | str |  | Physical or fundamental metric name (crude_oil_stocks, cushing_crude_stocks, gasoline_stocks, natural_gas_storage ...). |
-| `period_end` | date |  | Week-ending Friday date covered by the EIA petroleum or natural gas storage report. |
-| `available_at` | datetime |  | Official EIA publication timestamp (Wednesday 10:30 ET for petroleum, Thursday 10:30 ET for natural gas, converted to UTC ms). |
+| `period_end` | date |  | EIA: week-ending Friday date covered by the petroleum or natural gas storage report. USDA WASDE: last day of the marketing year (wheat May 31, corn and soybeans Aug 31 of the second year of '2026/27'). |
+| `available_at` | datetime |  | Official publication instant in UTC ms: EIA Wednesday 10:30 ET (petroleum) / Thursday 10:30 ET (natural gas); USDA WASDE 12:00 ET on the release date listed by USDA ESMIS. |
 | `value` | f64 |  | The observation (units in the series meta; see macro_series_meta.unit). |
-| `unit` | str |  | Canonical physical unit: thousand_barrels / thousand_barrels_per_day / bcf / percent. |
+| `unit` | str |  | Canonical physical unit: thousand_barrels / thousand_barrels_per_day / bcf / percent / million_bushels. |
 | `raw_unit` | str |  | Original unit or scale reported in the source document before normalization (e.g. usd_million, ty_vnd, percent). |
 | `unit_multiplier` | f64 |  | Multiplicative factor applied to convert the raw reported number into the column's canonical unit (normalized = raw * unit_multiplier). |
 | `agency` | str |  | Issuing statistical agency or authority (BLS, BEA, Eurostat, EIA ...). |
 | `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
 | `source_url` | str |  | URL of the page/document the row was extracted from. |
 | `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / xlsx_parser / agent_html / agent_browser (JS-rendered public page via agent-browser) / pdf_parser (PDF text layer, pypdf fallback) / anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) / agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**
 - Join strictly on `available_at` (Wednesday/Thursday 10:30 ET release instant), NOT on `period_end` (the preceding Friday).
-- OPEC MOMR and USDA WASDE direct downloads returned HTTP 403 WAF blocks from the build host and are logged in DATA_QUALITY_LOG.md.
+- WASDE rows are vintages: each release restates the previous marketing years ('2024/25', '2025/26 Est.') and projects the current one; keep `available_at` in the join. Only the current-month projection column is stored (the previous month's column is that month's own release).
+- WASDE is read from esmis.nal.usda.gov (USDA's official archive); usda.gov answers HTTP 403 to automated clients. OPEC MOMR downloads return HTTP 403 (WAF) and are not collected. Logged in DATA_QUALITY_LOG.md.
 
 ## `future_ohlcv_1d` - Futures daily OHLCV (continuous contracts)
 

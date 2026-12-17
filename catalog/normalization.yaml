@@ -18,11 +18,24 @@ provenance:
     - extractor_version
     - raw_unit
     - unit_multiplier
+  # api            JSON / CSV / XML API answer parsed by a source module
+  # html_parser    static HTML parsed by a source module
+  # agent_html     HTML read by an agent
+  # agent_browser  JS-rendered public page read through agent-browser (no login, CAPTCHA or paywall bypass)
+  # xlsx_parser    XLS / XLSX parsed by a source module
+  # pdf_parser     PDF text layer parsed without the preprocessor (pypdf fallback when pdftoppm / tesseract / anymd are missing)
+  # anymd_pdf      PDF read through `pdf_preprocess` (Tesseract OSD upright pages, 300 DPI) + anymd Markdown, no vision pass
+  # agent_pdf      legacy name of agent_pdf_vision (kept so older rows stay valid)
+  # agent_pdf_vision  rows that passed the full /dh:pdf-understand loop: pdf-prep -> anymd Markdown -> vision reading of the
+  #                upright page PNGs -> `dh pdf-check` agreement (cells still in dispute after 3 rounds are null with a page citation)
   extraction_methods:
     - api
     - html_parser
     - agent_html
+    - agent_browser
     - agent_pdf
+    - agent_pdf_vision
+    - anymd_pdf
     - xlsx_parser
     - pdf_parser
   doc_hash_pattern: "^[0-9a-f]{64}$"

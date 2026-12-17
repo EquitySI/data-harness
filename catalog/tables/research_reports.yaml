@@ -2,24 +2,34 @@ id: research_reports
 title: Public institutional macro and market research reports (PDFs)
 domain: text
 description: |
-  Public macroeconomics and financial research reports downloaded from World Bank Documents & Reports (Policy Research
-  Working Papers, Commodity Markets Outlooks) and Bank for International Settlements (BIS Working Papers), with text
-  extracted locally from real PDFs via `pypdf`, raw PDFs cached under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`,
-  and normalized publication dates and provenance.
+  Public macroeconomic and financial research papers published as PDFs by the World Bank (Policy Research Working Papers,
+  Documents & Reports API), the Bank for International Settlements (BIS Working Papers), the Federal Reserve Board (FEDS),
+  the European Central Bank (Working Paper Series), the Bank of England (Staff Working Papers) and the Bank of Japan
+  (Working Papers, BOJ Reviews). Every PDF is cached under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf` and read
+  with `pdf_preprocess` (Tesseract OSD turns each page upright, pages rendered at 300 DPI) followed by `anymd` Markdown
+  (`/dh:pdf-understand`). Rows whose title block (series, number, title, date) was also read by a vision model from the
+  upright page image and agreed with the Markdown under `dh pdf-check` carry `extraction_method = agent_pdf_vision`.
 partition: source
 grain: [source, report_id]
 columns: [source, report_id, market, date, available_at, title, author, doc_type, summary, text, page_count, url, lang, tags, doc_hash, extraction_method, extractor_version]
 column_notes:
-  doc_hash: "SHA-256 hex digest of the downloaded PDF cached in `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`."
-  page_count: "Number of pages parsed from the PDF."
+  source: "Publisher: worldbank_docs, bis, fed (Federal Reserve Board FEDS; catalog source federalreserve.gov, a partition name cannot hold a dot), ecb, boe, boj."
+  title: "Title as printed on page 1. The FEDS feed appends `(Revised)` to revised papers; it is dropped from the title and `revised` is added to `tags`."
+  doc_hash: "SHA-256 hex digest of the downloaded PDF cached in `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`; the upright page PNGs are in `~/.cache/equitysi-dh/cache/pdf_prep/<doc_hash>/`."
+  page_count: "Number of pages of the PDF (the text holds the first 12)."
+  text: "anymd Markdown of the first 12 upright pages (`<!-- page N -->` marks pages), trimmed at 50,000 characters."
+  extraction_method: "anymd_pdf = pdf_preprocess + anymd only; agent_pdf_vision = title block also verified against the page image (dh pdf-check); pdf_parser = pypdf fallback when the tools were missing."
 freq: event
-time: {column: available_at, kind: publication, available: "available_at (official publication date/time UTC)", pit_safe: true}
-sources: [worldbank_docs, bis]
+time: {column: available_at, kind: publication, available: "available_at (official publication date/time UTC from the publisher's feed or API)", pit_safe: true}
+sources: [worldbank_docs, bis, federalreserve.gov, ecb, boe, boj]
 refresh: {mode: live, command: "dh refresh research_reports"}
 nullable_ok: [market, author, doc_type, summary, text, page_count, url, lang, tags, doc_hash]
 caveats:
-  - "Extracted PDF text is trimmed cleanly at 60,000 characters per report so Parquet partitions remain compact; the complete raw PDF is cached locally by `doc_hash`."
-  - "Private sell-side broker research PDFs behind paywalls/logins are excluded; only free public institutional reports are ingested."
+  - "Text covers the first 12 pages of each PDF, trimmed at 50,000 characters; the complete PDF is cached locally by `doc_hash`."
+  - "The vision cross-check covers the title block of page 1 (series, number, title, printed date), not every number in the body; tables inside a report are not extracted into rows here."
+  - "World Bank `available_at` is the document date of the WDS API and BIS `available_at` the RDF feed date (calendar dates, 00:00 UTC); FEDS, ECB, BoE and BoJ carry the feed's publication time. A revised FEDS paper carries the time the revision was posted, not the first release."
+  - "ECB Working Paper covers print the author column beside the title; anymd (also at 400 DPI and with image-only Tesseract OCR) reads them row by row and interleaves author names into the title line. Those rows keep `extraction_method = anymd_pdf`; their `title` comes from the ECB RSS feed and matched the printed title on the page image."
+  - "IMF and ADB publication sites answer HTTP 403 (WAF) to automated clients and are not collected; private sell-side broker research behind paywalls or logins is excluded. Logged in DATA_QUALITY_LOG.md."
 skills: [events-text, macro]
-tags: [research reports, pdf, world bank, bis, working papers, macro, nlp]
+tags: [research reports, pdf, world bank, bis, fed, ecb, boe, boj, working papers, macro, nlp, anymd, vision]
 see_also: [news_articles, central_bank_comms, filing_documents]

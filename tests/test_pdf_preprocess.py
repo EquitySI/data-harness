@@ -290,12 +290,18 @@ def test_pdf_bytes_to_markdown_for_sources(tools, scan_pdf):
     assert prov["extraction_method"] == "pdf_parser" and "anymd" in prov["extractor_version"] and prov["rotated_pages"] == [1]
 
 
-def test_research_reports_parser_uses_the_pipeline_and_falls_back_to_pypdf(tools, scan_pdf, monkeypatch):
+def test_research_reports_parser_uses_the_pipeline_and_falls_back_to_pypdf(tools, scan_pdf, monkeypatch, tmp_path):
+    from data_harness import normalize as norm
     from data_harness.sources import derivatives_text as dt
 
+    monkeypatch.setattr(pp, "PREP_DIR", tmp_path / "pdf_prep")
     text, n, prov = dt._extract_pdf_text(scan_pdf.read_bytes(), max_pages=1, log=lambda m: None)
     assert n == 3 and "Revenue" in text and "<!-- OCR text -->" not in text
-    assert prov["extraction_method"] == "pdf_parser" and "pdf_preprocess" in prov["extractor_version"]
+    assert prov["extraction_method"] == "anymd_pdf" and "pdf_preprocess" in prov["extractor_version"]
+    assert prov["extraction_method"] in norm.allowed_extraction_methods()
+    # the upright 300 DPI pages stay in the prep cache for the vision pass
+    work = tmp_path / "pdf_prep" / norm.sha256_bytes(scan_pdf.read_bytes())
+    assert (work / "page-0001.png").is_file() and (work / "prep_manifest.json").is_file()
     monkeypatch.setattr(pp, "tool_paths", lambda: {"pdftoppm": None, "tesseract": None, "anymd": None, "qpdf": None})
     logs = []
     text, n, prov = dt._extract_pdf_text(scan_pdf.read_bytes(), max_pages=1, log=logs.append)

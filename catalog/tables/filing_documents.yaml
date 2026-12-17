@@ -3,13 +3,14 @@ title: Extracted regulatory filing sections (full text)
 domain: text
 description: |
   Structured text sections extracted from official SEC EDGAR HTML filings (8-K Item 2.02 Earnings, Item 1.01 Material
-  Agreements, Item 5.02 Officer/Director Changes; 10-K/10-Q Item 1A Risk Factors, Item 7 MD&A, and Debt Footnotes) with
+  Agreements, Item 5.02 Officer/Director Changes; the latest 10-K (Item 1A Risk Factors, Item 7 MD&A, Debt Footnote) and
+  10-Q (Item 1A, Part I Item 2 MD&A, Debt Footnote) of 40 large US issuers) with
   exact EDGAR acceptance timestamps (`available_at`), raw HTML SHA-256 `doc_hash`, and provenance metadata.
 partition: market
 grain: [market, accession, section]
 columns: [market, symbol, cik, accession, form, section, report_date, available_at, title, text, source, source_url, doc_hash, extraction_method, extractor_version]
 column_notes:
-  section: "item_2_02 | item_1_01 | item_5_02 | item_1a_risk_factors | item_7_mda | debt_footnote | body."
+  section: "item_2_02 | item_1_01 | item_5_02 | item_1a_risk_factors | item_7_mda (10-K) | item_2_mda (10-Q) | debt_footnote | body."
   available_at: "Exact SEC EDGAR acceptance timestamp (UTC ms)."
 freq: event
 time: {column: available_at, kind: publication, available: "available_at (SEC EDGAR acceptance time UTC)", pit_safe: true}

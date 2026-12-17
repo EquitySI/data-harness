@@ -715,12 +715,26 @@ def refresh_macro_release_calendar(full, only): _write_job("macro_release_calend
 def refresh_institutional_holdings(full, only): _write_job("institutional_holdings", positioning.institutional_holdings(log=log))
 def refresh_short_interest(full, only): _write_job("short_interest", positioning.short_interest(log=log))
 def refresh_investor_flow(full, only): _write_job("investor_flow_1d", positioning.investor_flow_1d(log=log))
-def refresh_commodity_fundamentals(full, only): _write_job("commodity_fundamentals", derivatives_text.commodity_fundamentals_eia(log=log))
+def refresh_commodity_fundamentals(full, only) -> None:
+    if _want(only, "us", "eia"):
+        _write_job("commodity_fundamentals", derivatives_text.commodity_fundamentals_eia(log=log))
+    if _want(only, "us", "usda", "usda_wasde", "wasde"):
+        # releases already stored are skipped, so rows verified through the vision loop are not overwritten
+        have = set()
+        if _exists("commodity_fundamentals"):
+            have = set(store.scan("commodity_fundamentals", market="us").filter(pl.col("source") == "usda_wasde")
+                       .select("available_at").unique().collect()["available_at"].to_list())
+        _write_job("commodity_fundamentals", derivatives_text.commodity_fundamentals_wasde(skip=None if full else have, log=log))
 def refresh_options_summary(full, only): _write_job("options_summary_1d", derivatives_text.options_summary_1d(log=log))
 def refresh_crypto_derivatives(full, only): _write_job("crypto_derivatives_1d", derivatives_text.crypto_derivatives_1d(log=log))
 def refresh_filing_documents(full, only): _write_job("filing_documents", derivatives_text.filing_documents_sec(log=log))
 def refresh_news_articles(full, only): _write_job("news_articles", derivatives_text.news_articles(log=log))
-def refresh_research_reports(full, only): _write_job("research_reports", derivatives_text.research_reports(log=log))
+def refresh_research_reports(full, only) -> None:
+    # reports already stored are not downloaded again (keeps rows verified through the vision loop); --full re-reads all
+    have = None
+    if _exists("research_reports") and not full:
+        have = set(store.scan("research_reports", columns=["source", "report_id"]).collect().iter_rows())
+    _write_job("research_reports", derivatives_text.research_reports(log=log, only=only, skip=have))
 
 
 # ------------------------------------------------------------------------------------------- registry

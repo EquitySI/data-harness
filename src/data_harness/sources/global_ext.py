@@ -14,6 +14,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlparse
 
 import polars as pl
 import yfinance as yf
@@ -553,8 +554,68 @@ def central_bank_comms_boe_boj(log=print) -> pl.DataFrame:
     return pl.DataFrame(rows, infer_schema_length=None).unique(["market", "bank", "url"], keep="first") if rows else pl.DataFrame()
 
 
+SBV_PRESS = "https://sbv.gov.vn/vi/thong-cao-bao-chi"
+
+
+def parse_sbv_press_list(html: str) -> list[dict]:
+    """Items of the SBV press-release list: title, publication date (dd/mm/yyyy), page url, attached PDF url."""
+    out = []
+    for m in re.finditer(r'<a href="([^"]+)"[^>]*class="doc-item[^"]*"[^>]*>(.*?)</a>\s*(?:<a href="([^"]+)"[^>]*class="doc-icon)?',
+                         html, re.S):
+        text = BeautifulSoup(m.group(2), "html.parser").get_text(" ", strip=True)
+        d = re.search(r"\((\d{2}/\d{2}/\d{4})\)\s*$", text)
+        if not d:
+            continue
+        page = m.group(1).split("?", 1)[0]
+        pdf = m.group(3)
+        out.append({"title": text[:d.start()].strip(), "date": d.group(1), "url": page,
+                    "pdf_url": ("https://sbv.gov.vn" + pdf if pdf and pdf.startswith("/") else pdf)})
+    return out
+
+
+def central_bank_comms_sbv(limit: int = 20, log=print) -> pl.DataFrame:
+    """State Bank of Vietnam press releases (Vietnamese): list page + the attached PDF read through pdf_preprocess
+    (Tesseract OSD upright, 300 DPI, `vie` OCR when a page has no text layer) and anymd Markdown.
+
+    SBV prints only the publication date; `available_at` is the end of that day in Asia/Ho_Chi_Minh (never earlier than
+    the release, so it stays point-in-time safe).
+    """
+    from .. import pdf_preprocess as pdfprep
+
+    try:
+        html = http.get(SBV_PRESS, headers=WEB_HEADERS, timeout=40, retries=2).text
+    except Exception as e:  # noqa: BLE001
+        log(f"    ! sbv press list: {e}")
+        return pl.DataFrame()
+    rows: list[dict] = []
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    for it in parse_sbv_press_list(html)[:limit]:
+        avail = norm.parse_datetime_utc(f"{norm.parse_date(it['date'], dayfirst=True).isoformat()} 23:59:59", tz="Asia/Ho_Chi_Minh")
+        if avail is None or avail > now_utc:
+            continue
+        text = None
+        if it["pdf_url"] and urlparse(it["pdf_url"]).hostname == "sbv.gov.vn":
+            try:
+                pdf = http.get(it["pdf_url"], headers=WEB_HEADERS, timeout=60, retries=2).content
+                if pdf.startswith(b"%PDF"):
+                    digest, _ = norm.save_raw_artifact("sbv", pdf, "pdf")
+                    md, _n, _prov = pdfprep.pdf_bytes_to_markdown(pdf, max_pages=8, images="none",
+                                                                  work_dir=pdfprep.PREP_DIR / digest)
+                    text = re.sub(r"<!--\s*(?:OCR text|image[^>]*)\s*-->\n?", "", md).strip()[:50000] or None
+            except Exception as e:  # noqa: BLE001 - keep the release with its title when the PDF cannot be read
+                log(f"    ! sbv pdf {it['pdf_url']}: {e}")
+        rows.append({
+            "market": "vn", "bank": "sbv", "doc_type": "press_release", "available_at": avail,
+            "title": it["title"][:300], "speaker": None, "venue": None, "url": it["url"], "text": text or it["title"],
+        })
+        time.sleep(0.3)
+    log(f"    central_bank_comms (vn SBV press releases): {len(rows):,} docs")
+    return pl.DataFrame(rows, infer_schema_length=None).unique(["market", "bank", "url"], keep="first") if rows else pl.DataFrame()
+
+
 def central_bank_comms_global(log=print) -> pl.DataFrame:
-    frames = [df for df in (central_bank_comms_ecb(log=log), central_bank_comms_boe_boj(log=log)) if not df.is_empty()]
+    frames = [df for df in (central_bank_comms_ecb(log=log), central_bank_comms_boe_boj(log=log), central_bank_comms_sbv(log=log))
+              if not df.is_empty()]
     return pl.concat(frames, how="diagonal_relaxed") if frames else pl.DataFrame()
 
 

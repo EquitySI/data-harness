@@ -830,57 +830,78 @@ def macro_release_calendar_bls(log=print) -> pl.DataFrame:
     return pl.DataFrame(rows, infer_schema_length=None).unique(["market", "series_id", "period_end", "available_at"], keep="first")
 
 
-def macro_release_calendar_eurostat(log=print) -> pl.DataFrame:
-    """Parse Eurostat official Euro-indicators release calendar HTML."""
-    url = "https://ec.europa.eu/eurostat/news/release-calendar"
-    try:
-        r = http.get(url, headers=WEB_HEADERS, timeout=30)
-        doc_hash, _ = norm.save_raw_artifact("eurostat", r.content, "html")
-    except Exception as e:
-        log(f"    ! eurostat calendar: {e}")
-        return pl.DataFrame()
-    soup = BeautifulSoup(r.text, "html.parser")
+EUROSTAT_CALENDAR = "https://ec.europa.eu/eurostat/o/calendars/eventsJson"
+_EUROSTAT_ALIASES = {"long term gvt bond yield": "long term government bond yield",
+                     "long-term government bond yield": "long term government bond yield",
+                     "economic sentiment indicator & business climate indicator":
+                         "economic sentiment indicator & business and consumer survey results"}
+
+
+def eurostat_period_end(period: str | None) -> date | None:
+    """'November 2026' -> 2026-11-30, 'Q3/2026' -> 2026-09-30, '2025' -> 2025-12-31, anything else -> None."""
+    p = re.sub(r"\s+", " ", (period or "").strip())
+    m = re.fullmatch(r"([A-Za-z]+) (\d{4})", p)
+    if m:
+        try:
+            d = norm.parse_date(f"1 {m.group(1)} {m.group(2)}")
+        except ValueError:  # the calendar has typos ('Febuary'): such rows are skipped, not guessed
+            return None
+        if d:
+            nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+            return nxt - timedelta(days=1)
+    m = re.fullmatch(r"Q([1-4])/(\d{4})", p)
+    if m:
+        q, y = int(m.group(1)), int(m.group(2))
+        return date(y + (q == 4), (q * 3) % 12 + 1, 1) - timedelta(days=1)
+    m = re.fullmatch(r"(\d{4})", p)
+    if m:
+        return date(int(m.group(1)), 12, 31)
+    return None
+
+
+def parse_eurostat_events(events: list[dict], url: str, doc_hash: str | None, now_utc: datetime) -> list[dict]:
+    rows = []
+    for ev in events:
+        if not ev.get("euroind") or not ev.get("start") or not ev.get("title"):
+            continue
+        avail = norm.parse_datetime_utc(ev["start"].replace("Z", "+00:00"))
+        pe = eurostat_period_end(ev.get("period"))
+        if avail is None or pe is None or avail > now_utc:
+            continue
+        title = re.sub(r"\s+", " ", ev["title"]).strip()
+        key = _EUROSTAT_ALIASES.get(title.lower(), title.lower())
+        slug = re.sub(r"[^a-z0-9]+", "_", key).strip("_")
+        rows.append({
+            "market": "eu", "series_id": f"eu.eurostat.{slug}", "period_end": pe, "available_at": avail,
+            "release_name": title, "agency": "Eurostat",
+            "vintage": "flash" if "flash" in key else ("preliminary" if ev.get("preliminary") else "initial"),
+            "value": None, "unit": None, "source": "eurostat", "source_url": url, "doc_hash": doc_hash,
+            "extraction_method": "api", "extractor_version": EXTRACTOR_VERSION,
+        })
+    return rows
+
+
+def macro_release_calendar_eurostat(start_year: int = 2025, log=print) -> pl.DataFrame:
+    """Eurostat Euro-indicators release calendar: the JSON feed behind the (client-rendered) release-calendar page.
+
+    One request per year; every release already published (start <= now) with its exact UTC release time.
+    The feed keeps the calendar from 2025 on (earlier years answer an empty list).
+    """
     rows: list[dict] = []
     now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    # Match date + release items in Eurostat calendar markup
-    for item in soup.select(".ecl-content-item, .release-item, article, tr, li"):
-        txt = item.get_text(" ", strip=True)
-        m = re.search(r"(\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+20\d{2})", txt, re.I)
-        if not m:
-            continue
-        if not any(k in txt.lower() for k in ("inflation", "hicp", "gdp", "unemployment", "industrial", "retail", "trade", "ppi")):
-            continue
+    for year in range(start_year, now_utc.year + 1):
+        params = {"start": f"{year}-01-01T00:00:00+01:00", "end": f"{year + 1}-01-01T00:00:00+01:00", "theme": "",
+                  "category": "", "keywords": "", "isEuroindicator": "true", "authorInclude": "", "authorExclude": ""}
         try:
-            rd = norm.parse_date(m.group(1))
-        except ValueError:
+            r = http.get(EUROSTAT_CALENDAR, params=params, headers={**WEB_HEADERS, "Accept": "application/json"},
+                         timeout=60, retries=6)
+            events = r.json()
+            doc_hash, _ = norm.save_raw_artifact("eurostat", r.content, "json")
+        except Exception as e:  # noqa: BLE001 - one year failing must not drop the others
+            log(f"    ! eurostat calendar {year}: {e}")
             continue
-        if rd is None:
-            continue
-        # Eurostat Euro-indicators release at 11:00 CET/CEST (Europe/Brussels)
-        avail = norm.parse_datetime_utc(f"{rd.isoformat()} 11:00:00", tz="Europe/Brussels")
-        if avail is None or avail > now_utc:
-            continue
-        title = txt[:160].strip()
-        low = title.lower()
-        if "hicp" in low or "inflation" in low:
-            sid = "eu.inflation.hicp_eurostat"
-        elif "gdp" in low:
-            sid = "eu.growth.gdp_eurostat"
-        elif "unemployment" in low:
-            sid = "eu.labor.unemployment_eurostat"
-        elif "industrial" in low:
-            sid = "eu.growth.indprod_eurostat"
-        elif "retail" in low:
-            sid = "eu.growth.retail_eurostat"
-        else:
-            sid = "eu.macro.release_eurostat"
-        pe = _infer_period_end_from_title(title, rd)
-        rows.append({
-            "market": "eu", "series_id": sid, "period_end": pe, "available_at": avail,
-            "release_name": title, "agency": "Eurostat", "vintage": "initial",
-            "value": None, "unit": None, "source": "eurostat", "source_url": url,
-            "doc_hash": doc_hash, "extraction_method": "html_parser", "extractor_version": EXTRACTOR_VERSION,
-        })
+        rows.extend(parse_eurostat_events(events, r.url, doc_hash, now_utc))
+        time.sleep(15)  # the feed answers HTTP 429 to quick successive requests
     log(f"    macro_release_calendar (eu Eurostat): {len(rows):,} releases")
     if not rows:
         return pl.DataFrame()

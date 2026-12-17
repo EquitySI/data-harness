@@ -1,6 +1,6 @@
 {
 "chunk_bytes": 90000000,
-"created_at": "2026-12-17T04:37:19+00:00",
+"created_at": "2026-12-17T09:32:38+00:00",
 "files": {
 "events/capital_events/market=vn/part.parquet": {
 "bytes": 329741,
@@ -39,23 +39,34 @@
 "bytes": 7235,
 "parts": [
 {
-"bytes": 3526,
+"bytes": 3523,
 "name": "part.parquet.gz.000",
-"sha256": "e047d66cef32c45323395399557c33052a1e0507aa22b4acd9d96643091708d0"
+"sha256": "939288c0e9395b0b3d1fea4dbf5d41851afba39a64dd964acfa20961777670a8"
 }
 ],
-"sha256": "6a5c16ec03f4d57a5378c7bdb62567427214f131b0d859420b8556d0ee2a0a4a"
+"sha256": "b8c08cafc90696ab4a7d76dfe01ee6aac954054956bcd1c26a043bf19f7e9589"
 },
 "events/central_bank_comms/market=us/part.parquet": {
-"bytes": 4146495,
+"bytes": 4231794,
 "parts": [
 {
-"bytes": 4144567,
+"bytes": 4229855,
 "name": "part.parquet.gz.000",
-"sha256": "1c167870d6d8e0ab1935661d6ffb72dd20cc30b80eed06d241e12d4d1da39121"
+"sha256": "eb8ca687d5d98c7320ce034e6d7539878481133c78ea5aafbbadc17724f26773"
 }
 ],
-"sha256": "9b898f83c98a95f9b336f1f0726c4321372a4acff1b3c1d30aaf1ff7e576f0fb"
+"sha256": "950ccf7976aff09cc04f6c97e5c879498c0d6f8e9ffb73fe957392343823e057"
+},
+"events/central_bank_comms/market=vn/part.parquet": {
+"bytes": 6915,
+"parts": [
+{
+"bytes": 4247,
+"name": "part.parquet.gz.000",
+"sha256": "b6a598ba65ca1b0d47d693603fe85176cc368cca2427cc471e85416266a7bd81"
+}
+],
+"sha256": "b53510bdaa7a310cf6a98295a7007a61540e8db00362d80d49a0fb00688a4dfd"
 },
 "events/earnings_events/market=cn/part.parquet": {
 "bytes": 14397,
@@ -69,15 +80,15 @@
 "sha256": "bee2a7e3d4ed1da113dc46aba9425bbd9a8c65eea204fe0dde80c2ba76261125"
 },
 "events/earnings_events/market=jp/part.parquet": {
-"bytes": 9039,
+"bytes": 9096,
 "parts": [
 {
-"bytes": 5638,
+"bytes": 5701,
 "name": "part.parquet.gz.000",
-"sha256": "5b2d1681db62a3bc6f3dcdd851ea19d64f1ff1d397c812911af92f1a3d8a2554"
+"sha256": "78405192d7115bb276e4bb1e4426e2151994c7021485cbdaac66b90b28327652"
 }
 ],
-"sha256": "ca69cbd745d58ea06e724f6fd6e61bafe95a3cb9b7738c2ce54bbc7668502627"
+"sha256": "35b96ed502c26277c227161533e5584a51c81f1fb0cf355647b20fc95e6ab4d2"
 },
 "events/earnings_events/market=us/part.parquet": {
 "bytes": 607021,
@@ -113,15 +124,15 @@
 "sha256": "fe9e7b3b95fef664011d1f4bb8f10fc6a45348c626243814713fe7634702286b"
 },
 "events/insider_trades/market=us/part.parquet": {
-"bytes": 48740,
+"bytes": 53079,
 "parts": [
 {
-"bytes": 41559,
+"bytes": 45619,
 "name": "part.parquet.gz.000",
-"sha256": "cf882b8f6fd6ca7274b73cca4aebf92656bfcec03e5381aa0fb09a63f0bc3a99"
+"sha256": "ff8cabaf7fe2841de4604a7491e021d3019553067b97151208fb70204f697287"
 }
 ],
-"sha256": "1e6c47ce676c5039f5a660e31309c134c66ec34093b328019e9e08647c4106f6"
+"sha256": "3812a93f96e6c7eff34b9a980b5eddf78821f9bf99ad03668331e3ac06f358dd"
 },
 "events/policy_rate_decisions/market=cn/part.parquet": {
 "bytes": 5588,
@@ -190,15 +201,15 @@
 "sha256": "21e5e4ecec3a25cb55354489fb86c9600f49261c1a2c3780c36002b45a8667de"
 },
 "flows/crypto_derivatives_1d/market=crypto/part.parquet": {
-"bytes": 32338,
+"bytes": 32336,
 "parts": [
 {
-"bytes": 29494,
+"bytes": 29490,
 "name": "part.parquet.gz.000",
-"sha256": "944f5e27de4d1fb6475bce96a94b5a937b8ed1545e3a27a5b38ff3cfd39732f9"
+"sha256": "0dfbd2217b34b2c87729ca9e2adccf7e082d687e12ad2ba814e48857004ee546"
 }
 ],
-"sha256": "18d2e30109eb7a99a3afc36410c1cedb031fb947f9db31168507096aba088a8d"
+"sha256": "773c14604ec70033328dfb7500800995c9738480a41154edcb145c9581d0e7dd"
 },
 "flows/crypto_funding_8h/market=crypto/part.parquet": {
 "bytes": 3012777,
@@ -245,15 +256,15 @@
 "sha256": "49d39cd3d8617aad18d28f3800de6a38d70b09efbdac3fecf17cd98b9cb4cb52"
 },
 "flows/options_summary_1d/market=crypto/part.parquet": {
-"bytes": 64556,
+"bytes": 64557,
 "parts": [
 {
 "bytes": 61421,
 "name": "part.parquet.gz.000",
-"sha256": "63819249d58b9678c67133befdfe41cc6429f244a3fe0016d225d92e814c630d"
+"sha256": "a953b3ab3d2525833248286f6206a6aa3cbbe6055cfadb9f182fce0139b408c8"
 }
 ],
-"sha256": "797a713099d3854b25f8b860fa3497ca8d82eb46a3fe5566c42383a5a808fd8c"
+"sha256": "b87b23aea874c5b2e5bcb71892de3200363e60eb133806bbacd2e860ca77742e"
 },
 "flows/options_summary_1d/market=us/part.parquet": {
 "bytes": 357504,
@@ -443,15 +454,15 @@
 "sha256": "a752a6fb6f344a8e4f08fdd888f3547278fbfad9f8ec6a53e7358fc8ee467b22"
 },
 "fundamentals/fundamental_facts/market=hk/part.parquet": {
-"bytes": 23589,
+"bytes": 23590,
 "parts": [
 {
-"bytes": 20808,
+"bytes": 20815,
 "name": "part.parquet.gz.000",
-"sha256": "eb695fbc41b4c1a9db932ef67d04a9d203bb73613bf68c6fe4f0457b219ea60e"
+"sha256": "520c83498ee5ecb95b300f47b7195f945311f6414baec048562e4cb4109a85c3"
 }
 ],
-"sha256": "6b077dc05f8ea2294402b514e99fd9165a36992c98e57a6228f0510cd60af890"
+"sha256": "235c05c604b0d405b02663c6b027aec9d2b5adb85a7bf9c7b431d6950e2006fd"
 },
 "fundamentals/fundamental_facts/market=jp/part.parquet": {
 "bytes": 22197,
@@ -630,26 +641,37 @@
 "sha256": "ade159878db347e2b6c0731d36866c687a17ad7d8bf77af698c572faac624e32"
 },
 "macro/commodity_fundamentals/market=us/part.parquet": {
-"bytes": 69805,
+"bytes": 71398,
 "parts": [
 {
-"bytes": 60626,
+"bytes": 62127,
 "name": "part.parquet.gz.000",
-"sha256": "9606e865387c496aba337dc27b952eb0357cf251cf8441188dc70782a72436e3"
+"sha256": "e1f36a367271d1b3030889e4b791751672844fa5c735f083d2ad681392253ea6"
 }
 ],
-"sha256": "c5bb145942619ef29ccc71682a41f735de7d4c4aaaa631167ff18d4292b9a841"
+"sha256": "9134b8a4ae92e82f55368e15686736a1435f17e1c08ccb77fe74ec1aeb5917aa"
+},
+"macro/macro_release_calendar/market=eu/part.parquet": {
+"bytes": 9078,
+"parts": [
+{
+"bytes": 5381,
+"name": "part.parquet.gz.000",
+"sha256": "4a72a48143ae85960c3854f2c9259704a66fd073e7454ece564eb1daa06606fe"
+}
+],
+"sha256": "1648653a724fd9d2ee3758f611f367fc384668c218ff46b68e38538fcecd0cf3"
 },
 "macro/macro_release_calendar/market=us/part.parquet": {
-"bytes": 8227,
+"bytes": 8225,
 "parts": [
 {
-"bytes": 4634,
+"bytes": 4630,
 "name": "part.parquet.gz.000",
-"sha256": "57682809a4eb3635c6105131690fc9819473aa202d2ee9ad2269f168cc803a0f"
+"sha256": "e84b8b908093f78e90355739a892460c26ed7052c867000d2612cdd3fbb87f5f"
 }
 ],
-"sha256": "046e124abbace55f196152481acedb0fc429709092927e3c72994573295a606c"
+"sha256": "8a152344b2c59f5b71d3b055ca8c17593bfab58be9e9ec64fd9b89f5f73a1703"
 },
 "macro/macro_series/market=ad/part.parquet": {
 "bytes": 5815,
@@ -3138,15 +3160,15 @@
 "sha256": "61172e26e618e6d5b3fa765657ccb6836733b92eab500771b3e700d1daf97b18"
 },
 "macro/yield_curve_1d/market=us/part.parquet": {
-"bytes": 263852,
+"bytes": 290039,
 "parts": [
 {
-"bytes": 261391,
+"bytes": 286726,
 "name": "part.parquet.gz.000",
-"sha256": "683816c12d53cb7d3863677a7a24c86c7786c478e2c9d60fb0b0f1d5f00e34ca"
+"sha256": "8b818beade76c98214d96b98f1e28211c4b73e28aa16b8747775e798e4b53c20"
 }
 ],
-"sha256": "9256731098842074dd790ea1ba4073d5de27291d551c5d72590fcca243d47741"
+"sha256": "032ccd522674aca95e6d597ca698ae43ab61ddfdb79572d23340f4c2d5db3798"
 },
 "prices/corporate_actions/market=ar/part.parquet": {
 "bytes": 47413,
@@ -5734,15 +5756,15 @@
 "sha256": "2a59fa8289f0d2cd87382fe362d87f86926ed6aedaebef5ad783676de42487eb"
 },
 "text/filing_documents/market=us/part.parquet": {
-"bytes": 300333,
+"bytes": 1356826,
 "parts": [
 {
-"bytes": 296349,
+"bytes": 1352044,
 "name": "part.parquet.gz.000",
-"sha256": "f18d7218721c5e661707909c2efa0c0df357c6c1893a370f01b54a30beebae4d"
+"sha256": "e1b528678c96a4eac7c8c3762bea5e4fd1c78bf019e6542862ffd61fdf256127"
 }
 ],
-"sha256": "1d5545d8f9ec72a6eae6ced3b401160dd3d18d7b168c5a015d155e06716d758d"
+"sha256": "54081b17237f3784909f69c91d03e363bbe41413559997d385c0e1b6a0011b68"
 },
 "text/news_articles/source=boe/part.parquet": {
 "bytes": 17120,
@@ -5756,15 +5778,15 @@
 "sha256": "de6ad9a09dc92307d6ff28ceaa34974c6ba983297f386764432199f8c0d2f890"
 },
 "text/news_articles/source=boj/part.parquet": {
-"bytes": 8927,
+"bytes": 8931,
 "parts": [
 {
-"bytes": 4241,
+"bytes": 4242,
 "name": "part.parquet.gz.000",
-"sha256": "8f3715c23570695759ffced01191b3bd8130debe45e9491aa0e5f4fd72ad08d5"
+"sha256": "1ebc908ee1e33880954b5c12da4f559141a345f2b092d882ac9b4d67a51cc19b"
 }
 ],
-"sha256": "439f3b92f85b4b8b26baf1af5ed6736f8778acc0389fe391f7192ceb282cff8e"
+"sha256": "3f3134f4beb22500bc992b75a1f6a9487c6f47cc44080afdc0254b392ec203f3"
 },
 "text/news_articles/source=cftc/part.parquet": {
 "bytes": 6834,
@@ -5800,15 +5822,15 @@
 "sha256": "8791e958307688ff095be70bd2c8ddf361c48eb69fc5b71257604369efa5ffcd"
 },
 "text/news_articles/source=jpx/part.parquet": {
-"bytes": 8051,
+"bytes": 8177,
 "parts": [
 {
-"bytes": 4138,
+"bytes": 4253,
 "name": "part.parquet.gz.000",
-"sha256": "e3edeae865b5f6c9625f86ea91b748c28de029aa7c695768e61e4633f31661d9"
+"sha256": "e95130068bb2668bad15778353627283c761991f5b86f260fc2533f6fffc5d45"
 }
 ],
-"sha256": "b98d22b7afd928090ed982bc025b1833c75a6a6c1d5905611b08e0810533506e"
+"sha256": "c7828282a7357c113f6a932635f9573f9f48f3c83823f35374be47797d7a623f"
 },
 "text/news_articles/source=sec_edgar/part.parquet": {
 "bytes": 15598,
@@ -5832,16 +5854,71 @@
 ],
 "sha256": "5e0c621592062efcc0a4d80136afd6340aa9964bb49c013d99054fec7cf9623a"
 },
-"text/research_reports/source=worldbank_docs/part.parquet": {
-"bytes": 117681,
+"text/research_reports/source=bis/part.parquet": {
+"bytes": 154865,
 "parts": [
 {
-"bytes": 112775,
+"bytes": 149523,
 "name": "part.parquet.gz.000",
-"sha256": "b086f53074c8956befabecb682ee61a1999e4ce6553f5c271f45733bc17013f9"
+"sha256": "5800960df9620894f2624599956dacc70e2fb9d9b0d06e7b4d0202853a78d1bd"
 }
 ],
-"sha256": "167124e205bf5dd1066760f369053b5ca5626bab29c3a9cb22ef8a505c4df607"
+"sha256": "6701ffb834eba60b1447439fb1d50b7b677ccc9f0097124ab1a2408a9fe734a8"
+},
+"text/research_reports/source=boe/part.parquet": {
+"bytes": 83377,
+"parts": [
+{
+"bytes": 77784,
+"name": "part.parquet.gz.000",
+"sha256": "0e45636a69bcfe63145cb3dfbb4621c82a2434948297e7e88cb2a82d3fcf093d"
+}
+],
+"sha256": "4c3dc9a9af7d8a7b73b4fa3d71baf04d8f775fd8f79ae2eee03e18c1911b0b86"
+},
+"text/research_reports/source=boj/part.parquet": {
+"bytes": 20323,
+"parts": [
+{
+"bytes": 14258,
+"name": "part.parquet.gz.000",
+"sha256": "bfd2c1f50a1cb22fcc357768d2768bfe150f30af2efac2c64e68b8573849e5a3"
+}
+],
+"sha256": "9f4118ebcaeb0eb1d716ca89519b992c1295bcd1b18af9f8968e0734d7c16c05"
+},
+"text/research_reports/source=ecb/part.parquet": {
+"bytes": 150876,
+"parts": [
+{
+"bytes": 145969,
+"name": "part.parquet.gz.000",
+"sha256": "f19e4666e3ef12a862c9af08f375e08f83c2fae70d22459d3dfc4082cb5bc89e"
+}
+],
+"sha256": "a01da51718d88785e269157c0c3b22f065abe2f3f9fe1479c98dda1770343e04"
+},
+"text/research_reports/source=fed/part.parquet": {
+"bytes": 162208,
+"parts": [
+{
+"bytes": 156828,
+"name": "part.parquet.gz.000",
+"sha256": "e0c355c5cc944eade719c52cb26c6384d5731442ceec69265e4b2ce6c05eed14"
+}
+],
+"sha256": "cf518d69a5988065390c05c9279bc3e5c4520e926c2d81132492266412373868"
+},
+"text/research_reports/source=worldbank_docs/part.parquet": {
+"bytes": 237726,
+"parts": [
+{
+"bytes": 232349,
+"name": "part.parquet.gz.000",
+"sha256": "674c60fafff0a83abd0f39d481242db9088720c48924c55b9c4ea3e601357e23"
+}
+],
+"sha256": "f05a13a224f21d5092d60163f9164c95f1163d48ee1f9ac4646ab5a1747805b6"
 },
 "text/text_posts/source=hackernews/part.parquet": {
 "bytes": 2859809,
@@ -5912,5 +5989,5 @@
 },
 "format": 1,
 "last_data_date": "2026-12-17",
-"rows": 173729952
+"rows": 173731624
 }

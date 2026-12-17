@@ -8,7 +8,11 @@ description: Extract, normalize, and ingest real market data from HTML pages, PD
 Use this skill whenever an agent collects market, filing, corporate-action, commodity, macro, or research data from HTML pages, PDF reports, or Excel workbooks instead of a clean JSON API.
 
 ## 1. Choose the right collection tool (global skills)
-- **PDF documents** (annual reports, central bank reports, World Bank/BIS working papers, exchange notices): use the installed `pdf` skill (`pypdf` / `pdfplumber` / `pdftotext` for local extraction).
+- **PDF documents** (annual reports, central bank reports, World Bank/BIS working papers, exchange notices): follow `/dh:pdf-understand`, in this order:
+  **Step 1** Tesseract rotation + DPI preprocessing (`dh pdf-prep`) -> **Step 2** `anymd` PDF-to-Markdown -> **Step 3** strong-model
+  Vision reading of the upright 300 DPI pages (Claude Opus / Gemini Carbon) -> **Step 4** correction loop until Markdown and Vision
+  match exactly (`dh pdf-check`; unresolved cells are `null` with a page citation) -> **Step 5** normalize per `catalog/normalization.yaml`
+  -> **Step 6** `dh ingest-staged` + `dh validate`. The global `pdf` skill (`pypdf`, `pdfplumber`) is only a fallback when the tools are missing.
 - **Spreadsheets** (EIA XLS, JPX/CSI/SSGA Excel files, statistical releases): use the installed `xlsx` skill (`openpyxl` for `.xlsx`, `xlrd` for `.xls`).
 - **Dynamic or JS-rendered web pages** (interactive tables, exchange disclosure portals): use the installed `agent-browser` skill.
 - **Static HTML / RSS / ethical scraping with fallback handling**: use the installed `web-scraping` skill and `data_harness.sources.http.get`. Never bypass CAPTCHAs, paywalls, or login walls; log blocked sources in `docs/DATA_QUALITY_LOG.md`.
@@ -28,7 +32,7 @@ Record the six provenance columns (from `catalog/columns.yaml`) wherever the tar
 |---|---|---|
 | `source_url` | `str` | Canonical URL fetched |
 | `doc_hash` | `str` | 64-char lowercase SHA-256 hex digest of raw HTML/PDF/XLSX bytes |
-| `extraction_method` | `str` | `api` \| `html_parser` \| `pdf_parser` \| `xlsx_parser` \| `agent_html` \| `agent_pdf` |
+| `extraction_method` | `str` | `api` \| `html_parser` \| `pdf_parser` \| `xlsx_parser` \| `agent_html` \| `agent_pdf` (`agent_pdf` = rows that passed the `/dh:pdf-understand` loop) |
 | `extractor_version` | `str` | Extractor/parser identifier (e.g. `data-harness/0.1`) |
 | `raw_unit` | `str` | Original reported unit/scale before conversion (e.g. `tỷ VND`, `百万円`, `usd_thousand`) |
 | `unit_multiplier` | `f64` | Factor applied so `canonical_value = raw_value * unit_multiplier` |

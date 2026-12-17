@@ -4,7 +4,8 @@
 - crypto_derivatives_1d: Binance, OKX, and Bybit public daily open interest & long/short ratios
 - filing_documents: SEC EDGAR 8-K / 10-K / 10-Q structured HTML section extraction (raw HTML cached by doc_hash)
 - news_articles: Official regulatory & exchange RSS/API news (SEC, CFTC, HKEX, JPX, ECB, BoE, BoJ, VNDirect)
-- research_reports: World Bank WDS & BIS Working Papers real PDF extraction via `pypdf` (raw PDFs cached by doc_hash)
+- research_reports: World Bank WDS & BIS Working Papers real PDFs (raw PDFs cached by doc_hash), read through `pdf_preprocess`
+  (Tesseract OSD rotation + 300 DPI render, then anymd Markdown); `pypdf` text when those tools are missing
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
 from .. import normalize as norm
+from .. import pdf_preprocess as pdfprep
 from .. import store
 from . import http, sec, vnd
 
@@ -597,7 +599,7 @@ def news_articles(log=print) -> pl.DataFrame:
 
 
 # ---------------------------------------------------------------------------------------------- 15b. research_reports (World Bank & BIS PDFs)
-def _extract_pdf_text(pdf_bytes: bytes, max_pages: int = 12, max_chars: int = 50000) -> tuple[str, int]:
+def _pypdf_text(pdf_bytes: bytes, max_pages: int, max_chars: int) -> tuple[str, int]:
     reader = PdfReader(io.BytesIO(pdf_bytes))
     n_pages = len(reader.pages)
     chunks: list[str] = []
@@ -614,6 +616,26 @@ def _extract_pdf_text(pdf_bytes: bytes, max_pages: int = 12, max_chars: int = 50
             if total >= max_chars:
                 break
     return ("\n\n".join(chunks))[:max_chars], n_pages
+
+
+_PDF_FALLBACK = {"extraction_method": "pdf_parser", "extractor_version": f"{EXTRACTOR_VERSION} pypdf"}
+
+
+def _extract_pdf_text(pdf_bytes: bytes, max_pages: int = 12, max_chars: int = 50000, log=print) -> tuple[str, int, dict]:
+    """Text of the first `max_pages` pages: pdf_preprocess (upright, 300 DPI) + anymd Markdown; pypdf when that fails.
+
+    Returns (text, page_count, provenance) where provenance carries `extraction_method` and `extractor_version`.
+    """
+    try:
+        md, n_pages, prov = pdfprep.pdf_bytes_to_markdown(pdf_bytes, max_pages=max_pages, images="none")
+        text = re.sub(r"<!--\s*(?:OCR text|image[^>]*)\s*-->\n?", "", md)
+        text = re.sub(r"\n{3,}", "\n\n", text).strip()
+        if text:
+            return text[:max_chars], n_pages, {k: prov[k] for k in ("extraction_method", "extractor_version")}
+    except Exception as e:  # noqa: BLE001 - any failure of the external tools falls back to pypdf
+        log(f"    ! pdf_preprocess/anymd unavailable ({e}); falling back to pypdf")
+    text, n_pages = _pypdf_text(pdf_bytes, max_pages, max_chars)
+    return text, n_pages, dict(_PDF_FALLBACK)
 
 
 def research_reports_worldbank(limit: int = 12, log=print) -> pl.DataFrame:
@@ -646,7 +668,7 @@ def research_reports_worldbank(limit: int = 12, log=print) -> pl.DataFrame:
             if not pr.content.startswith(b"%PDF"):
                 continue
             doc_hash, _ = norm.save_raw_artifact("worldbank_docs", pr.content, "pdf")
-            txt, pages = _extract_pdf_text(pr.content)
+            txt, pages, prov = _extract_pdf_text(pr.content, log=log)
         except Exception:
             continue
         title = re.sub(r"\s+", " ", str(d.get("display_title") or "")).strip()
@@ -664,7 +686,7 @@ def research_reports_worldbank(limit: int = 12, log=print) -> pl.DataFrame:
             "summary": abstract or (txt[:600] if txt else None),
             "text": txt or None, "page_count": pages, "url": pdf_url,
             "lang": "en", "tags": "worldbank,macro,working_paper",
-            "doc_hash": doc_hash, "extraction_method": "pdf_parser", "extractor_version": EXTRACTOR_VERSION,
+            "doc_hash": doc_hash, **prov,
         })
         time.sleep(0.15)
     log(f"    research_reports (worldbank_docs PDFs): {len(rows):,} reports")
@@ -701,7 +723,7 @@ def research_reports_bis(limit: int = 12, log=print) -> pl.DataFrame:
             if not pr.content.startswith(b"%PDF"):
                 continue
             doc_hash, _ = norm.save_raw_artifact("bis", pr.content, "pdf")
-            txt, pages = _extract_pdf_text(pr.content)
+            txt, pages, prov = _extract_pdf_text(pr.content, log=log)
         except Exception:
             continue
         summary = BeautifulSoup(it.get("description") or "", "html.parser").get_text(" ", strip=True) or None
@@ -712,7 +734,7 @@ def research_reports_bis(limit: int = 12, log=print) -> pl.DataFrame:
             "summary": summary[:2000] if summary else (txt[:600] if txt else None),
             "text": txt or None, "page_count": pages, "url": pdf_url,
             "lang": "en", "tags": "bis,central_bank,working_paper",
-            "doc_hash": doc_hash, "extraction_method": "pdf_parser", "extractor_version": EXTRACTOR_VERSION,
+            "doc_hash": doc_hash, **prov,
         })
         time.sleep(0.15)
     log(f"    research_reports (bis PDFs): {len(rows):,} reports")

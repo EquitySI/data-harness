@@ -11,7 +11,7 @@
 | oh-my-pi (omp) | `/skill:manager` | `/skill:<skill>` |
 | Hermes, OpenCode, Gemini CLI, Cursor, ... (any skills directory) | `dh` | `dh-<skill>` |
 
-Start with **`/dh:manager`** (it manages and routes to every other skill). Core skills: `manager` `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest` `extract`.
+Start with **`/dh:manager`** (it manages and routes to every other skill). Core skills: `manager` `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest` `extract` `pdf-understand`.
 Data skills (each one downloads, retrieves and explains its tables - `scripts/` + `references/`): `equities` `indices-etf-factors` `market-structure`
 `commodities` `fx-crypto` `macro` `fundamentals` `vietnam-market` `events-text`.
 
@@ -25,6 +25,7 @@ dh web                    # web server: Next.js dashboard (+ the API it calls) o
 dh tui                    # terminal UI (no configuration); `make tui` = same
 make up                   # the same dashboard + dh CLI in Docker on http://localhost:9876 (make down)
 ```
+PDF reading needs `pdftoppm` (poppler-utils), `tesseract` (+ `osd` data) and `anymd` (PATH or `~/.bun/bin/anymd`); `qpdf` is optional.
 Environment variables exist only for data sources that need an account: `DH_FRED_API_KEY` (optional), `DH_SEC_CONTACT` (optional
 courtesy contact for SEC), and `DH_HOST` / `DH_PORT` for where `dh web` listens (default 0.0.0.0:9876), and `DH_READONLY=1` to stop the dashboard from starting updates. Nothing else is configurable; the data path is fixed.
 
@@ -49,6 +50,7 @@ skills/<skill>/SKILL.md     the agent skills (canonical); data skills add script
 snapshot/                   versioned, chunked, compressed copy of the lake (written by `make snapshot`; the lake itself stays plain Parquet in the cache)
 catalog/watchlist.yaml      headline series of `dh watch` and the dashboard home page
 src/data_harness/           store (read/write), catalog (find/describe), pit (as-of joins), validate, refresh (jobs), updater + progress (dh update: plan, percent, job files, lock), install, sources/*, build/*, cli,
+                            pdf_preprocess (dh pdf-prep / pdf-check: Tesseract OSD rotation, DPI render, anymd Markdown, Markdown-vs-Vision loop),
                             api (read-only JSON endpoints, `dh api` / `dh web`), explore (terminal views), tui (`dh tui`), webstack (`dh web`)
 web/                        Next.js dashboard: a client of `dh api` only (never reads Parquet, never writes); Dockerfile + docker-compose.yml at the root
 ~/.cache/equitysi-dh/       data/<domain>/<table>/<partition>=<value>/part.parquet (zstd, hive), cache/, raw/<source>/<doc_hash>.<ext>, stats.json
@@ -67,6 +69,8 @@ dh update [DATASET|SKILL ...] [--only vn,yahoo] [--full] [--plan|--list|--detach
 dh update market-structure   |   dh update index_weights --only cn,jp   # weights, float, official sectors (skills/market-structure)
 dh validate [T...]                                                                  # quality gate
 dh ingest-staged T FILE [--raw-unit U] [--tz TZ] [--dry-run]                        # normalize and ingest staged JSONL/CSV/Parquet via schema gate
+dh pdf-prep FILE.pdf [--dpi 300] [--pages 1-12] [--retry 3 --retry-dpi 400]          # Tesseract OSD rotation + DPI render + anymd Markdown (skills/pdf-understand)
+dh pdf-check MARKDOWN.jsonl VISION.jsonl [--key row,column] [--tolerance value=0.05] # Markdown-vs-Vision cross-check (exit 1 on mismatch)
 dh stats && dh coverage --write   dh skills generate                                # derived files
 dh install [--agent claude,codex] [--no-data]   dh uninstall [--yes] [--keep-data]  # packaging
 dh snapshot [--info]   dh restore [--force]                                         # data snapshot kept in git (chunks < 90 MB)

@@ -39,7 +39,10 @@ Any Yahoo ticker works: suffix -> market (`.T`=jp, `.HK`=hk, `.L`=gb, `.DE`=de, 
 Timestamps: convert to UTC naive ms; decide what `available_at` is and write it in the spec's `time.available`. Never store scrape time as data time (store it in no column; it is irrelevant).
 
 ## Staged multimedia ingest (`dh ingest-staged`)
-For data extracted from HTML, PDF, or XLSX documents, follow `/dh:extract` (`catalog/normalization.yaml`): cache the raw artifact under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>`, write rows to JSONL/CSV/Parquet, and load through the validated staging gate:
+For data extracted from HTML, PDF, or XLSX documents, follow `/dh:extract` (`catalog/normalization.yaml`); a PDF is first read with
+`/dh:pdf-understand` (`dh pdf-prep` rotates pages upright at 300 DPI and converts them with anymd, then the Markdown and a vision reading
+are cross-checked with `dh pdf-check` until they match). Source modules that download PDFs call `pdf_preprocess.pdf_bytes_to_markdown`
+and fall back to `pypdf` only when the tools are missing. cache the raw artifact under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>`, write rows to JSONL/CSV/Parquet, and load through the validated staging gate:
 ```bash
 dh ingest-staged <table> staged.jsonl --raw-unit "million" --tz America/New_York
 ```

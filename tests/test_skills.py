@@ -7,12 +7,22 @@ from data_harness import install, skills
 from data_harness.paths import ROOT
 from data_harness.schema import all_specs
 
-CORE = {"manager", "catalog", "load", "conventions", "point-in-time", "panel", "validate", "ingest", "extract"}
+CORE = set(skills.CORE_SKILLS)
 DATA = set(skills.DATA_SKILLS)
 
 
 def _names():
     return {p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md")}
+
+
+def test_core_skills_include_pdf_understand():
+    assert {"manager", "extract", "ingest", "pdf-understand"} <= CORE
+    assert skills.missing_skills() == []
+    text = (ROOT / "skills" / "pdf-understand" / "SKILL.md").read_text()
+    for step in ("dh pdf-prep", "anymd", "dh pdf-check", "400 DPI", "dh ingest-staged", "dh validate"):
+        assert step in text, step
+    for name in ("extract", "manager", "ingest"):
+        assert "/dh:pdf-understand" in (ROOT / "skills" / name / "SKILL.md").read_text(), name
 
 
 def test_every_skill_has_valid_frontmatter():
@@ -73,6 +83,7 @@ def test_prefixed_copy_for_harnesses_without_plugins(tmp_path):
     n = install.install_skills(agent, "user", tmp_path, install.skill_names(), dry=False)
     assert n == len(install.skill_names())
     assert (tmp_path / "dh-manager" / "SKILL.md").exists() and (tmp_path / "dh-commodities" / "scripts" / "update.py").exists()
+    assert (tmp_path / "dh-pdf-understand" / "SKILL.md").read_text().startswith("---\nname: dh-pdf-understand\n")
     text = (tmp_path / "dh-commodities" / "SKILL.md").read_text()
     assert text.startswith("---\nname: dh-commodities\n") and not re.search(r"/dh:[a-z]", text)
     assert install.uninstall_skills(agent, "user", tmp_path, dry=False) == n

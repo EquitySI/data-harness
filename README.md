@@ -107,7 +107,7 @@ Details, exit codes, how the percent is estimated, the job files and who may sta
 | skill | for |
 |---|---|
 | `manager` | start here: what exists, rules, routing to the others |
-| `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest` `extract` | find, read, understand, avoid look-ahead, build panels, check quality, add data, normalize HTML / PDF / XLSX documents (`dh ingest-staged`) |
+| `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest` `extract` `pdf-understand` | find, read, understand, avoid look-ahead, build panels, check quality, add data, normalize HTML / PDF / XLSX documents (`dh ingest-staged`), read PDFs exactly (`dh pdf-prep`: Tesseract OSD rotation + 300 DPI + anymd Markdown; `dh pdf-check`: Markdown-vs-Vision cross-check loop) |
 | `equities` `indices-etf-factors` `market-structure` `commodities` `fx-crypto` `macro` `fundamentals` `vietnam-market` `events-text` | **data skills**: each has `scripts/update.py` (download), `scripts/retrieve.py`, `references/tables.md` (every column), `references/sources.md` (origin, terms, credentials) |
 
 Data-skill `scripts/` and `references/` are generated from the catalog (`dh skills generate`); edit the catalog, not the generated files.
@@ -172,7 +172,8 @@ Rules for contributors and agents: [AGENTS.md](AGENTS.md).
 ```
 catalog/            columns.yaml (dictionary), tables/*.yaml (specs), sources.yaml (trust, terms), universes/*.yaml, watchlist.yaml
 skills/             the agent skills (SKILL.md canonical; data skills add scripts/ and references/)
-src/data_harness/   store, catalog, pit (as-of joins), validate, refresh, updater + progress (dh update), sources/*, api, explore, tui, webstack, snapshot, install, cli
+src/data_harness/   store, catalog, pit (as-of joins), validate, refresh, updater + progress (dh update), sources/*, api, explore, tui, webstack, snapshot, install, cli,
+                    pdf_preprocess (dh pdf-prep / pdf-check: needs pdftoppm, tesseract + osd, anymd)
 web/                Next.js dashboard (started by `dh web`)  Dockerfile, docker-compose.yml, docker-entrypoint.sh
 docs/TUI.md         the terminal UI (`dh tui`)        docs/UPDATING.md   updating the data (CLI, dashboard, TUI)
 snapshot/           the data, compressed and chunked           docs/   COVERAGE, DATA_QUALITY_LOG, SNAPSHOT, DASHBOARD, USING_FROM_PROJECTS

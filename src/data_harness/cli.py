@@ -24,6 +24,9 @@
     dh agents                       supported agent harnesses (detected ones marked)
     dh api ENDPOINT ['{"k":"v"}']   the same data as JSON (what the web dashboard reads);  dh web  = the dashboard (Next.js + the API it calls) on $DH_HOST:$DH_PORT, default 0.0.0.0:9876;  dh web --api = JSON only
     dh tui                          terminal UI: overview, watch, markets, find, macro, catalog, SQL, charts (keyboard and mouse)
+    dh pdf-prep FILE.pdf [--dpi 300] [--pages 1-12] [--retry 3,5 --retry-dpi 400] [--out DIR] [--no-markdown]
+                                    Tesseract OSD rotation + DPI normalization, then anymd Markdown (skill pdf-understand)
+    dh pdf-check MARKDOWN.jsonl VISION.jsonl [--key row,column] [--tolerance value=0.05]   Markdown-vs-Vision cross-check
 """
 
 from __future__ import annotations
@@ -153,6 +156,60 @@ def _doctor() -> int:
     return 0
 
 
+def _pdf_prep(args) -> int:
+    import json
+
+    from . import pdf_preprocess as pp
+
+    try:
+        prep = pp.preprocess_pdf(args.pdf, args.out, dpi=args.dpi, pages=args.pages, min_confidence=args.min_confidence,
+                                 log=None if args.json else print)
+        retried = pp.rerender(prep, pp.parse_pages(args.retry, len(prep.pages)), args.retry_dpi) if args.retry else {}
+        md_path = rec_path = None
+        if not args.no_markdown:
+            md_path = prep.out_dir / "upright.md"
+            md = pp.convert_pdf_to_markdown(prep.upright_pdf, ocr=args.ocr, images=args.images, out_path=md_path)
+            rec_path = prep.out_dir / "markdown_records.jsonl"
+            rec_path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in pp.table_records(md)))
+    except (pp.PrepError, ValueError) as e:
+        print(f"pdf-prep failed: {e}", file=sys.stderr)
+        return 1
+    out = {"out_dir": str(prep.out_dir), "manifest": str(prep.manifest_path), "upright_pdf": str(prep.upright_pdf), "doc_hash": prep.doc_hash,
+           "dpi": prep.dpi, "pages": len(prep.pages), "rotated_pages": prep.rotated_pages(), "markdown": str(md_path) if md_path else None,
+           "markdown_records": str(rec_path) if rec_path else None, "retry": {str(k): str(v) for k, v in retried.items()}}
+    if args.json:
+        print(json.dumps(out, indent=2))
+    else:
+        for k, v in out.items():
+            print(f"{k:17} {v}")
+    return 0
+
+
+def _read_records(path: str) -> list[dict]:
+    import json
+
+    text = open(path, encoding="utf-8").read().strip()
+    if text.startswith("["):
+        return json.loads(text)
+    return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def _pdf_check(args) -> int:
+    import json
+
+    from . import pdf_preprocess as pp
+
+    tol = {}
+    for item in args.tolerance or []:
+        k, sep, v = item.partition("=")
+        if not sep:
+            sys.exit(f"--tolerance must be field=number, got {item!r}")
+        tol[k.strip()] = float(v)
+    rep = pp.compare_extractions(_read_records(args.markdown), _read_records(args.vision), key=tuple(args.key.split(",")), tolerances=tol)
+    print(json.dumps(rep.to_dict(), indent=2, ensure_ascii=False, default=str) if args.json else rep.summary())
+    return 0 if rep.matched else 1
+
+
 def _uninstall(args) -> int:
     from . import install
     from .paths import HOME, ROOT
@@ -212,6 +269,22 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--dayfirst", action="store_true", help="interpret ambiguous dd/mm/yyyy dates as day-first")
     a.add_argument("--dry-run", action="store_true", help="normalize and check without writing")
     a.add_argument("--no-validate", action="store_true", help="skip post-write `dh validate <table>` check")
+    a = sub.add_parser("pdf-prep", help="rotate pages upright (Tesseract OSD), render at a fixed DPI, convert to Markdown with anymd")
+    a.add_argument("pdf"); a.add_argument("--out", help="work folder (default ~/.cache/equitysi-dh/cache/pdf_prep/<doc_hash>)")
+    a.add_argument("--dpi", type=int, default=300, help="target DPI of the page PNGs (default 300)")
+    a.add_argument("--pages", help="pages to process, e.g. 1-12,15 (default all)")
+    a.add_argument("--retry", help="upright pages to render again at --retry-dpi, e.g. 3,5 (cross-check retry)")
+    a.add_argument("--retry-dpi", type=int, default=400, help="DPI of --retry renders (default 400)")
+    a.add_argument("--min-confidence", type=float, default=1.0, help="minimum Tesseract OSD confidence to rotate a page")
+    a.add_argument("--ocr", choices=["auto", "tesseract", "vlm", "none"], default="auto", help="anymd OCR mode (default auto)")
+    a.add_argument("--images", choices=["refs", "none"], default="refs", help="anymd embedded images (default refs)")
+    a.add_argument("--no-markdown", action="store_true", help="only preprocess, skip anymd")
+    a.add_argument("--json", action="store_true", help="print the result as JSON")
+    a = sub.add_parser("pdf-check", help="compare records extracted from Markdown with records read by a vision model")
+    a.add_argument("markdown", help="JSONL or JSON list of records from the Markdown"); a.add_argument("vision", help="JSONL or JSON list from the vision pass")
+    a.add_argument("--key", default="row,column", help="fields that identify a cell (default row,column; add page for multi-page tables)")
+    a.add_argument("--tolerance", action="append", help="field=absolute tolerance, e.g. value=0.05 (repeatable)")
+    a.add_argument("--json", action="store_true", help="print the report as JSON")
     sub.add_parser("stats")
     for name, pos in (("update", "datasets"), ("refresh", "tables")):
         a = sub.add_parser(name, help="download the latest data: all, some datasets / skills, with progress")
@@ -357,6 +430,10 @@ def main(argv: list[str] | None = None) -> int:
         for w in res["warnings"]:
             print(f"  {w}")
         return 0
+    elif args.cmd == "pdf-prep":
+        return _pdf_prep(args)
+    elif args.cmd == "pdf-check":
+        return _pdf_check(args)
     elif args.cmd == "stats":
         catalog.build_stats()
         print("stats written")

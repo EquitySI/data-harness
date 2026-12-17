@@ -5,7 +5,8 @@
     skills/<data-skill>/scripts/retrieve.py   export rows of a table                   (calls `dh get`)
     skills/<data-skill>/references/tables.md  every table: grain, columns (type, unit, meaning), time semantics, caveats, checks
     skills/<data-skill>/references/sources.md where the data comes from, terms, cadence, credentials (environment variables)
-`dh skills generate` rewrites them; tests fail when they are stale.
+`dh skills generate` rewrites them; tests fail when they are stale. Core skills (CORE_SKILLS) are hand-written SKILL.md files only;
+`dh install` copies every skills/*/SKILL.md folder, core and data alike.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from .paths import CATALOG_DIR, ROOT
 from .schema import TableSpec, all_specs
 
 SKILLS_DIR = ROOT / "skills"
+CORE_SKILLS = ["manager", "catalog", "load", "conventions", "point-in-time", "panel", "validate", "ingest", "extract", "pdf-understand"]
 DATA_SKILLS = ["equities", "indices-etf-factors", "market-structure", "commodities", "fx-crypto", "macro", "fundamentals", "vietnam-market", "events-text"]
 START, END = "<!-- dh:generated:start -->", "<!-- dh:generated:end -->"
 
@@ -160,8 +162,15 @@ def _expected(skill: str) -> dict:
     }
 
 
+def missing_skills() -> list[str]:
+    """Core or data skills without a SKILL.md (`dh skills generate` refuses to run then)."""
+    return [s for s in CORE_SKILLS + DATA_SKILLS if not (SKILLS_DIR / s / "SKILL.md").exists()]
+
+
 def generate() -> list[str]:
     """Rewrite scripts/, references/ and the generated block of every data skill. Returns the files written."""
+    if missing_skills():
+        raise SystemExit(f"skills without SKILL.md: {', '.join(missing_skills())}")
     written = []
     for skill in DATA_SKILLS:
         if not (SKILLS_DIR / skill / "SKILL.md").exists():

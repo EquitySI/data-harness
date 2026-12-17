@@ -48,6 +48,7 @@ To refresh data, run the owning data skill's `scripts/update.py` (or `dh update 
 | build a model-ready (symbol x date) panel with labels | `/dh:panel` |
 | check data quality / known issues | `/dh:validate` |
 | extract & normalize HTML / PDF / XLSX documents, stage ingest | `/dh:extract` |
+| read a PDF exactly: rotate upright + 300 DPI (`dh pdf-prep`), anymd Markdown, vision cross-check loop (`dh pdf-check`) | `/dh:pdf-understand` |
 | add a ticker, a market, a source | `/dh:ingest` |
 | **data skills** - each one downloads, retrieves and explains its tables (`scripts/`, `references/`): | |
 | stocks of any market, corporate actions, sectors | `/dh:equities` |
@@ -98,6 +99,7 @@ dh get future_ohlcv_1d --symbols CL=F,GC=F,NG=F --start 2024-01-01 --out oil_gas
 
 ## Hard rules for agents
 - Never hand-type or fabricate rows. A missing source is reported, not papered over.
+- Numbers from a PDF go through `/dh:pdf-understand` (upright pages, anymd Markdown, vision cross-check until they match) before `/dh:extract` stages them.
 - Before using a table for a backtest read its `caveats` (`dh describe <table>`): survivorship, restatements, snapshots and unit quirks are listed there.
 - Do not edit the lake by hand. Change data through `dh update` / `dh refresh` / a source module, then `dh validate`.
 - Universe tables are today's membership: results from "stocks that exist now" are survivorship-biased unless you build the universe point-in-time.

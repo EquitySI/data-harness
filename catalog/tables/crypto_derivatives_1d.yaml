@@ -1,0 +1,27 @@
+id: crypto_derivatives_1d
+title: Daily crypto perpetual and futures open interest, basis, and positioning
+domain: flows
+description: |
+  Daily cryptocurrency derivatives positioning across Binance USD-M futures (open interest, notional OI value, global
+  long/short account ratio, top-trader position ratio), OKX perpetual swaps (open interest), and Bybit linear
+  perpetuals (open interest and long/short ratio).
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, open_interest, open_interest_value, long_short_ratio, top_trader_long_short_ratio, basis_pct, currency, source, source_url, extraction_method, extractor_version]
+column_notes:
+  symbol: "Venue-qualified or perpetual symbol (e.g. BTCUSDT, ETHUSDT for Binance; BTC-USDT-SWAP for OKX; BTCUSDT:BYBIT for Bybit)."
+  open_interest: "Open interest in base asset units (BTC, ETH, SOL ...)."
+  open_interest_value: "Notional open interest value in USD/USDT."
+freq: 1d
+time: {column: date, kind: observation_day, available: "UTC day close (00:00 UTC next day)", pit_safe: true}
+sources: [binance, okx, bybit]
+refresh: {mode: live, command: "dh refresh crypto_derivatives_1d"}
+nullable_ok: [open_interest, open_interest_value, long_short_ratio, top_trader_long_short_ratio, basis_pct, currency, source_url]
+checks:
+  - {name: non_negative_oi, violation: "open_interest < 0 OR open_interest_value < 0", max_frac: 0.0}
+caveats:
+  - "Binance public futures statistics endpoints retain rolling ~30-day history; incremental `dh update crypto_derivatives_1d` accumulates longer history over time."
+  - "Per-exchange open interest uses venue-distinct symbols so Binance, OKX, and Bybit figures never collide on grain."
+skills: [fx-crypto]
+tags: [crypto, open interest, long short ratio, binance, okx, bybit, derivatives]
+see_also: [crypto_funding_8h, crypto_ohlcv_1d, options_summary_1d]

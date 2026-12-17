@@ -1,0 +1,26 @@
+id: options_summary_1d
+title: Daily options implied volatility term structure and put-call ratios
+domain: flows
+description: |
+  Daily options and volatility market summary combining Cboe VIX term structure (VIX, VIX9D, VIX3M, VIX6M), Cboe
+  total/equity/index Put-Call Ratios and option volumes, Deribit BTC and ETH daily DVOL implied volatility indices,
+  and Vietnam VN30F1M front-month index futures volume/basis summary.
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, iv_open, iv_high, iv_low, iv_close, put_volume, call_volume, total_volume, put_call_ratio, open_interest, basis_pct, source, source_url, extraction_method, extractor_version]
+column_notes:
+  symbol: "us: VIX, VIX9D, VIX3M, VIX6M, CBOE_TOTAL, CBOE_EQUITY, CBOE_INDEX; crypto: BTC_DVOL, ETH_DVOL; vn: VN30F1M."
+  iv_close: "Daily closing implied volatility level in percent (e.g. 18.5 = 18.5% annualized IV)."
+freq: 1d
+time: {column: date, kind: observation_day, available: "after daily close (UTC for crypto, local exchange close for us/vn)", pit_safe: true}
+sources: [cboe, deribit, vndirect]
+refresh: {mode: live, command: "dh refresh options_summary_1d"}
+nullable_ok: [iv_open, iv_high, iv_low, iv_close, put_volume, call_volume, total_volume, put_call_ratio, open_interest, basis_pct, source_url]
+checks:
+  - {name: non_negative_iv_and_pcr, violation: "iv_close < 0 OR put_call_ratio < 0", max_frac: 0.0}
+caveats:
+  - "Cboe historical PCR CSVs cover exchange-reported volume and put/call ratios; VIX term structure rows carry `iv_*` with null `put_call_ratio`, while PCR rows carry `put_volume`, `call_volume`, `total_volume`, `put_call_ratio`."
+  - "Direct HNX derivatives HTML failed TLS handshake from the build host; Vietnam VN30F1M summary uses VNDirect daily bars paired with VN30 spot close to compute exact basis_pct."
+skills: [indices-etf-factors, fx-crypto]
+tags: [options, vix, term structure, put call ratio, dvol, deribit, implied volatility]
+see_also: [index_ohlcv_1d, future_ohlcv_1d, crypto_derivatives_1d]

@@ -1,0 +1,345 @@
+# Machine-readable multimedia (PDF / HTML / XLSX) normalization and standardization contract.
+# Loaded directly by `src/data_harness/normalize.py` and enforced by `dh ingest-staged`.
+# See skills/extract/SKILL.md and catalog/columns.yaml for usage.
+
+version: 1
+
+raw_artifact_cache:
+  layout: "~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>"
+  hash_algorithm: sha256
+  commit_to_git: false
+  allowed_extensions: [html, htm, pdf, xlsx, xls, csv, xml, json, txt, rss, atom]
+
+provenance:
+  columns:
+    - source_url
+    - doc_hash
+    - extraction_method
+    - extractor_version
+    - raw_unit
+    - unit_multiplier
+  extraction_methods:
+    - api
+    - html_parser
+    - agent_html
+    - agent_pdf
+    - xlsx_parser
+    - pdf_parser
+  doc_hash_pattern: "^[0-9a-f]{64}$"
+
+null_tokens:
+  - ""
+  - "-"
+  - "--"
+  - "---"
+  - "—"
+  - "–"
+  - "―"
+  - "…"
+  - "..."
+  - "n/a"
+  - "n.a."
+  - "n.a"
+  - "na"
+  - "n/d"
+  - "n.d."
+  - "nd"
+  - "null"
+  - "none"
+  - "nil"
+  - "nan"
+  - "nm"
+  - "n.m."
+  - "n/m"
+  - "tbd"
+  - "not available"
+  - "not applicable"
+  - "không có"
+  - "該当なし"
+  - "暂无"
+
+# Monetary scale factors relative to canonical `currency_base` (1.0 = 1 unit of ISO-4217 currency).
+monetary_scales:
+  canonical_default: currency_base
+  units:
+    currency_base: 1.0
+    currency: 1.0
+    base: 1.0
+    "1": 1.0
+    unit: 1.0
+    units: 1.0
+    one: 1.0
+    ones: 1.0
+    # thousands
+    thousand: 1.0e3
+    thousands: 1.0e3
+    k: 1.0e3
+    thous: 1.0e3
+    "in thousands": 1.0e3
+    "nghìn": 1.0e3
+    "ngàn": 1.0e3
+    "nghìn đồng": 1.0e3
+    "nghìn vnd": 1.0e3
+    "thousand vnd": 1.0e3
+    "vnd_k": 1.0e3
+    "usd_k": 1.0e3
+    "usd_thousand": 1.0e3
+    "千円": 1.0e3
+    "千元": 1.0e3
+    "천원": 1.0e3
+    # ten-thousands (East Asian wan / man)
+    ten_thousand: 1.0e4
+    "万元": 1.0e4
+    "萬元": 1.0e4
+    "万円": 1.0e4
+    "만원": 1.0e4
+    "万": 1.0e4
+    "萬": 1.0e4
+    # hundred-thousands (Indian lakh)
+    lakh: 1.0e5
+    lakhs: 1.0e5
+    # millions
+    million: 1.0e6
+    millions: 1.0e6
+    m: 1.0e6
+    mn: 1.0e6
+    mm: 1.0e6
+    mil: 1.0e6
+    "in millions": 1.0e6
+    "triệu": 1.0e6
+    "triệu đồng": 1.0e6
+    "triệu vnd": 1.0e6
+    "vnd_mn": 1.0e6
+    "usd_mn": 1.0e6
+    "usd_million": 1.0e6
+    "eur_mn": 1.0e6
+    "百万円": 1.0e6
+    "百万元": 1.0e6
+    "백만원": 1.0e6
+    "百万": 1.0e6
+    "百萬": 1.0e6
+    # ten-millions (Indian crore)
+    crore: 1.0e7
+    crores: 1.0e7
+    # hundred-millions (East Asian yi / oku / eok)
+    hundred_million: 1.0e8
+    "亿元": 1.0e8
+    "億元": 1.0e8
+    "億円": 1.0e8
+    "억원": 1.0e8
+    "亿": 1.0e8
+    "億": 1.0e8
+    # billions
+    billion: 1.0e9
+    billions: 1.0e9
+    b: 1.0e9
+    bn: 1.0e9
+    bil: 1.0e9
+    "in billions": 1.0e9
+    "tỷ": 1.0e9
+    "tỷ đồng": 1.0e9
+    "tỷ vnd": 1.0e9
+    "ty vnd": 1.0e9
+    "vnd_bn": 1.0e9
+    "usd_bn": 1.0e9
+    "usd_billion": 1.0e9
+    "eur_bn": 1.0e9
+    "十億円": 1.0e9
+    "십억원": 1.0e9
+    # trillions
+    trillion: 1.0e12
+    trillions: 1.0e12
+    t: 1.0e12
+    tn: 1.0e12
+    "nghìn tỷ": 1.0e12
+    "nghìn tỷ đồng": 1.0e12
+    "nghìn tỷ vnd": 1.0e12
+    "兆円": 1.0e12
+    "조원": 1.0e12
+    "万亿元": 1.0e12
+    "萬億元": 1.0e12
+    "usd_tn": 1.0e12
+
+currency_symbols:
+  "$": USD
+  "US$": USD
+  "USD": USD
+  "€": EUR
+  "EUR": EUR
+  "£": GBP
+  "GBP": GBP
+  "¥": JPY
+  "JP¥": JPY
+  "JPY": JPY
+  "CN¥": CNY
+  "RMB": CNY
+  "CNY": CNY
+  "HK$": HKD
+  "HKD": HKD
+  "NT$": TWD
+  "TWD": TWD
+  "S$": SGD
+  "SGD": SGD
+  "₫": VND
+  "VND": VND
+  "₩": KRW
+  "KRW": KRW
+  "₹": INR
+  "INR": INR
+  "A$": AUD
+  "AUD": AUD
+  "C$": CAD
+  "CAD": CAD
+  "CHF": CHF
+
+# Share count scales relative to canonical `shares` (1.0 = 1 exact share).
+share_scales:
+  canonical_default: shares
+  units:
+    shares: 1.0
+    share: 1.0
+    "1": 1.0
+    "cổ phiếu": 1.0
+    "株": 1.0
+    "股": 1.0
+    "주": 1.0
+    hundred_shares: 1.0e2
+    lot_100: 1.0e2
+    thousand_shares: 1.0e3
+    thousands_shares: 1.0e3
+    thousand: 1.0e3
+    thousands: 1.0e3
+    k_shares: 1.0e3
+    "nghìn cổ phiếu": 1.0e3
+    "千株": 1.0e3
+    "千股": 1.0e3
+    "천주": 1.0e3
+    ten_thousand_shares: 1.0e4
+    "万股": 1.0e4
+    "萬股": 1.0e4
+    "万株": 1.0e4
+    "만주": 1.0e4
+    million_shares: 1.0e6
+    millions_shares: 1.0e6
+    million: 1.0e6
+    millions: 1.0e6
+    m_shares: 1.0e6
+    "triệu cổ phiếu": 1.0e6
+    "百万株": 1.0e6
+    "百万股": 1.0e6
+    "백만주": 1.0e6
+    billion_shares: 1.0e9
+    billion: 1.0e9
+    "tỷ cổ phiếu": 1.0e9
+
+# Rates, percentages, ratios and basis points: exact scale relative to `ratio` (1.0 = 100%).
+rate_scales:
+  units:
+    ratio: 1.0
+    fraction: 1.0
+    decimal: 1.0
+    percent: 1.0e-2
+    pct: 1.0e-2
+    "%": 1.0e-2
+    bps: 1.0e-4
+    bp: 1.0e-4
+    basis_points: 1.0e-4
+
+# Physical commodity unit families: factor to convert to the family's base unit.
+# Cross-unit conversion is only permitted within the same physical family (never barrels <-> metric tons without density).
+commodity_units:
+  oil_volume:
+    base: barrels
+    units:
+      barrels: 1.0
+      bbl: 1.0
+      thousand_barrels: 1.0e3
+      kbbl: 1.0e3
+      thousand_barrels_per_day: 1.0e3
+      kbd: 1.0e3
+      million_barrels: 1.0e6
+      mbbl: 1.0e6
+      mmbbl: 1.0e6
+      million_barrels_per_day: 1.0e6
+      mbd: 1.0e6
+      mmbd: 1.0e6
+  oil_rate:
+    base: barrels_per_day
+    units:
+      barrels_per_day: 1.0
+      bpd: 1.0
+      thousand_barrels_per_day: 1.0e3
+      kbd: 1.0e3
+      kbpd: 1.0e3
+      million_barrels_per_day: 1.0e6
+      mbd: 1.0e6
+      mbpd: 1.0e6
+      mmbd: 1.0e6
+  gas_volume:
+    base: bcf
+    units:
+      mcf: 1.0e-6
+      mmcf: 1.0e-3
+      bcf: 1.0
+      tcf: 1.0e3
+      bcm: 35.31466672
+  mass:
+    base: metric_tons
+    units:
+      kg: 1.0e-3
+      kilograms: 1.0e-3
+      metric_tons: 1.0
+      tonnes: 1.0
+      mt: 1.0
+      thousand_metric_tons: 1.0e3
+      kt: 1.0e3
+      million_metric_tons: 1.0e6
+      mmt: 1.0e6
+      short_tons: 0.90718474
+      thousand_short_tons: 907.18474
+      million_short_tons: 907184.74
+  grain_volume:
+    base: bushels
+    units:
+      bushels: 1.0
+      thousand_bushels: 1.0e3
+      million_bushels: 1.0e6
+      billion_bushels: 1.0e9
+  energy:
+    base: mmbtu
+    units:
+      mmbtu: 1.0
+      mwh: 3.41214163
+      gj: 0.94781712
+
+# Date calendar conversion rules.
+dates:
+  min_valid_date: "1900-01-02"
+  roc_offset_years: 1911
+  japanese_eras:
+    meiji: {aliases: ["明治", "M", "Meiji"], base_year: 1867}
+    taisho: {aliases: ["大正", "T", "Taisho"], base_year: 1911}
+    showa: {aliases: ["昭和", "S", "Showa"], base_year: 1925}
+    heisei: {aliases: ["平成", "H", "Heisei"], base_year: 1988}
+    reiwa: {aliases: ["令和", "R", "Reiwa"], base_year: 2018}
+
+# Default exchange/agency IANA timezone per market code when normalizing naive publication timestamps to UTC ms.
+market_timezones:
+  us: America/New_York
+  ca: America/Toronto
+  vn: Asia/Ho_Chi_Minh
+  jp: Asia/Tokyo
+  hk: Asia/Hong_Kong
+  cn: Asia/Shanghai
+  tw: Asia/Taipei
+  kr: Asia/Seoul
+  sg: Asia/Singapore
+  in: Asia/Kolkata
+  au: Australia/Sydney
+  gb: Europe/London
+  eu: Europe/Berlin
+  de: Europe/Berlin
+  fr: Europe/Paris
+  ch: Europe/Zurich
+  global: UTC
+  crypto: UTC

@@ -3,7 +3,7 @@
 
     python scripts/retrieve.py commodity_positioning_1w --market us --symbols AAPL --start 2024-01-01
     python scripts/retrieve.py commodity_positioning_1w --limit 20 --out /tmp/x.csv        (.csv or .parquet)
-Tables: commodity_positioning_1w, positioning_1w, future_ohlcv_1d. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
+Tables: commodity_positioning_1w, positioning_1w, commodity_fundamentals, future_ohlcv_1d. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
 """
 import shutil
 import subprocess

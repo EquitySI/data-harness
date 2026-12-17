@@ -1,17 +1,17 @@
 id: yield_curve_1d
 title: Government yield curves (long)
 domain: macro
-description: "Daily par yield curves by tenor. Currently the official US Treasury nominal (treasury_par) and real (treasury_real) curves."
+description: "Daily sovereign yield curves by tenor across US Treasury (nominal/real), Japan MoF JGB (1Y-40Y), Euro-area ECB AAA sovereign, UK Bank of England gilt, and Canada Bank of Canada benchmarks."
 partition: market
 grain: [market, curve, tenor, date]
 columns: [market, curve, tenor, date, yield_pct]
 freq: 1d
-time: {column: date, kind: observation_day, available: "published after 15:30 America/New_York of the same day (use next session)", pit_safe: true}
-sources: [treasury]
+time: {column: date, kind: observation_day, available: "published after local sovereign market close (use next session)", pit_safe: true}
+sources: [treasury, mof_jgb, ecb, boe, boc]
 refresh: {mode: live, command: "dh refresh yield_curve_1d"}
 caveats:
-  - "Tenors started at different dates (2M in 2018, 20Y gap 1987-1993). Check per tenor."
-  - "Par yields, not zero-coupon."
+  - "Tenors started at different dates (US 2M in 2018, 20Y gap 1987-1993; JGB 40Y in 2007). Check per market and tenor."
+  - "Curve conventions vary by issuer: US Treasury and JGB are par yields; ECB AAA is Svensson spot/zero-coupon; BoE and BoC are benchmark par yields."
 skills: [macro]
 tags: [yield curve, treasury, rates]
 see_also: [macro_series, index_ohlcv_1d]

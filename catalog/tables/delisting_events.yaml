@@ -1,0 +1,24 @@
+id: delisting_events
+title: Equity delisting notices and events
+domain: reference
+description: |
+  Point-in-time delisting events across US (SEC EDGAR Form 25 / 25-NSE voluntary and exchange-initiated delisting
+  filings), Japan (JPX official delisted issues table with effective delisting dates and reasons), and Vietnam
+  (VNDirect delisted stock registry). Essential for survivorship-bias-free equity universes.
+partition: market
+grain: [market, symbol, effective_date]
+columns: [market, symbol, effective_date, available_at, name, exchange, form, filing_id, reason, source, source_url, doc_hash, extraction_method, extractor_version]
+column_notes:
+  effective_date: "Official delisting date (JPX) or Form 25 filing/effective date (US)."
+freq: event
+time: {column: effective_date, kind: effective, available: "available_at (filing/notice date UTC)", pit_safe: true}
+sources: [sec_edgar, jpx, vndirect]
+refresh: {mode: live, command: "dh refresh delisting_events"}
+nullable_ok: [available_at, name, exchange, form, filing_id, reason, source_url, doc_hash]
+caveats:
+  - "SEC Form 25 delistings generally become effective 10 days after filing with the SEC; filing date is stored in available_at and effective_date reflects the Form 25 filing/effective date."
+  - "JPX lists upcoming scheduled delistings as well as recently completed ones; filter effective_date <= t when building historical universes."
+  - "HKEX, KRX, and SGX do not provide unauthenticated bulk delisting feeds without login/WAF blocks."
+skills: [equities, market-structure, point-in-time]
+tags: [delisting, survivorship, form 25, jpx, sec]
+see_also: [instruments, corporate_actions, filings]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download / update the data of the `commodities` skill: commodity_positioning_1w, positioning_1w, future_ohlcv_1d.
+"""Download / update the data of the `commodities` skill: commodity_positioning_1w, positioning_1w, commodity_fundamentals, future_ohlcv_1d.
 
     python scripts/update.py             incremental: new days, new symbols get full history
     python scripts/update.py --full      rebuild history of these tables

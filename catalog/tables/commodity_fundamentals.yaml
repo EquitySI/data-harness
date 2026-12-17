@@ -1,0 +1,26 @@
+id: commodity_fundamentals
+title: Physical commodity supply, demand, and inventory fundamentals
+domain: macro
+description: |
+  Official physical commodity inventory, production, and utilization time series parsed from US Energy Information
+  Administration (EIA) Weekly Petroleum Status XLS reports (US crude oil stocks, Cushing OK crude stocks, gasoline
+  stocks, distillate stocks, US crude oil field production, refinery utilization) and EIA Weekly Natural Gas Storage
+  reports (`ngsstats.xls`), normalized to canonical physical units with full provenance.
+partition: market
+grain: [market, commodity, metric, period_end, available_at]
+columns: [market, commodity, metric, period_end, available_at, value, unit, raw_unit, unit_multiplier, agency, source, source_url, doc_hash, extraction_method, extractor_version]
+column_notes:
+  period_end: "Week-ending Friday date covered by the EIA petroleum or natural gas storage report."
+  available_at: "Official EIA publication timestamp (Wednesday 10:30 ET for petroleum, Thursday 10:30 ET for natural gas, converted to UTC ms)."
+  unit: "Canonical physical unit: thousand_barrels | thousand_barrels_per_day | bcf | percent."
+freq: 1w
+time: {column: period_end, kind: reference_period_end, available: "available_at (EIA Wednesday/Thursday 10:30 America/New_York in UTC)", pit_safe: true}
+sources: [eia]
+refresh: {mode: live, command: "dh refresh commodity_fundamentals"}
+nullable_ok: [raw_unit, unit_multiplier, source_url, doc_hash]
+caveats:
+  - "Join strictly on `available_at` (Wednesday/Thursday 10:30 ET release instant), NOT on `period_end` (the preceding Friday)."
+  - "OPEC MOMR and USDA WASDE direct downloads returned HTTP 403 WAF blocks from the build host and are logged in DATA_QUALITY_LOG.md."
+skills: [commodities, macro, point-in-time]
+tags: [eia, crude oil, inventory, natural gas, storage, petroleum, commodities]
+see_also: [future_ohlcv_1d, commodity_positioning_1w, macro_series]

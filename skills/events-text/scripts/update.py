@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download / update the data of the `events-text` skill: central_bank_comms, filings, text_posts.
+"""Download / update the data of the `events-text` skill: central_bank_comms, earnings_events, filings, insider_trades, filing_documents, news_articles, research_reports, text_posts.
 
     python scripts/update.py             incremental: new days, new symbols get full history
     python scripts/update.py --full      rebuild history of these tables

@@ -3,16 +3,25 @@
 Generated from `catalog/sources.yaml`. `auth: key` sources are skipped unless the environment variable is set;
 these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness has.
 
-## `yahoo` - Yahoo Finance (via yfinance)
+## `cboe` - Cboe Global Markets (Volatility Indices & Put/Call Ratios)
 
-- **trust**: aggregator
-- **url**: https://finance.yahoo.com
-- **provides**: Daily OHLCV for stocks, indices, ETFs, FX, futures, crypto; dividends and splits; company info snapshot (sector, market cap, ratios).
-- **cadence**: daily after the close (incomplete current-day bars are dropped)
-- **terms**: Personal / research use only; unofficial API, can change or throttle without notice.
-- **notes**: Quotes of some exchanges are in minor units (GBp, ZAc, ILa); see instruments.currency.
+- **trust**: institutional
+- **url**: https://www.cboe.com/us/indices/
+- **provides**: Daily VIX, VIX9D, VIX3M, VIX6M historical volatility term structure and total/equity/index Put-Call Ratio CSVs.
+- **cadence**: daily
+- **terms**: Public historical index/volume CSVs for research use.
 - **auth**: none
-- **feeds**: `etf_ohlcv_1d`, `index_ohlcv_1d`
+- **feeds**: `options_summary_1d`
+
+## `deribit` - Deribit Public API (Crypto Implied Volatility DVOL)
+
+- **trust**: institutional
+- **url**: https://www.deribit.com
+- **provides**: Daily BTC and ETH Deribit Volatility Index (DVOL) OHLC implied volatility series.
+- **cadence**: daily
+- **terms**: Public market data API; rate limited.
+- **auth**: none
+- **feeds**: `options_summary_1d`
 
 ## `vndirect` - VNDirect finfo / dchart / widata APIs
 
@@ -21,6 +30,17 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **provides**: Vietnam stocks, indices, VN30F1M, financial statements with publication timestamps, ratios, foreign and order flow, shareholders, subsidiaries, capital events, ICB classification.
 - **cadence**: daily; statements when published
 - **terms**: Public endpoints used by the broker's website; research use, no redistribution.
+- **auth**: none
+- **feeds**: `options_summary_1d`, `etf_ohlcv_1d`, `index_ohlcv_1d`
+
+## `yahoo` - Yahoo Finance (via yfinance)
+
+- **trust**: aggregator
+- **url**: https://finance.yahoo.com
+- **provides**: Daily OHLCV for stocks, indices, ETFs, FX, futures, crypto; dividends and splits; company info snapshot (sector, market cap, ratios).
+- **cadence**: daily after the close (incomplete current-day bars are dropped)
+- **terms**: Personal / research use only; unofficial API, can change or throttle without notice.
+- **notes**: Quotes of some exchanges are in minor units (GBp, ZAc, ILa); see instruments.currency.
 - **auth**: none
 - **feeds**: `etf_ohlcv_1d`, `index_ohlcv_1d`
 
@@ -52,7 +72,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **cadence**: snapshot - not refreshed by this repo
 - **terms**: Public notices.
 - **auth**: none
-- **feeds**: `index_membership`
+- **feeds**: `index_membership`, `index_rebalance_events`
 
 ## `wikipedia` - Wikipedia constituent lists
 
@@ -62,7 +82,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **cadence**: on refresh (current membership only; no history)
 - **terms**: CC BY-SA.
 - **auth**: none
-- **feeds**: `index_membership`
+- **feeds**: `index_membership`, `index_rebalance_events`
 
 ## `jpx` - Japan Exchange Group (TOPIX weights, listed issues)
 

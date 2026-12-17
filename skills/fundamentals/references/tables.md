@@ -5,11 +5,53 @@ Explore live: `dh describe <table>`, `dh sample <table>`, `dh sql "select ..."`.
 
 | table | what |
 |---|---|
+| [`earnings_events`](#earnings_events) | Corporate earnings release events (point-in-time) |
 | [`fundamental_concepts`](#fundamental_concepts) | Fundamental concept dictionary |
 | [`fundamental_facts`](#fundamental_facts) | Financial statement facts (long format) |
 | [`fundamental_ratios`](#fundamental_ratios) | Vendor-computed fundamental ratios |
 | [`fundamental_snapshot`](#fundamental_snapshot) | Current valuation/quality snapshot (Yahoo) |
 | [`share_structure`](#share_structure) | Share structure (shares outstanding, free float, foreign holdings; snapshots) |
+| [`filing_documents`](#filing_documents) | Extracted regulatory filing sections (full text) |
+
+## `earnings_events` - Corporate earnings release events (point-in-time)
+
+Point-in-time corporate earnings announcements combining SEC EDGAR 8-K Item 2.02 acceptance timestamps with XBRL
+reported EPS, revenue, and net income for US companies, plus Japan earnings releases (TSE TDnet 決算短信 timestamps, no values), China/Hong Kong earnings disclosures (Eastmoney
+NOTICE_DATE) and Vietnam results announcements (`vietstock_snapshot` / VNDirect).
+
+- **domain / path**: `events/earnings_events`  (partition `market`, frequency `event`)
+- **grain** (unique key): `market, symbol, period_end, available_at`
+- **time**: column `available_at` (publication); available: available_at (exact SEC 8-K acceptance UTC or disclosure timestamp); point-in-time safe: True
+- **refresh**: live - `dh refresh earnings_events`
+- **sources**: `sec_edgar`, `sec_xbrl`, `eastmoney`, `vndirect`, `vietstock_snapshot`, `tdnet`
+- **see also**: `filings`, `fundamental_facts`, `filing_documents`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `symbol` | str |  | Instrument ticker exactly as the vendor serves it (AAPL, 7203.T, ^GSPC, EURUSD=X, BTC-USD, VCB). Unique inside (asset_class, market). |
+| `period_end` | date |  | Fiscal quarter or fiscal year end covered by the earnings release. |
+| `available_at` | datetime |  | UTC timestamp when the earnings release became public (SEC 8-K Item 2.02 acceptance time or exchange disclosure date). |
+| `fiscal_year` | i32 |  | Fiscal year of the period. |
+| `fiscal_period` | str |  | Q1 / Q2 / Q3 / Q4 / FY / H1 / H2 / TTM. |
+| `eps_actual` | f64 | currency per share | Reported actual earnings per share (diluted where available). |
+| `revenue_actual` | f64 | currency | Reported actual revenue in canonical base currency units. |
+| `net_income_actual` | f64 | currency | Reported actual net income in canonical base currency units. |
+| `currency` | str |  | ISO-4217 currency the prices/values are quoted in. |
+| `form` | str |  | Regulatory form type (10-K, 10-Q, 8-K ...). |
+| `accession` | str |  | Regulator filing id (SEC accession number). |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- US rows pair SEC 8-K Item 2.02 (Results of Operations) filing acceptance times with the matching quarter's SEC XBRL EPS/revenue/net income.
+- Japan rows (TDnet) carry the release timestamp and fiscal period only (values null); TDnet keeps ~30 days online, so history accumulates with `dh update earnings_events`. `fiscal_year` is the year in which the fiscal year ends; Japanese Q4 is stored as FY.
+- Actual values are in canonical base currency units (USD, CNY, HKD, VND) and per-share currency for EPS.
+- No consensus analyst estimates are fabricated; only actual reported figures and official release timestamps are stored.
+
+**Checks** (`dh validate`): `available_not_before_period_end`
 
 ## `fundamental_concepts` - Fundamental concept dictionary
 
@@ -44,7 +86,7 @@ a vendor creation timestamp as available_at where plausible - see the point-in-t
 - **grain** (unique key): `market, symbol, concept, period_end, period_start, fiscal_period, basis, accession`
 - **time**: column `period_end` (reference_period_end); available: available_at when present, else period_end + lag (quarter 45d, year 90d); point-in-time safe: us yes; vn only with the lag rule
 - **refresh**: live - `dh refresh fundamental_facts`
-- **sources**: `sec_xbrl`, `vndirect`, `vietstock_snapshot`
+- **sources**: `sec_xbrl`, `vndirect`, `vietstock_snapshot`, `eastmoney`, `yahoo`
 - **see also**: `fundamental_concepts`, `fundamental_snapshot`
 
 | column | type | unit | meaning |
@@ -69,7 +111,8 @@ a vendor creation timestamp as available_at where plausible - see the point-in-t
 - US (SEC): facts without a fiscal period, and facts filed before the period they report (an EDGAR data error), are dropped at download; about 0.01% of rows.
 - Restatements: the same (concept, period_end) can appear in several filings (different accession). For PIT use the latest row with available_at <= t (helper: dh.fundamentals_asof).
 - vn mixes QUARTER (single quarter) and QUARTER2/ANNUAL2 (alternative consolidation basis) and analyst ESTIMATION rows were dropped on import. Keep ONE basis.
-- Units: SEC values in reporting currency units (USD), vn values in VND.
+- cn and hk rows come from Eastmoney financial disclosures (normalized to base CNY/HKD) with reported UPDATE_DATE/NOTICE_DATE as available_at where plausible; jp/gb/de rows come from Yahoo Finance statements with available_at = null (apply 45d quarterly / 90d annual PIT lag).
+- Units: values are in reporting currency base units (USD, VND, CNY, HKD, JPY, GBP, EUR).
 
 **Checks** (`dh validate`): `filing_after_period`; `end_not_before_start`
 
@@ -173,3 +216,39 @@ Sources by priority: SEC (us), SZSE and TWSE/TPEx (official), Eastmoney (cn, hk,
 - market_cap is in the listing currency of `currency` (Yahoo, Eastmoney); quotes of China A shares are CNY.
 
 **Checks** (`dh validate`): `float_not_above_outstanding`; `ratios_in_unit_interval`
+
+## `filing_documents` - Extracted regulatory filing sections (full text)
+
+Structured text sections extracted from official SEC EDGAR HTML filings (8-K Item 2.02 Earnings, Item 1.01 Material
+Agreements, Item 5.02 Officer/Director Changes; 10-K/10-Q Item 1A Risk Factors, Item 7 MD&A, and Debt Footnotes) with
+exact EDGAR acceptance timestamps (`available_at`), raw HTML SHA-256 `doc_hash`, and provenance metadata.
+
+- **domain / path**: `text/filing_documents`  (partition `market`, frequency `event`)
+- **grain** (unique key): `market, accession, section`
+- **time**: column `available_at` (publication); available: available_at (SEC EDGAR acceptance time UTC); point-in-time safe: True
+- **refresh**: live - `dh refresh filing_documents`
+- **sources**: `sec_edgar`
+- **see also**: `filings`, `earnings_events`, `fundamental_facts`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `symbol` | str |  | Instrument ticker exactly as the vendor serves it (AAPL, 7203.T, ^GSPC, EURUSD=X, BTC-USD, VCB). Unique inside (asset_class, market). |
+| `cik` | i64 |  | SEC Central Index Key. |
+| `accession` | str |  | Regulator filing id (SEC accession number). |
+| `form` | str |  | Regulatory form type (10-K, 10-Q, 8-K ...). |
+| `section` | str |  | item_2_02 / item_1_01 / item_5_02 / item_1a_risk_factors / item_7_mda / debt_footnote / body. |
+| `report_date` | date |  | Calendar date stated on the filing/report. |
+| `available_at` | datetime |  | Exact SEC EDGAR acceptance timestamp (UTC ms). |
+| `title` | str |  | Title/headline. |
+| `text` | str |  | Full raw text (body). |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- Raw HTML documents are cached locally under `~/.cache/equitysi-dh/raw/sec_edgar/<doc_hash>.html` (not committed to git) and linked via `doc_hash`.
+- Long sections are trimmed cleanly at 60,000 characters to keep Parquet partitions compact while preserving full narrative substance.
+- Only raw extracted text is stored; sentiment or NLP embeddings belong in consuming research projects.

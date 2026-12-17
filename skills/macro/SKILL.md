@@ -10,9 +10,10 @@ description: Macroeconomic, rates and central-bank data across ~190 countries in
 |---|---|
 | `macro_series` | `(market, series_id, date, value, available_at)` - every macro series of every country, ~5,000 series |
 | `macro_series_meta` | `series_id -> name, topic, frequency, unit, seasonal_adj, lag_days, source, source_code` |
-| `yield_curve_1d` | US Treasury par curve (1M..30Y, since 1990) and real curve (5Y..30Y, since 2003) |
-| `policy_rate_decisions` | Fed decisions: announcement time (UTC), range before/after, bps change |
-| `central_bank_comms` | FOMC statements, minutes, speeches, testimony (full text) |
+| `yield_curve_1d` | Sovereign daily yield curves: US Treasury (nominal/real), Japan MoF JGB (1Y-40Y), Euro-area ECB AAA, UK BoE Gilts, Canada BoC |
+| `macro_release_calendar` | Official BEA and BLS macro release dates and exact publication timestamps (UTC ms) |
+| `policy_rate_decisions` | Fed, ECB, BoE, BoJ, PBoC, and SBV policy rate decisions/changes: announcement time (UTC), rate before/after, bps change |
+| `central_bank_comms` | Fed, ECB, BoE, and BoJ statements, minutes, speeches, press releases (full text) |
 
 Sources: OECD (monthly unemployment rate, CPI inflation y/y and the composite leading indicator for ~50 countries, from 1990), BIS (policy rates, long CPI, residential property prices, effective exchange rates for ~60 countries), World Bank (24 annual indicators for ~190 countries),
 ECB (rates, AAA euro yield curve, M3), Eurostat (HICP, unemployment, GDP, industrial production for EU states), BLS (US CPI/PPI/jobs), NY Fed (SOFR/EFFR),
@@ -69,10 +70,10 @@ Minutes publish 3 weeks after the meeting; speeches are timestamped when posted.
 
 | do | how |
 |---|---|
-| **download / update** (incremental) | `dh update --skill macro` or `python scripts/update.py` (`policy_rate_decisions`, `macro_series`, `yield_curve_1d`); `--full` rebuilds history |
+| **download / update** (incremental) | `dh update --skill macro` or `python scripts/update.py` (`policy_rate_decisions`, `macro_release_calendar`, `macro_series`, `yield_curve_1d`); `--full` rebuilds history |
 | **retrieve** | `dh get <table> --market .. --symbols .. --start .. --out file.csv`, `python scripts/retrieve.py <table> ...`, or `dh.load(...)` in Python |
 | **explain** | [references/tables.md](references/tables.md) (grain, every column, time semantics, caveats, checks), [references/sources.md](references/sources.md) (origin, terms, cadence, credentials), `dh describe <table>` |
 
-Tables: `central_bank_comms`, `policy_rate_decisions`, `commodity_positioning_1w`, `positioning_1w`, `macro_series`, `macro_series_meta`, `yield_curve_1d`.
+Tables: `central_bank_comms`, `policy_rate_decisions`, `commodity_positioning_1w`, `positioning_1w`, `commodity_fundamentals`, `macro_release_calendar`, `macro_series`, `macro_series_meta`, `yield_curve_1d`, `research_reports`.
 Credentials: `DH_FRED_API_KEY` (optional; the source is skipped without it).
 <!-- dh:generated:end -->

@@ -3,7 +3,7 @@
 
     python scripts/retrieve.py capital_events --market us --symbols AAPL --start 2024-01-01
     python scripts/retrieve.py capital_events --limit 20 --out /tmp/x.csv        (.csv or .parquet)
-Tables: capital_events, corporate_actions, equity_ohlcv_1d, classification, classification_nodes, share_structure. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
+Tables: capital_events, insider_trades, investor_flow_1d, short_interest, corporate_actions, equity_ohlcv_1d, classification, classification_nodes, delisting_events, institutional_holdings, share_structure. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
 """
 import shutil
 import subprocess

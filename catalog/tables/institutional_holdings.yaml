@@ -1,0 +1,29 @@
+id: institutional_holdings
+title: Institutional equity holdings (SEC 13F-HR & ETF daily holdings)
+domain: structure
+description: |
+  Point-in-time institutional portfolio holdings parsed directly from official SEC EDGAR Form 13F-HR XML information
+  tables for major institutional investment managers (45-day PIT filing delay captured in `available_at`), plus daily
+  SPDR ETF holdings (`ssga`). Monetary `market_value` is normalized to canonical base USD (`raw_unit` and
+  `unit_multiplier` record SEC's pre-2023 thousands-of-USD vs post-2023 exact-USD reporting convention).
+partition: market
+grain: [market, manager_id, symbol, period_end, available_at]
+columns: [market, manager_id, manager_name, symbol, name, period_end, available_at, shares_held, market_value, currency, put_call, accession, source, source_url, doc_hash, extraction_method, extractor_version, raw_unit, unit_multiplier]
+column_notes:
+  period_end: "Quarter-end holdings date (13F-HR) or ETF holdings valuation date."
+  available_at: "Exact SEC EDGAR 13F-HR acceptance timestamp (UTC ms) or ETF holdings retrieval timestamp."
+  market_value: "Normalized to canonical base USD (1 USD = 1.0); SEC 13F values prior to Jan 2023 were reported in thousands and scaled by 1000."
+freq: event
+time: {column: available_at, kind: publication, available: "available_at (SEC 13F acceptance time UTC, ~45 days after period_end)", pit_safe: true}
+sources: [sec_edgar, ssga]
+refresh: {mode: live, command: "dh refresh institutional_holdings"}
+nullable_ok: [name, shares_held, market_value, put_call, accession, source_url, doc_hash, raw_unit, unit_multiplier]
+checks:
+  - {name: non_negative_holdings, violation: "shares_held < 0 OR market_value < 0", max_frac: 0.0}
+caveats:
+  - "ALWAYS join 13F holdings on `available_at` (filing date, up to 45 days after quarter-end), NEVER on `period_end`."
+  - "SEC 13F XML reports CUSIPs; tickers are mapped where matched to SEC company tickers, otherwise the 9-character CUSIP is retained as `symbol` so no real holding is dropped."
+  - "Multiple sub-manager or share-class rows for the same (manager_id, symbol, period_end, available_at) are aggregated by summing shares_held and market_value."
+skills: [market-structure, equities, point-in-time]
+tags: [13f, institutional, holdings, sec, etf, positioning, pit]
+see_also: [index_weights, share_structure, insider_trades]

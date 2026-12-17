@@ -9,19 +9,22 @@ Explore live: `dh describe <table>`, `dh sample <table>`, `dh sql "select ..."`.
 | [`policy_rate_decisions`](#policy_rate_decisions) | Central-bank policy rate decisions |
 | [`commodity_positioning_1w`](#commodity_positioning_1w) | Commodity futures positioning by trader class (CFTC Disaggregated Futures-Only) |
 | [`positioning_1w`](#positioning_1w) | Futures positioning by trader class (CFTC Traders in Financial Futures) |
+| [`commodity_fundamentals`](#commodity_fundamentals) | Physical commodity supply, demand, and inventory fundamentals |
+| [`macro_release_calendar`](#macro_release_calendar) | Official macroeconomic release calendar and vintages |
 | [`macro_series`](#macro_series) | Macro and cross-sectional time series (long format) |
 | [`macro_series_meta`](#macro_series_meta) | Macro series dictionary |
 | [`yield_curve_1d`](#yield_curve_1d) | Government yield curves (long) |
+| [`research_reports`](#research_reports) | Public institutional macro and market research reports (PDFs) |
 
 ## `central_bank_comms` - Central-bank communications (full text)
 
-FOMC statements, minutes, speeches and testimony of the Federal Reserve with the full text and the UTC release time.
+Central bank statements, minutes, speeches, press releases and testimony across the Federal Reserve (us), ECB (eu), Bank of England (gb), and Bank of Japan (jp) with full text and UTC release times.
 
 - **domain / path**: `events/central_bank_comms`  (partition `market`, frequency `event`)
 - **grain** (unique key): `market, bank, url`
 - **time**: column `available_at` (publication); available: available_at; point-in-time safe: True
 - **refresh**: live - `dh refresh central_bank_comms`
-- **sources**: `federalreserve.gov`
+- **sources**: `federalreserve.gov`, `ecb`, `boe`, `boj`
 - **see also**: `policy_rate_decisions`
 
 | column | type | unit | meaning |
@@ -42,13 +45,13 @@ FOMC statements, minutes, speeches and testimony of the Federal Reserve with the
 
 ## `policy_rate_decisions` - Central-bank policy rate decisions
 
-One row per policy decision with the exact announcement instant (UTC), effective date, and the rate before/after. Currently Fed FOMC.
+One row per policy rate decision or official policy rate change across Fed (us), ECB (eu), Bank of England (gb), Bank of Japan (jp), PBoC (cn), and SBV (vn) with UTC release time, effective date, and rate before/after.
 
 - **domain / path**: `events/policy_rate_decisions`  (partition `market`, frequency `event`)
 - **grain** (unique key): `market, bank, meeting_date`
 - **time**: column `meeting_date` (event); available: available_at (official release instant, UTC); point-in-time safe: True
-- **refresh**: derived - `dh refresh policy_rate_decisions (needs central_bank_comms and macro_series)`
-- **sources**: `federalreserve.gov`, `fred`
+- **refresh**: derived - `dh refresh policy_rate_decisions`
+- **sources**: `federalreserve.gov`, `fred`, `bis`, `boe`
 - **see also**: `central_bank_comms`, `macro_series`
 
 | column | type | unit | meaning |
@@ -149,6 +152,79 @@ release is the following Friday (available_at). Always lag by available_at, neve
 
 **Checks** (`dh validate`): `available_after_date`
 
+## `commodity_fundamentals` - Physical commodity supply, demand, and inventory fundamentals
+
+Official physical commodity inventory, production, and utilization time series parsed from US Energy Information
+Administration (EIA) Weekly Petroleum Status XLS reports (US crude oil stocks, Cushing OK crude stocks, gasoline
+stocks, distillate stocks, US crude oil field production, refinery utilization) and EIA Weekly Natural Gas Storage
+reports (`ngsstats.xls`), normalized to canonical physical units with full provenance.
+
+- **domain / path**: `macro/commodity_fundamentals`  (partition `market`, frequency `1w`)
+- **grain** (unique key): `market, commodity, metric, period_end, available_at`
+- **time**: column `period_end` (reference_period_end); available: available_at (EIA Wednesday/Thursday 10:30 America/New_York in UTC); point-in-time safe: True
+- **refresh**: live - `dh refresh commodity_fundamentals`
+- **sources**: `eia`
+- **see also**: `future_ohlcv_1d`, `commodity_positioning_1w`, `macro_series`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `commodity` | str |  | Commodity name as published by the regulator (CFTC: 'CRUDE OIL, LIGHT SWEET', 'GOLD'). |
+| `metric` | str |  | Physical or fundamental metric name (crude_oil_stocks, cushing_crude_stocks, gasoline_stocks, natural_gas_storage ...). |
+| `period_end` | date |  | Week-ending Friday date covered by the EIA petroleum or natural gas storage report. |
+| `available_at` | datetime |  | Official EIA publication timestamp (Wednesday 10:30 ET for petroleum, Thursday 10:30 ET for natural gas, converted to UTC ms). |
+| `value` | f64 |  | The observation (units in the series meta; see macro_series_meta.unit). |
+| `unit` | str |  | Canonical physical unit: thousand_barrels / thousand_barrels_per_day / bcf / percent. |
+| `raw_unit` | str |  | Original unit or scale reported in the source document before normalization (e.g. usd_million, ty_vnd, percent). |
+| `unit_multiplier` | f64 |  | Multiplicative factor applied to convert the raw reported number into the column's canonical unit (normalized = raw * unit_multiplier). |
+| `agency` | str |  | Issuing statistical agency or authority (BLS, BEA, Eurostat, EIA ...). |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- Join strictly on `available_at` (Wednesday/Thursday 10:30 ET release instant), NOT on `period_end` (the preceding Friday).
+- OPEC MOMR and USDA WASDE direct downloads returned HTTP 403 WAF blocks from the build host and are logged in DATA_QUALITY_LOG.md.
+
+## `macro_release_calendar` - Official macroeconomic release calendar and vintages
+
+Official statistical agency release dates and exact publication times (converted from local agency timezones to UTC
+ms) from the US Bureau of Economic Analysis (BEA: GDP, PCE, International Trade). The source module also tries BLS
+(CPI, Employment Situation, PPI) and the Eurostat Euro-indicators calendar, but both are currently unreachable as
+machine-readable pages (see caveats), so only `market=us` BEA rows are stored.
+
+- **domain / path**: `macro/macro_release_calendar`  (partition `market`, frequency `event`)
+- **grain** (unique key): `market, series_id, period_end, available_at`
+- **time**: column `available_at` (publication); available: available_at (official agency schedule/release UTC); point-in-time safe: True
+- **refresh**: live - `dh refresh macro_release_calendar`
+- **sources**: `bea`, `bls`, `eurostat`
+- **see also**: `macro_series`, `macro_series_meta`, `policy_rate_decisions`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `series_id` | str |  | Hierarchical macro series id: <market>.<topic>.<name>, e.g. us.rate.fed_funds, vn.cpi.index. See macro_series_meta. |
+| `period_end` | date |  | Reference period end covered by the scheduled or published statistical release. |
+| `available_at` | datetime |  | Official agency release timestamp in UTC ms (e.g. 08:30 America/New_York converted to UTC). |
+| `release_name` | str |  | Official title of a macroeconomic statistical release. |
+| `agency` | str |  | Issuing statistical agency or authority (BLS, BEA, Eurostat, EIA ...). |
+| `vintage` | str |  | Vintage label of a statistical release (initial / second / third / revised / scheduled). |
+| `value` | f64 |  | The observation (units in the series meta; see macro_series_meta.unit). |
+| `unit` | str |  | Unit of value (percent, index, usd_bn, vnd_bn, ...). |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- Only releases already published (available_at <= download time) are stored, with the official release timestamp; filter `available_at <= t` for PIT backtests.
+- BLS schedule pages answer HTTP 403 (Access Denied) to automated clients and Eurostat's release calendar is rendered client-side with no static markup or JSON; neither is stored. Logged in DATA_QUALITY_LOG.md.
+- Values are null for schedule-only calendar entries; join with `macro_series` by `series_id` and `period_end`.
+- GSO Vietnam (gso.gov.vn / nso.gov.vn) was unreachable from the build host (connection error) and is logged in DATA_QUALITY_LOG.md.
+
 ## `macro_series` - Macro and cross-sectional time series (long format)
 
 Every macroeconomic / rates / monetary / trade series of every country in ONE long table: (market, series_id, date, value).
@@ -207,13 +283,13 @@ One row per series_id: what it measures, unit, frequency, source and the typical
 
 ## `yield_curve_1d` - Government yield curves (long)
 
-Daily par yield curves by tenor. Currently the official US Treasury nominal (treasury_par) and real (treasury_real) curves.
+Daily sovereign yield curves by tenor across US Treasury (nominal/real), Japan MoF JGB (1Y-40Y), Euro-area ECB AAA sovereign, UK Bank of England gilt, and Canada Bank of Canada benchmarks.
 
 - **domain / path**: `macro/yield_curve_1d`  (partition `market`, frequency `1d`)
 - **grain** (unique key): `market, curve, tenor, date`
-- **time**: column `date` (observation_day); available: published after 15:30 America/New_York of the same day (use next session); point-in-time safe: True
+- **time**: column `date` (observation_day); available: published after local sovereign market close (use next session); point-in-time safe: True
 - **refresh**: live - `dh refresh yield_curve_1d`
-- **sources**: `treasury`
+- **sources**: `treasury`, `mof_jgb`, `ecb`, `boe`, `boc`
 - **see also**: `macro_series`, `index_ohlcv_1d`
 
 | column | type | unit | meaning |
@@ -225,5 +301,43 @@ Daily par yield curves by tenor. Currently the official US Treasury nominal (tre
 | `yield_pct` | f64 | percent | Yield in percent. |
 
 **Caveats**
-- Tenors started at different dates (2M in 2018, 20Y gap 1987-1993). Check per tenor.
-- Par yields, not zero-coupon.
+- Tenors started at different dates (US 2M in 2018, 20Y gap 1987-1993; JGB 40Y in 2007). Check per market and tenor.
+- Curve conventions vary by issuer: US Treasury and JGB are par yields; ECB AAA is Svensson spot/zero-coupon; BoE and BoC are benchmark par yields.
+
+## `research_reports` - Public institutional macro and market research reports (PDFs)
+
+Public macroeconomics and financial research reports downloaded from World Bank Documents & Reports (Policy Research
+Working Papers, Commodity Markets Outlooks) and Bank for International Settlements (BIS Working Papers), with text
+extracted locally from real PDFs via `pypdf`, raw PDFs cached under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`,
+and normalized publication dates and provenance.
+
+- **domain / path**: `text/research_reports`  (partition `source`, frequency `event`)
+- **grain** (unique key): `source, report_id`
+- **time**: column `available_at` (publication); available: available_at (official publication date/time UTC); point-in-time safe: True
+- **refresh**: live - `dh refresh research_reports`
+- **sources**: `worldbank_docs`, `bis`
+- **see also**: `news_articles`, `central_bank_comms`, `filing_documents`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `report_id` | str |  | Unique report identifier within a research report source. |
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `date` | date |  | Observation date: the local exchange session date for prices, the reference period end for macro series. |
+| `available_at` | datetime |  | UTC instant the row became publicly known. Filter available_at <= t to be point-in-time safe. Null = unknown. |
+| `title` | str |  | Title/headline. |
+| `author` | str |  | Author handle. |
+| `doc_type` | str |  | statement / minutes / speech / testimony / press_release ... |
+| `summary` | str |  | Structured summary or abstract of a news article or research report. |
+| `text` | str |  | Full raw text (body). |
+| `page_count` | i32 |  | Number of pages parsed from the PDF. |
+| `url` | str |  | Canonical URL of the document / filing / post. |
+| `lang` | str |  | Language code if known. |
+| `tags` | str |  | Comma-separated tags/hashtags/matched queries. |
+| `doc_hash` | str |  | SHA-256 hex digest of the downloaded PDF cached in `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- Extracted PDF text is trimmed cleanly at 60,000 characters per report so Parquet partitions remain compact; the complete raw PDF is cached locally by `doc_hash`.
+- Private sell-side broker research PDFs behind paywalls/logins are excluded; only free public institutional reports are ingested.

@@ -1,0 +1,28 @@
+id: insider_trades
+title: Insider trading disclosures (SEC Form 4)
+domain: events
+description: |
+  Structured insider open-market purchases, sales, awards, and option exercises parsed directly from official SEC EDGAR
+  Form 4 XML filings with exact EDGAR acceptance timestamps (`available_at`), transaction codes, share counts, prices,
+  and post-transaction beneficial ownership.
+partition: market
+grain: [market, symbol, filing_id, line_id]
+columns: [market, symbol, filing_id, line_id, date, available_at, cik, insider_name, insider_title, transaction_code, action, number_of_shares, price, transaction_value, currency, shares_after, is_direct, source, source_url, doc_hash, extraction_method, extractor_version]
+column_notes:
+  date: "Transaction date reported inside the Form 4 XML."
+  available_at: "Exact SEC EDGAR filing acceptance timestamp (UTC, ms) — the point-in-time key."
+  action: "BUY | SELL | AWARD | EXERCISE | OTHER derived from Form 4 transactionCode."
+freq: event
+time: {column: available_at, kind: publication, available: "available_at (SEC EDGAR acceptance time, UTC)", pit_safe: true}
+sources: [sec_edgar]
+refresh: {mode: live, command: "dh refresh insider_trades"}
+nullable_ok: [date, cik, insider_title, price, transaction_value, shares_after, is_direct, source_url, doc_hash]
+checks:
+  - {name: non_negative_shares, violation: "number_of_shares < 0", max_frac: 0.0}
+caveats:
+  - "Join strictly on `available_at` (SEC filing acceptance time), never on transaction `date` (Form 4 allows up to 2 business days to file)."
+  - "Transaction price can be null for equity grants, gifts, or conversions (codes A, G, M, F)."
+  - "HKEX SDI, UK RNS, and Vietnamese insider filings lack unauthenticated bulk XML APIs and are documented in DATA_QUALITY_LOG.md."
+skills: [events-text, equities, point-in-time]
+tags: [insider, form 4, sec, edgar, ownership, alpha]
+see_also: [filings, institutional_holdings, ownership_holders]

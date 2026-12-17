@@ -1,0 +1,25 @@
+id: research_reports
+title: Public institutional macro and market research reports (PDFs)
+domain: text
+description: |
+  Public macroeconomics and financial research reports downloaded from World Bank Documents & Reports (Policy Research
+  Working Papers, Commodity Markets Outlooks) and Bank for International Settlements (BIS Working Papers), with text
+  extracted locally from real PDFs via `pypdf`, raw PDFs cached under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`,
+  and normalized publication dates and provenance.
+partition: source
+grain: [source, report_id]
+columns: [source, report_id, market, date, available_at, title, author, doc_type, summary, text, page_count, url, lang, tags, doc_hash, extraction_method, extractor_version]
+column_notes:
+  doc_hash: "SHA-256 hex digest of the downloaded PDF cached in `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`."
+  page_count: "Number of pages parsed from the PDF."
+freq: event
+time: {column: available_at, kind: publication, available: "available_at (official publication date/time UTC)", pit_safe: true}
+sources: [worldbank_docs, bis]
+refresh: {mode: live, command: "dh refresh research_reports"}
+nullable_ok: [market, author, doc_type, summary, text, page_count, url, lang, tags, doc_hash]
+caveats:
+  - "Extracted PDF text is trimmed cleanly at 60,000 characters per report so Parquet partitions remain compact; the complete raw PDF is cached locally by `doc_hash`."
+  - "Private sell-side broker research PDFs behind paywalls/logins are excluded; only free public institutional reports are ingested."
+skills: [events-text, macro]
+tags: [research reports, pdf, world bank, bis, working papers, macro, nlp]
+see_also: [news_articles, central_bank_comms, filing_documents]

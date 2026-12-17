@@ -14,7 +14,7 @@ caveats:
   - "Current classification only - companies change industry; no history. Do not use it to rebuild past sector weights without a caveat."
 nullable_ok: [name_local]
 fks:
-  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'"}
+  - {cols: [market, symbol], ref: instruments, ref_cols: [market, symbol], where: "asset_class = 'equity'", max_frac: 0.01}
 skills: [market-structure, equities, vietnam-market]
 tags: [sector, industry, icb, gics]
 see_also: [classification_nodes, instruments]

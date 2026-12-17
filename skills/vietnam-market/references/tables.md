@@ -122,7 +122,7 @@ a vendor creation timestamp as available_at where plausible - see the point-in-t
 - **grain** (unique key): `market, symbol, concept, period_end, period_start, fiscal_period, basis, accession`
 - **time**: column `period_end` (reference_period_end); available: available_at when present, else period_end + lag (quarter 45d, year 90d); point-in-time safe: us yes; vn only with the lag rule
 - **refresh**: live - `dh refresh fundamental_facts`
-- **sources**: `sec_xbrl`, `vndirect`, `vietstock_snapshot`
+- **sources**: `sec_xbrl`, `vndirect`, `vietstock_snapshot`, `eastmoney`, `yahoo`
 - **see also**: `fundamental_concepts`, `fundamental_snapshot`
 
 | column | type | unit | meaning |
@@ -147,7 +147,8 @@ a vendor creation timestamp as available_at where plausible - see the point-in-t
 - US (SEC): facts without a fiscal period, and facts filed before the period they report (an EDGAR data error), are dropped at download; about 0.01% of rows.
 - Restatements: the same (concept, period_end) can appear in several filings (different accession). For PIT use the latest row with available_at <= t (helper: dh.fundamentals_asof).
 - vn mixes QUARTER (single quarter) and QUARTER2/ANNUAL2 (alternative consolidation basis) and analyst ESTIMATION rows were dropped on import. Keep ONE basis.
-- Units: SEC values in reporting currency units (USD), vn values in VND.
+- cn and hk rows come from Eastmoney financial disclosures (normalized to base CNY/HKD) with reported UPDATE_DATE/NOTICE_DATE as available_at where plausible; jp/gb/de rows come from Yahoo Finance statements with available_at = null (apply 45d quarterly / 90d annual PIT lag).
+- Units: values are in reporting currency base units (USD, VND, CNY, HKD, JPY, GBP, EUR).
 
 **Checks** (`dh validate`): `filing_after_period`; `end_not_before_start`
 

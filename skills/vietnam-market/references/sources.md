@@ -33,6 +33,28 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **auth**: none
 - **feeds**: `fundamental_facts`
 
+## `eastmoney` - Eastmoney quote lists (push2)
+
+- **trust**: aggregator
+- **url**: https://push2.eastmoney.com
+- **provides**: Total shares, tradable shares, market cap and industry of every stock listed in China A, Hong Kong and the US.
+- **cadence**: real time
+- **terms**: Public website API; research use only, can change without notice.
+- **notes**: Chinese labels; tradable shares for US and some HK names equal total shares (no float concept).
+- **auth**: none
+- **feeds**: `fundamental_facts`, `classification`
+
+## `yahoo` - Yahoo Finance (via yfinance)
+
+- **trust**: aggregator
+- **url**: https://finance.yahoo.com
+- **provides**: Daily OHLCV for stocks, indices, ETFs, FX, futures, crypto; dividends and splits; company info snapshot (sector, market cap, ratios).
+- **cadence**: daily after the close (incomplete current-day bars are dropped)
+- **terms**: Personal / research use only; unofficial API, can change or throttle without notice.
+- **notes**: Quotes of some exchanges are in minor units (GBp, ZAc, ILa); see instruments.currency.
+- **auth**: none
+- **feeds**: `fundamental_facts`, `equity_ohlcv_1d`, `future_ohlcv_1d`, `index_ohlcv_1d`, `classification`
+
 ## `fred` - St. Louis Fed FRED API
 
 - **trust**: official
@@ -187,17 +209,6 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **auth**: none
 - **feeds**: `equity_ohlcv_1d`
 
-## `yahoo` - Yahoo Finance (via yfinance)
-
-- **trust**: aggregator
-- **url**: https://finance.yahoo.com
-- **provides**: Daily OHLCV for stocks, indices, ETFs, FX, futures, crypto; dividends and splits; company info snapshot (sector, market cap, ratios).
-- **cadence**: daily after the close (incomplete current-day bars are dropped)
-- **terms**: Personal / research use only; unofficial API, can change or throttle without notice.
-- **notes**: Quotes of some exchanges are in minor units (GBp, ZAc, ILa); see instruments.currency.
-- **auth**: none
-- **feeds**: `equity_ohlcv_1d`, `future_ohlcv_1d`, `index_ohlcv_1d`, `classification`
-
 ## `wikipedia` - Wikipedia constituent lists
 
 - **trust**: community
@@ -279,17 +290,6 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **terms**: Public website API of the exchange and index owner; research use, can change without notice.
 - **auth**: none
 - **feeds**: `classification`, `index_membership`
-
-## `eastmoney` - Eastmoney quote lists (push2)
-
-- **trust**: aggregator
-- **url**: https://push2.eastmoney.com
-- **provides**: Total shares, tradable shares, market cap and industry of every stock listed in China A, Hong Kong and the US.
-- **cadence**: real time
-- **terms**: Public website API; research use only, can change without notice.
-- **notes**: Chinese labels; tradable shares for US and some HK names equal total shares (no float concept).
-- **auth**: none
-- **feeds**: `classification`
 
 ## `wiseindex` - WiseIndex / FnGuide (WICS sector indices)
 

@@ -66,10 +66,10 @@ dh update classification
 
 | do | how |
 |---|---|
-| **download / update** (incremental) | `dh update --skill market-structure` or `python scripts/update.py` (`classification`, `index_membership`, `index_weights`, `share_structure`); `--full` rebuilds history |
+| **download / update** (incremental) | `dh update --skill market-structure` or `python scripts/update.py` (`classification`, `index_membership`, `index_rebalance_events`, `index_weights`, `institutional_holdings`, `share_structure`); `--full` rebuilds history |
 | **retrieve** | `dh get <table> --market .. --symbols .. --start .. --out file.csv`, `python scripts/retrieve.py <table> ...`, or `dh.load(...)` in Python |
 | **explain** | [references/tables.md](references/tables.md) (grain, every column, time semantics, caveats, checks), [references/sources.md](references/sources.md) (origin, terms, cadence, credentials), `dh describe <table>` |
 
-Tables: `foreign_flow_1d`, `classification`, `index_membership`, `index_weights`, `free_float`, `share_structure`.
+Tables: `foreign_flow_1d`, `investor_flow_1d`, `short_interest`, `classification`, `delisting_events`, `index_membership`, `index_rebalance_events`, `index_weights`, `free_float`, `institutional_holdings`, `share_structure`.
 Credentials: `DH_SEC_CONTACT` (optional; the source is skipped without it).
 <!-- dh:generated:end -->

@@ -17,13 +17,14 @@ column_notes:
   revised_at: "vn: vendor modifiedDate. A value with revised_at > available_at was restated; the stored value is the LATEST vintage."
 freq: event
 time: {column: period_end, kind: reference_period_end, available: "available_at when present, else period_end + lag (quarter 45d, year 90d)", pit_safe: "us yes; vn only with the lag rule"}
-sources: [sec_xbrl, vndirect, vietstock_snapshot]
+sources: [sec_xbrl, vndirect, vietstock_snapshot, eastmoney, yahoo]
 refresh: {mode: live, command: "dh refresh fundamental_facts"}
 caveats:
   - "US (SEC): facts without a fiscal period, and facts filed before the period they report (an EDGAR data error), are dropped at download; about 0.01% of rows."
   - "Restatements: the same (concept, period_end) can appear in several filings (different accession). For PIT use the latest row with available_at <= t (helper: dh.fundamentals_asof)."
   - "vn mixes QUARTER (single quarter) and QUARTER2/ANNUAL2 (alternative consolidation basis) and analyst ESTIMATION rows were dropped on import. Keep ONE basis."
-  - "Units: SEC values in reporting currency units (USD), vn values in VND."
+  - "cn and hk rows come from Eastmoney financial disclosures (normalized to base CNY/HKD) with reported UPDATE_DATE/NOTICE_DATE as available_at where plausible; jp/gb/de rows come from Yahoo Finance statements with available_at = null (apply 45d quarterly / 90d annual PIT lag)."
+  - "Units: values are in reporting currency base units (USD, VND, CNY, HKD, JPY, GBP, EUR)."
 nullable_ok: [available_at, filed_at, revised_at, form, accession, period_start]
 checks:
   - {name: filing_after_period, violation: "filed_at IS NOT NULL AND filed_at::DATE < period_end", max_frac: 0.001}

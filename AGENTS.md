@@ -11,7 +11,7 @@
 | oh-my-pi (omp) | `/skill:manager` | `/skill:<skill>` |
 | Hermes, OpenCode, Gemini CLI, Cursor, ... (any skills directory) | `dh` | `dh-<skill>` |
 
-Start with **`/dh:manager`** (it manages and routes to every other skill). Core skills: `manager` `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest`.
+Start with **`/dh:manager`** (it manages and routes to every other skill). Core skills: `manager` `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest` `extract`.
 Data skills (each one downloads, retrieves and explains its tables - `scripts/` + `references/`): `equities` `indices-etf-factors` `market-structure`
 `commodities` `fx-crypto` `macro` `fundamentals` `vietnam-market` `events-text`.
 
@@ -41,6 +41,7 @@ courtesy contact for SEC), and `DH_HOST` / `DH_PORT` for where `dh web` listens 
 ## Layout
 ```
 catalog/columns.yaml        the column dictionary (name, type, meaning)
+catalog/normalization.yaml  multimedia (PDF/HTML/XLSX) normalization and provenance contract
 catalog/tables/*.yaml       one spec per table: grain, columns, time semantics, caveats, checks, foreign keys, skills
 catalog/sources.yaml        where each source's data comes from (url, terms, cadence, credentials)
 catalog/universes/*.yaml    editable symbol lists (ETFs, indices, FX, futures, crypto, curated equities, FRED series)
@@ -50,7 +51,7 @@ catalog/watchlist.yaml      headline series of `dh watch` and the dashboard home
 src/data_harness/           store (read/write), catalog (find/describe), pit (as-of joins), validate, refresh (jobs), updater + progress (dh update: plan, percent, job files, lock), install, sources/*, build/*, cli,
                             api (read-only JSON endpoints, `dh api` / `dh web`), explore (terminal views), tui (`dh tui`), webstack (`dh web`)
 web/                        Next.js dashboard: a client of `dh api` only (never reads Parquet, never writes); Dockerfile + docker-compose.yml at the root
-~/.cache/equitysi-dh/       data/<domain>/<table>/<partition>=<value>/part.parquet (zstd, hive), cache/, stats.json
+~/.cache/equitysi-dh/       data/<domain>/<table>/<partition>=<value>/part.parquet (zstd, hive), cache/, raw/<source>/<doc_hash>.<ext>, stats.json
 docs/                       COVERAGE.md (generated), DATA_QUALITY_LOG.md, USING_FROM_PROJECTS.md, SNAPSHOT.md (shipping the data in git), DASHBOARD.md (web, JSON API, Docker), TUI.md, UPDATING.md (dh update, the dashboard button, the TUI window)
 tests/                      pytest (unit on temp lakes + integration on the real lake)
 ```
@@ -65,6 +66,7 @@ dh api ENDPOINT ['{"k":"v"}']   dh web [--api] [--dev]                          
 dh update [DATASET|SKILL ...] [--only vn,yahoo] [--full] [--plan|--list|--detach|--follow|--status|--cancel|--json]   # download latest data, progress bar; `dh refresh` = same (docs/UPDATING.md)
 dh update market-structure   |   dh update index_weights --only cn,jp   # weights, float, official sectors (skills/market-structure)
 dh validate [T...]                                                                  # quality gate
+dh ingest-staged T FILE [--raw-unit U] [--tz TZ] [--dry-run]                        # normalize and ingest staged JSONL/CSV/Parquet via schema gate
 dh stats && dh coverage --write   dh skills generate                                # derived files
 dh install [--agent claude,codex] [--no-data]   dh uninstall [--yes] [--keep-data]  # packaging
 dh snapshot [--info]   dh restore [--force]                                         # data snapshot kept in git (chunks < 90 MB)

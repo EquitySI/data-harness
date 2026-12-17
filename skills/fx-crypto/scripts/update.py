@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download / update the data of the `fx-crypto` skill: crypto_funding_8h, crypto_ohlcv_1d, fx_ohlcv_1d.
+"""Download / update the data of the `fx-crypto` skill: crypto_derivatives_1d, crypto_funding_8h, crypto_ohlcv_1d, fx_ohlcv_1d.
 
     python scripts/update.py             incremental: new days, new symbols get full history
     python scripts/update.py --full      rebuild history of these tables

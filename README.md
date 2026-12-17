@@ -12,7 +12,7 @@ download, reshape or document data themselves.
 | **Also** | indices, ETFs, FX, crypto, fundamentals (every US-listed company from SEC filings), flows, filings, central-bank text |
 | **Market structure** | for vn, cn, us, eu, kr, jp, sg, hk, tw: index constituents and weights (TOPIX, Nikkei 225, CSI 300/500/1000, S&P 500/400/600, Dow, ...), shares outstanding and free float, foreign ownership, the exchanges' own sector classification |
 | **Research events & positioning** | PIT index rebalances and delistings, insider trades (Form 4), earnings releases, macro release calendar, 13F holdings, short interest, investor flows, options / crypto-derivatives summaries, extracted filing sections, official news and public research reports; every extracted row carries `source_url`, `doc_hash`, `extraction_method` |
-| **Size** | 51 tables, 174 million rows, 2.2 GB of Parquet - and it ships with the repository, so `make install` has data in seconds |
+| **Size** | 51 tables, 180 million rows, 2.2 GB of Parquet (data to 2026-12-17) - and it ships with the repository, so `make install` has data in seconds |
 
 Live numbers per table: [docs/COVERAGE.md](docs/COVERAGE.md). What was wrong and repaired: [docs/DATA_QUALITY_LOG.md](docs/DATA_QUALITY_LOG.md).
 

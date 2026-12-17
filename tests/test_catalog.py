@@ -38,3 +38,21 @@ def test_every_table_is_documented_in_catalog_skill():
     text = (ROOT / "skills" / "catalog" / "SKILL.md").read_text()
     for t in all_specs():
         assert f"`{t}`" in text, f"{t} missing from skills/catalog/SKILL.md"
+
+
+def test_extraction_methods_are_documented_and_pdf_specs_name_the_pipeline():
+    import yaml
+
+    from data_harness.normalize import allowed_extraction_methods
+
+    methods = allowed_extraction_methods()
+    assert {"anymd_pdf", "agent_pdf_vision", "agent_browser", "pdf_parser", "agent_pdf"} <= methods
+    desc = column_dictionary()["extraction_method"].desc
+    for m in methods - {"agent_pdf"}:
+        assert m in desc, f"extraction_method '{m}' not described in catalog/columns.yaml"
+    rr = all_specs()["research_reports"].raw
+    assert "pypdf" not in rr["description"] and "anymd" in rr["description"] and "vision" in rr["description"]
+    sources = yaml.safe_load((ROOT / "catalog" / "sources.yaml").read_text())
+    for t in ("research_reports", "commodity_fundamentals", "central_bank_comms", "macro_release_calendar"):
+        for src in all_specs()[t].raw["sources"]:
+            assert src in sources and sources[src].get("trust"), f"{t}: source {src} missing or without trust tier"

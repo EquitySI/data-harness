@@ -7,38 +7,48 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 - **trust**: official
 - **url**: https://www.federalreserve.gov
-- **provides**: FOMC statements and other communications (JSON feeds), policy-rate decisions parsed from statement text.
+- **provides**: FOMC statements and other communications (JSON feeds), policy-rate decisions parsed from statement text; FEDS working papers (PDF, RSS) for research_reports.
 - **cadence**: per meeting
 - **terms**: US public domain.
 - **auth**: none
-- **feeds**: `central_bank_comms`, `policy_rate_decisions`
+- **feeds**: `central_bank_comms`, `policy_rate_decisions`, `research_reports`
 
 ## `ecb` - ECB Data Portal
 
 - **trust**: official
 - **url**: https://data-api.ecb.europa.eu
-- **provides**: Euro-area rates, money supply, HICP, exchange rates.
+- **provides**: Euro-area rates, money supply, HICP, exchange rates; ECB Working Paper Series (PDF, RSS) for research_reports.
 - **cadence**: daily-monthly
 - **terms**: ECB reuse policy (attribution).
 - **auth**: none
-- **feeds**: `central_bank_comms`, `macro_series`, `macro_series_meta`, `yield_curve_1d`
+- **feeds**: `central_bank_comms`, `macro_series`, `macro_series_meta`, `yield_curve_1d`, `research_reports`
 
 ## `boe` - Bank of England IADB
 
 - **trust**: official
 - **url**: https://www.bankofengland.co.uk/boeapps/database
-- **provides**: Bank Rate, gilt yields, SONIA.
+- **provides**: Bank Rate, gilt yields, SONIA; Staff Working Papers (PDF, publications RSS) for research_reports.
 - **cadence**: daily
 - **terms**: BoE terms.
 - **auth**: none
-- **feeds**: `central_bank_comms`, `policy_rate_decisions`, `macro_series`, `macro_series_meta`, `yield_curve_1d`
+- **feeds**: `central_bank_comms`, `policy_rate_decisions`, `macro_series`, `macro_series_meta`, `yield_curve_1d`, `research_reports`
 
 ## `boj` - Bank of Japan (What's New & Monetary Policy)
 
 - **trust**: official
 - **url**: https://www.boj.or.jp/en/
-- **provides**: Official Bank of Japan announcements, monetary policy releases, and speeches RSS.
+- **provides**: Official Bank of Japan announcements, monetary policy releases, and speeches RSS; Working Papers and BOJ Reviews (PDF) for research_reports.
 - **cadence**: per release / meeting
+- **terms**: Public central bank releases.
+- **auth**: none
+- **feeds**: `central_bank_comms`, `research_reports`
+
+## `sbv` - State Bank of Vietnam (Ngân hàng Nhà nước Việt Nam) portal
+
+- **trust**: official
+- **url**: https://sbv.gov.vn/vi/thong-cao-bao-chi
+- **provides**: Press releases (Thông cáo báo chí) with attached PDFs, including the weekly foreign-exchange and interbank market review.
+- **cadence**: weekly / per release
 - **terms**: Public central bank releases.
 - **auth**: none
 - **feeds**: `central_bank_comms`
@@ -58,7 +68,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 - **trust**: official
 - **url**: https://data.bis.org
-- **provides**: Policy rates, effective exchange rates, credit to the private sector, property prices, debt service ratios, cross-border banking.
+- **provides**: Policy rates, effective exchange rates, credit to the private sector, property prices, debt service ratios, cross-border banking; BIS Working Papers (PDF, RSS) for research_reports.
 - **cadence**: monthly / quarterly
 - **terms**: BIS terms of use (attribution).
 - **auth**: none
@@ -81,6 +91,16 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **provides**: Official weekly US crude oil stocks, Cushing OK stocks, gasoline/distillate inventories, US crude production, refinery utilization, and weekly natural gas storage XLS reports.
 - **cadence**: weekly (Wednesdays 10:30 ET petroleum, Thursdays 10:30 ET natural gas)
 - **terms**: US public domain.
+- **auth**: none
+- **feeds**: `commodity_fundamentals`
+
+## `usda_wasde` - USDA World Agricultural Supply and Demand Estimates (WASDE) via ESMIS
+
+- **trust**: official
+- **url**: https://esmis.nal.usda.gov/publication/world-agricultural-supply-and-demand-estimates
+- **provides**: Monthly WASDE PDF reports; US wheat, corn and soybean supply and use tables (million bushels) read through pdf_preprocess + anymd and checked against a vision reading of the page images.
+- **cadence**: monthly (around the 10th, 12:00 America/New_York)
+- **terms**: US government work, public domain.
 - **auth**: none
 - **feeds**: `commodity_fundamentals`
 
@@ -108,7 +128,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 - **trust**: official
 - **url**: https://ec.europa.eu/eurostat
-- **provides**: Euro-area and EU country GDP, HICP, unemployment, industrial production.
+- **provides**: Euro-area and EU country GDP, HICP, unemployment, industrial production; the Euro-indicators release calendar (JSON feed /eurostat/o/calendars/eventsJson).
 - **cadence**: monthly / quarterly
 - **terms**: CC BY 4.0.
 - **auth**: none

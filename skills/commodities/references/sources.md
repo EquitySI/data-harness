@@ -23,6 +23,16 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **auth**: none
 - **feeds**: `commodity_fundamentals`
 
+## `usda_wasde` - USDA World Agricultural Supply and Demand Estimates (WASDE) via ESMIS
+
+- **trust**: official
+- **url**: https://esmis.nal.usda.gov/publication/world-agricultural-supply-and-demand-estimates
+- **provides**: Monthly WASDE PDF reports; US wheat, corn and soybean supply and use tables (million bushels) read through pdf_preprocess + anymd and checked against a vision reading of the page images.
+- **cadence**: monthly (around the 10th, 12:00 America/New_York)
+- **terms**: US government work, public domain.
+- **auth**: none
+- **feeds**: `commodity_fundamentals`
+
 ## `yahoo` - Yahoo Finance (via yfinance)
 
 - **trust**: aggregator

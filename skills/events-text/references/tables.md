@@ -16,13 +16,13 @@ Explore live: `dh describe <table>`, `dh sample <table>`, `dh sql "select ..."`.
 
 ## `central_bank_comms` - Central-bank communications (full text)
 
-Central bank statements, minutes, speeches, press releases and testimony across the Federal Reserve (us), ECB (eu), Bank of England (gb), and Bank of Japan (jp) with full text and UTC release times.
+Central bank statements, minutes, speeches, press releases and testimony across the Federal Reserve (us), ECB (eu), Bank of England (gb), Bank of Japan (jp) and State Bank of Vietnam (vn; Vietnamese press releases whose attached PDF is read through pdf_preprocess + anymd) with full text and UTC release times.
 
 - **domain / path**: `events/central_bank_comms`  (partition `market`, frequency `event`)
 - **grain** (unique key): `market, bank, url`
 - **time**: column `available_at` (publication); available: available_at; point-in-time safe: True
 - **refresh**: live - `dh refresh central_bank_comms`
-- **sources**: `federalreserve.gov`, `ecb`, `boe`, `boj`
+- **sources**: `federalreserve.gov`, `ecb`, `boe`, `boj`, `sbv`
 - **see also**: `policy_rate_decisions`
 
 | column | type | unit | meaning |
@@ -40,6 +40,7 @@ Central bank statements, minutes, speeches, press releases and testimony across 
 **Caveats**
 - Minutes are published 3 weeks after the meeting; the meeting date is NOT available_at.
 - Speeches are often scheduled: available_at is the posting time, not the delivery time, and can lag it.
+- SBV (vn) prints only the publication date: available_at is 23:59:59 Asia/Ho_Chi_Minh of that day (conservative). The text is the anymd Markdown of the attached PDF (first 8 pages), in Vietnamese; when the PDF cannot be read the title is the text. sbv.gov.vn sits behind an F5 WAF that answers 'Request Rejected' to document downloads after a few requests, so most SBV rows carry only the title; the WAF is not bypassed (DATA_QUALITY_LOG.md).
 
 ## `earnings_events` - Corporate earnings release events (point-in-time)
 
@@ -70,7 +71,7 @@ NOTICE_DATE) and Vietnam results announcements (`vietstock_snapshot` / VNDirect)
 | `accession` | str |  | Regulator filing id (SEC accession number). |
 | `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
 | `source_url` | str |  | URL of the page/document the row was extracted from. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / xlsx_parser / agent_html / agent_browser (JS-rendered public page via agent-browser) / pdf_parser (PDF text layer, pypdf fallback) / anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) / agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**
@@ -143,7 +144,7 @@ and post-transaction beneficial ownership.
 | `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
 | `source_url` | str |  | URL of the page/document the row was extracted from. |
 | `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / xlsx_parser / agent_html / agent_browser (JS-rendered public page via agent-browser) / pdf_parser (PDF text layer, pypdf fallback) / anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) / agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**
@@ -156,7 +157,8 @@ and post-transaction beneficial ownership.
 ## `filing_documents` - Extracted regulatory filing sections (full text)
 
 Structured text sections extracted from official SEC EDGAR HTML filings (8-K Item 2.02 Earnings, Item 1.01 Material
-Agreements, Item 5.02 Officer/Director Changes; 10-K/10-Q Item 1A Risk Factors, Item 7 MD&A, and Debt Footnotes) with
+Agreements, Item 5.02 Officer/Director Changes; the latest 10-K (Item 1A Risk Factors, Item 7 MD&A, Debt Footnote) and
+10-Q (Item 1A, Part I Item 2 MD&A, Debt Footnote) of 40 large US issuers) with
 exact EDGAR acceptance timestamps (`available_at`), raw HTML SHA-256 `doc_hash`, and provenance metadata.
 
 - **domain / path**: `text/filing_documents`  (partition `market`, frequency `event`)
@@ -173,7 +175,7 @@ exact EDGAR acceptance timestamps (`available_at`), raw HTML SHA-256 `doc_hash`,
 | `cik` | i64 |  | SEC Central Index Key. |
 | `accession` | str |  | Regulator filing id (SEC accession number). |
 | `form` | str |  | Regulatory form type (10-K, 10-Q, 8-K ...). |
-| `section` | str |  | item_2_02 / item_1_01 / item_5_02 / item_1a_risk_factors / item_7_mda / debt_footnote / body. |
+| `section` | str |  | item_2_02 / item_1_01 / item_5_02 / item_1a_risk_factors / item_7_mda (10-K) / item_2_mda (10-Q) / debt_footnote / body. |
 | `report_date` | date |  | Calendar date stated on the filing/report. |
 | `available_at` | datetime |  | Exact SEC EDGAR acceptance timestamp (UTC ms). |
 | `title` | str |  | Title/headline. |
@@ -181,7 +183,7 @@ exact EDGAR acceptance timestamps (`available_at`), raw HTML SHA-256 `doc_hash`,
 | `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
 | `source_url` | str |  | URL of the page/document the row was extracted from. |
 | `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / xlsx_parser / agent_html / agent_browser (JS-rendered public page via agent-browser) / pdf_parser (PDF text layer, pypdf fallback) / anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) / agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**
@@ -216,7 +218,7 @@ What's New, and VNDirect Vietnam market news, with UTC publication timestamps an
 | `lang` | str |  | Language code if known. |
 | `tags` | str |  | Comma-separated tags/hashtags/matched queries. |
 | `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / xlsx_parser / agent_html / agent_browser (JS-rendered public page via agent-browser) / pdf_parser (PDF text layer, pypdf fallback) / anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) / agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**
@@ -225,41 +227,47 @@ What's New, and VNDirect Vietnam market news, with UTC publication timestamps an
 
 ## `research_reports` - Public institutional macro and market research reports (PDFs)
 
-Public macroeconomics and financial research reports downloaded from World Bank Documents & Reports (Policy Research
-Working Papers, Commodity Markets Outlooks) and Bank for International Settlements (BIS Working Papers), with text
-extracted locally from real PDFs via `pypdf`, raw PDFs cached under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`,
-and normalized publication dates and provenance.
+Public macroeconomic and financial research papers published as PDFs by the World Bank (Policy Research Working Papers,
+Documents & Reports API), the Bank for International Settlements (BIS Working Papers), the Federal Reserve Board (FEDS),
+the European Central Bank (Working Paper Series), the Bank of England (Staff Working Papers) and the Bank of Japan
+(Working Papers, BOJ Reviews). Every PDF is cached under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf` and read
+with `pdf_preprocess` (Tesseract OSD turns each page upright, pages rendered at 300 DPI) followed by `anymd` Markdown
+(`/dh:pdf-understand`). Rows whose title block (series, number, title, date) was also read by a vision model from the
+upright page image and agreed with the Markdown under `dh pdf-check` carry `extraction_method = agent_pdf_vision`.
 
 - **domain / path**: `text/research_reports`  (partition `source`, frequency `event`)
 - **grain** (unique key): `source, report_id`
-- **time**: column `available_at` (publication); available: available_at (official publication date/time UTC); point-in-time safe: True
+- **time**: column `available_at` (publication); available: available_at (official publication date/time UTC from the publisher's feed or API); point-in-time safe: True
 - **refresh**: live - `dh refresh research_reports`
-- **sources**: `worldbank_docs`, `bis`
+- **sources**: `worldbank_docs`, `bis`, `federalreserve.gov`, `ecb`, `boe`, `boj`
 - **see also**: `news_articles`, `central_bank_comms`, `filing_documents`
 
 | column | type | unit | meaning |
 |---|---|---|---|
-| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source` | str |  | Publisher: worldbank_docs, bis, fed (Federal Reserve Board FEDS; catalog source federalreserve.gov, a partition name cannot hold a dot), ecb, boe, boj. |
 | `report_id` | str |  | Unique report identifier within a research report source. |
 | `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
 | `date` | date |  | Observation date: the local exchange session date for prices, the reference period end for macro series. |
 | `available_at` | datetime |  | UTC instant the row became publicly known. Filter available_at <= t to be point-in-time safe. Null = unknown. |
-| `title` | str |  | Title/headline. |
+| `title` | str |  | Title as printed on page 1. The FEDS feed appends `(Revised)` to revised papers; it is dropped from the title and `revised` is added to `tags`. |
 | `author` | str |  | Author handle. |
 | `doc_type` | str |  | statement / minutes / speech / testimony / press_release ... |
 | `summary` | str |  | Structured summary or abstract of a news article or research report. |
-| `text` | str |  | Full raw text (body). |
-| `page_count` | i32 |  | Number of pages parsed from the PDF. |
+| `text` | str |  | anymd Markdown of the first 12 upright pages (`<!-- page N -->` marks pages), trimmed at 50,000 characters. |
+| `page_count` | i32 |  | Number of pages of the PDF (the text holds the first 12). |
 | `url` | str |  | Canonical URL of the document / filing / post. |
 | `lang` | str |  | Language code if known. |
 | `tags` | str |  | Comma-separated tags/hashtags/matched queries. |
-| `doc_hash` | str |  | SHA-256 hex digest of the downloaded PDF cached in `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `doc_hash` | str |  | SHA-256 hex digest of the downloaded PDF cached in `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`; the upright page PNGs are in `~/.cache/equitysi-dh/cache/pdf_prep/<doc_hash>/`. |
+| `extraction_method` | str |  | anymd_pdf = pdf_preprocess + anymd only; agent_pdf_vision = title block also verified against the page image (dh pdf-check); pdf_parser = pypdf fallback when the tools were missing. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**
-- Extracted PDF text is trimmed cleanly at 60,000 characters per report so Parquet partitions remain compact; the complete raw PDF is cached locally by `doc_hash`.
-- Private sell-side broker research PDFs behind paywalls/logins are excluded; only free public institutional reports are ingested.
+- Text covers the first 12 pages of each PDF, trimmed at 50,000 characters; the complete PDF is cached locally by `doc_hash`.
+- The vision cross-check covers the title block of page 1 (series, number, title, printed date), not every number in the body; tables inside a report are not extracted into rows here.
+- World Bank `available_at` is the document date of the WDS API and BIS `available_at` the RDF feed date (calendar dates, 00:00 UTC); FEDS, ECB, BoE and BoJ carry the feed's publication time. A revised FEDS paper carries the time the revision was posted, not the first release.
+- ECB Working Paper covers print the author column beside the title; anymd (also at 400 DPI and with image-only Tesseract OCR) reads them row by row and interleaves author names into the title line. Those rows keep `extraction_method = anymd_pdf`; their `title` comes from the ECB RSS feed and matched the printed title on the page image.
+- IMF and ADB publication sites answer HTTP 403 (WAF) to automated clients and are not collected; private sell-side broker research behind paywalls or logins is excluded. Logged in DATA_QUALITY_LOG.md.
 
 ## `text_posts` - Public text posts (social, forums, Q&A)
 

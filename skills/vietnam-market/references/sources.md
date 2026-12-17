@@ -101,7 +101,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 - **trust**: official
 - **url**: https://data.bis.org
-- **provides**: Policy rates, effective exchange rates, credit to the private sector, property prices, debt service ratios, cross-border banking.
+- **provides**: Policy rates, effective exchange rates, credit to the private sector, property prices, debt service ratios, cross-border banking; BIS Working Papers (PDF, RSS) for research_reports.
 - **cadence**: monthly / quarterly
 - **terms**: BIS terms of use (attribution).
 - **auth**: none
@@ -111,7 +111,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 - **trust**: official
 - **url**: https://data-api.ecb.europa.eu
-- **provides**: Euro-area rates, money supply, HICP, exchange rates.
+- **provides**: Euro-area rates, money supply, HICP, exchange rates; ECB Working Paper Series (PDF, RSS) for research_reports.
 - **cadence**: daily-monthly
 - **terms**: ECB reuse policy (attribution).
 - **auth**: none
@@ -121,7 +121,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 - **trust**: official
 - **url**: https://ec.europa.eu/eurostat
-- **provides**: Euro-area and EU country GDP, HICP, unemployment, industrial production.
+- **provides**: Euro-area and EU country GDP, HICP, unemployment, industrial production; the Euro-indicators release calendar (JSON feed /eurostat/o/calendars/eventsJson).
 - **cadence**: monthly / quarterly
 - **terms**: CC BY 4.0.
 - **auth**: none
@@ -161,7 +161,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 - **trust**: official
 - **url**: https://www.bankofengland.co.uk/boeapps/database
-- **provides**: Bank Rate, gilt yields, SONIA.
+- **provides**: Bank Rate, gilt yields, SONIA; Staff Working Papers (PDF, publications RSS) for research_reports.
 - **cadence**: daily
 - **terms**: BoE terms.
 - **auth**: none

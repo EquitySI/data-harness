@@ -1,18 +1,19 @@
 id: central_bank_comms
 title: Central-bank communications (full text)
 domain: events
-description: "Central bank statements, minutes, speeches, press releases and testimony across the Federal Reserve (us), ECB (eu), Bank of England (gb), and Bank of Japan (jp) with full text and UTC release times."
+description: "Central bank statements, minutes, speeches, press releases and testimony across the Federal Reserve (us), ECB (eu), Bank of England (gb), Bank of Japan (jp) and State Bank of Vietnam (vn; Vietnamese press releases whose attached PDF is read through pdf_preprocess + anymd) with full text and UTC release times."
 partition: market
 grain: [market, bank, url]
 columns: [market, bank, doc_type, available_at, title, speaker, venue, url, text]
 freq: event
 time: {column: available_at, kind: publication, available: "available_at", pit_safe: true}
-sources: [federalreserve.gov, ecb, boe, boj]
+sources: [federalreserve.gov, ecb, boe, boj, sbv]
 refresh: {mode: live, command: "dh refresh central_bank_comms"}
 nullable_ok: [speaker, venue]
 caveats:
   - "Minutes are published 3 weeks after the meeting; the meeting date is NOT available_at."
   - "Speeches are often scheduled: available_at is the posting time, not the delivery time, and can lag it."
+  - "SBV (vn) prints only the publication date: available_at is 23:59:59 Asia/Ho_Chi_Minh of that day (conservative). The text is the anymd Markdown of the attached PDF (first 8 pages), in Vietnamese; when the PDF cannot be read the title is the text. sbv.gov.vn sits behind an F5 WAF that answers 'Request Rejected' to document downloads after a few requests, so most SBV rows carry only the title; the WAF is not bypassed (DATA_QUALITY_LOG.md)."
 skills: [events-text, macro]
-tags: [fed, fomc, speeches, minutes, nlp]
+tags: [fed, fomc, ecb, boe, boj, sbv, speeches, minutes, press releases, nlp]
 see_also: [policy_rate_decisions]

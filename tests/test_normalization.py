@@ -11,6 +11,7 @@ def test_normalization_contract_loads():
     assert cfg["version"] == 1
     assert "provenance" in cfg
     assert {"api", "html_parser", "agent_html", "agent_pdf", "xlsx_parser"} <= norm.allowed_extraction_methods()
+    assert {"anymd_pdf", "agent_pdf_vision", "agent_browser", "pdf_parser"} <= norm.allowed_extraction_methods()
 
 
 def test_accounting_numbers_and_nulls():
@@ -152,3 +153,19 @@ def test_raw_artifact_cache_and_path_traversal(tmp_path):
         norm.save_raw_artifact("../escape", b"x", "html", raw_dir=tmp_path)
     with pytest.raises(ValueError):
         norm.save_raw_artifact("sec_edgar", b"x", "../sh", raw_dir=tmp_path)
+
+
+def test_value_column_with_physical_commodity_raw_unit():
+    """A generic `value` column whose raw_unit is a physical unit (USDA 'Million Bushels') converts within its family."""
+    df = pl.DataFrame({
+        "market": ["us", "us", "us"], "commodity": ["corn", "wheat", "corn"], "metric": ["a", "b", "c"],
+        "period_end": ["2027-08-31", "2027-05-31", "2027-08-31"], "available_at": ["2026-12-10 17:00:00"] * 3,
+        "value": ["1,858", "748", "49.7"], "unit": ["million_bushels", "bushels", "million_metric_tons"],
+        "raw_unit": ["Million Bushels", "million_bushels", "Million Metric Tons"], "agency": ["USDA"] * 3,
+        "source": ["usda_wasde"] * 3, "extraction_method": ["agent_pdf_vision"] * 3, "extractor_version": ["t"] * 3,
+    })
+    out = norm.normalize_dataframe("commodity_fundamentals", df, tz="UTC")
+    assert out["value"].to_list() == [1858.0, 748_000_000.0, 49.7]
+    assert out["unit_multiplier"].to_list() == [1.0, 1.0e6, 1.0]
+    with pytest.raises(ValueError):
+        norm.normalize_commodity("10", "Million Bushels", "barrels")   # never across physical families

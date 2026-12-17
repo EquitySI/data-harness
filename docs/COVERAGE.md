@@ -1,16 +1,16 @@
-# Coverage (generated 2026-12-17T04:34:39Z by `dh coverage --write`)
+# Coverage (generated 2026-12-17T09:32:11Z by `dh coverage --write`)
 
-51 tables, 173,729,952 rows.
+51 tables, 173,731,624 rows.
 
 ## events
 
 | table | rows | partitions | symbols | from | to | MB |
 |---|---:|---|---:|---|---|---:|
 | `capital_events` | 23,515 | vn | 527 | 2014-12-24 | 2036-06-24 | 0.3 |
-| `central_bank_comms` | 1,898 | eu, gb, jp, us |  | 2016-01-03 10:30:00 | 2026-12-16 23:50:00 | 7.6 |
-| `earnings_events` | 21,970 | cn, jp, us, vn | 1013 | 2016-01-04 11:05:35 | 2026-12-16 10:30:00 | 0.6 |
+| `central_bank_comms` | 1,938 | eu, gb, jp, us, vn |  | 2016-01-03 10:30:00 | 2026-12-17 07:00:00 | 7.7 |
+| `earnings_events` | 21,974 | cn, jp, us, vn | 1017 | 2016-01-04 11:05:35 | 2026-12-17 07:00:00 | 0.6 |
 | `filings` | 67,811 | us | 477 | 2016-01-04 11:05:35 | 2026-11-06 21:32:08 | 1.5 |
-| `insider_trades` | 873 | us | 46 | 2026-02-24 02:06:57 | 2026-12-17 02:57:30 | 0.1 |
+| `insider_trades` | 1,000 | us | 47 | 2025-08-07 21:00:06 | 2026-12-17 02:57:30 | 0.1 |
 | `policy_rate_decisions` | 227 | cn, eu, gb, jp, us |  | 2005-08-04 | 2026-11-05 | 0.0 |
 
 ## flows
@@ -40,11 +40,11 @@
 
 | table | rows | partitions | symbols | from | to | MB |
 |---|---:|---|---:|---|---|---:|
-| `commodity_fundamentals` | 12,785 | us |  | 1982-08-20 | 2026-12-11 | 0.1 |
-| `macro_release_calendar` | 69 | us |  | 2026-01-08 13:30:00 | 2026-12-15 13:30:00 | 0.0 |
+| `commodity_fundamentals` | 13,040 | us |  | 1982-08-20 | 2027-08-31 | 0.1 |
+| `macro_release_calendar` | 487 | eu, us |  | 2025-01-07 11:00:00 | 2026-12-16 11:00:00 | 0.0 |
 | `macro_series` | 1,554,043 | 221 partitions |  | 1913-01-31 | 2026-11-09 | 11.5 |
 | `macro_series_meta` | 5,178 | _ |  |  |  | 0.1 |
-| `yield_curve_1d` | 373,874 | ca, eu, gb, jp, us |  | 1974-09-24 | 2026-12-16 | 1.2 |
+| `yield_curve_1d` | 374,368 | ca, eu, gb, jp, us |  | 1974-09-24 | 2026-12-16 | 1.2 |
 
 ## prices
 
@@ -88,7 +88,7 @@
 
 | table | rows | partitions | symbols | from | to | MB |
 |---|---:|---|---:|---|---|---:|
-| `filing_documents` | 76 | us | 54 | 2026-01-29 00:13:46 | 2026-11-06 21:32:08 | 0.3 |
-| `news_articles` | 429 | 8 partitions |  | 2024-10-21 09:28:00 | 2026-12-17 04:00:00 | 0.1 |
-| `research_reports` | 12 | worldbank_docs |  | 2025-02-24 00:00:00 | 2025-03-10 00:00:00 | 0.1 |
+| `filing_documents` | 340 | us | 174 | 2026-01-15 22:01:55 | 2026-12-16 21:55:54 | 1.4 |
+| `news_articles` | 433 | 8 partitions |  | 2024-10-21 09:28:00 | 2026-12-17 09:00:00 | 0.1 |
+| `research_reports` | 78 | bis, boe, boj, ecb, fed, worldbank_docs |  | 2025-02-06 00:00:00 | 2026-12-16 15:20:00 | 0.8 |
 | `text_posts` | 71,135 | hackernews, mastodon, stackexchange_economics, stackexchange_money, stackexchange_quant, truth_social |  | 2009-10-06 | 2026-11-09 | 11.8 |

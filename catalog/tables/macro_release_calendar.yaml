@@ -3,9 +3,11 @@ title: Official macroeconomic release calendar and vintages
 domain: macro
 description: |
   Official statistical agency release dates and exact publication times (converted from local agency timezones to UTC
-  ms) from the US Bureau of Economic Analysis (BEA: GDP, PCE, International Trade). The source module also tries BLS
-  (CPI, Employment Situation, PPI) and the Eurostat Euro-indicators calendar, but both are currently unreachable as
-  machine-readable pages (see caveats), so only `market=us` BEA rows are stored.
+  ms) from the US Bureau of Economic Analysis (BEA: GDP, PCE, International Trade) and Eurostat's Euro-indicators release
+  calendar (HICP flash and final, GDP flash and main aggregates, unemployment, industrial production, retail trade,
+  producer prices, sentiment, government debt and deficit ... since 2016), read from the JSON feed behind Eurostat's
+  client-rendered release-calendar page. The source module also tries BLS (CPI, Employment Situation, PPI), which answers
+  HTTP 403 to automated clients (see caveats).
 partition: market
 grain: [market, series_id, period_end, available_at]
 columns: [market, series_id, period_end, available_at, release_name, agency, vintage, value, unit, source, source_url, doc_hash, extraction_method, extractor_version]
@@ -19,7 +21,8 @@ refresh: {mode: live, command: "dh refresh macro_release_calendar"}
 nullable_ok: [vintage, value, unit, source_url, doc_hash]
 caveats:
   - "Only releases already published (available_at <= download time) are stored, with the official release timestamp; filter `available_at <= t` for PIT backtests."
-  - "BLS schedule pages answer HTTP 403 (Access Denied) to automated clients and Eurostat's release calendar is rendered client-side with no static markup or JSON; neither is stored. Logged in DATA_QUALITY_LOG.md."
+  - "BLS schedule pages (CPI, Employment Situation, PPI) often answer HTTP 403 (Access Denied) to automated clients; rows exist only for the releases already published on a page that answered (a handful), so BLS coverage is thin. Logged in DATA_QUALITY_LOG.md."
+  - "Eurostat rows (market=eu, series_id eu.eurostat.<release>) come from https://ec.europa.eu/eurostat/o/calendars/eventsJson (Euro-indicators only); `period_end` is the end of the reference month / quarter / year the calendar names; entries whose period cannot be read (typos such as 'Febuary', empty periods) are skipped, not guessed. vintage = flash for flash estimates. The feed keeps the calendar from 2025 on (earlier years answer an empty list), so Eurostat history starts 2025-01."
   - "Values are null for schedule-only calendar entries; join with `macro_series` by `series_id` and `period_end`."
   - "GSO Vietnam (gso.gov.vn / nso.gov.vn) was unreachable from the build host (connection error) and is logged in DATA_QUALITY_LOG.md."
 skills: [macro, point-in-time]

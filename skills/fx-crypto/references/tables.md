@@ -37,7 +37,7 @@ perpetuals (open interest and long/short ratio).
 | `currency` | str |  | ISO-4217 currency the prices/values are quoted in. |
 | `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
 | `source_url` | str |  | URL of the page/document the row was extracted from. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / xlsx_parser / agent_html / agent_browser (JS-rendered public page via agent-browser) / pdf_parser (PDF text layer, pypdf fallback) / anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) / agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**
@@ -97,7 +97,7 @@ and Vietnam VN30F1M front-month index futures volume/basis summary.
 | `basis_pct` | f64 | percent | Futures/perpetual basis relative to spot or index in percent. |
 | `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
 | `source_url` | str |  | URL of the page/document the row was extracted from. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / xlsx_parser / agent_html / agent_browser (JS-rendered public page via agent-browser) / pdf_parser (PDF text layer, pypdf fallback) / anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) / agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**

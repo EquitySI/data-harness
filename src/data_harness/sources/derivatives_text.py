@@ -1,10 +1,10 @@
 """Tier 3 multimodal, derivatives, physical commodity, and text/PDF sources:
-- commodity_fundamentals: EIA Weekly Petroleum Status XLS & EIA Weekly Natural Gas Storage XLS
+- commodity_fundamentals: EIA Weekly Petroleum Status XLS & EIA Weekly Natural Gas Storage XLS, USDA WASDE PDFs (US grains)
 - options_summary_1d: CBOE VIX term structure & PCR CSVs, Deribit BTC/ETH DVOL, VN VN30F1M basis
 - crypto_derivatives_1d: Binance, OKX, and Bybit public daily open interest & long/short ratios
 - filing_documents: SEC EDGAR 8-K / 10-K / 10-Q structured HTML section extraction (raw HTML cached by doc_hash)
 - news_articles: Official regulatory & exchange RSS/API news (SEC, CFTC, HKEX, JPX, ECB, BoE, BoJ, VNDirect)
-- research_reports: World Bank WDS & BIS Working Papers real PDFs (raw PDFs cached by doc_hash), read through `pdf_preprocess`
+- research_reports: World Bank, BIS, Fed (FEDS), ECB, BoE and BoJ working-paper PDFs (raw PDFs cached by doc_hash), read through `pdf_preprocess`
   (Tesseract OSD rotation + 300 DPI render, then anymd Markdown); `pypdf` text when those tools are missing
 """
 
@@ -13,9 +13,11 @@ from __future__ import annotations
 import csv
 import io
 import re
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlparse
 
 import polars as pl
 import xlrd
@@ -130,6 +132,132 @@ def commodity_fundamentals_eia(log=print) -> pl.DataFrame:
     if not rows:
         return pl.DataFrame()
     return pl.DataFrame(rows, infer_schema_length=None).unique(["market", "commodity", "metric", "period_end", "available_at"], keep="last")
+
+
+# ---------------------------------------------------------------------------------------------- 12b. commodity_fundamentals (USDA WASDE PDF)
+WASDE_LIST = "https://esmis.nal.usda.gov/publication/world-agricultural-supply-and-demand-estimates"
+# (commodity, page title in the PDF, section start in the anymd Markdown, section end, marketing-year end month/day)
+WASDE_TABLES = [
+    ("wheat", "U.S. Wheat Supply and Use", "U.S. Wheat Supply and Use", "Wheat by Class", (5, 31)),
+    ("corn", "U.S. Feed Grain and Corn Supply and Use", "|CORN|", "Note:", (8, 31)),
+    ("soybeans", "U.S. Soybeans and Products Supply and Use", "SOYBEANS", "SOYBEAN MEAL", (8, 31)),
+]
+WASDE_ROWS = {"Beginning Stocks": "beginning_stocks", "Production": "production", "Supply, Total": "total_supply",
+              "Domestic, Total": "domestic_use", "Exports": "exports", "Ending Stocks": "ending_stocks"}
+_WASDE_NUM = r"\(?-?[\d,]+(?:\.\d+)?\)?"
+
+
+def wasde_releases(log=print) -> list[tuple[date, str]]:
+    """(release date, PDF url) of the WASDE reports listed on USDA ESMIS, newest first."""
+    html = http.get(WASDE_LIST, headers=WEB_HEADERS, timeout=30, retries=2).text
+    out = []
+    for m in re.finditer(r"([A-Z][a-z]{2} \d{1,2} \d{4})\s*</[^>]+>(?:(?!wasde\d{4}\.pdf).){0,800}?href=\"([^\"]*wasde\d{4}\.pdf)\"", html, re.S):
+        out.append((datetime.strptime(m.group(1), "%b %d %Y").date(), "https://esmis.nal.usda.gov" + m.group(2)))
+    return out
+
+
+def _md_cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def parse_wasde_markdown(md: str, pages: list[int]) -> list[dict]:
+    """Rows of the US wheat / corn / soybean supply-use tables in anymd Markdown of the upright pages `pages` (in that order).
+
+    Each record: commodity, label, marketing_year ('2024/25' ...), value as printed, page (source page). The current-month
+    projection is the last column; the previous month's projection (second to last) is skipped, it is that month's vintage.
+    """
+    by_page = pdfprep.markdown_pages(md)
+    out = []
+    for (comm, _title, start, stop, _my_end), page in zip(WASDE_TABLES, pages):
+        text = by_page.get(pages.index(page) + 1, "")
+        i = text.find(start)
+        if i < 0:
+            continue
+        j = text.find(stop, i + 1)
+        block = text[i:j if j > 0 else None]
+        head = re.search(r"(\d{4}/\d{2})\D+(\d{4}/\d{2})\D+(\d{4}/\d{2})", text)
+        years = list(head.groups()) if head else []
+        seen = set()
+        for line in block.splitlines():
+            if line.startswith("|"):
+                c = _md_cells(line)
+            else:
+                m = re.match(rf"^([A-Za-z ,&]+?)\s+({_WASDE_NUM})\s+({_WASDE_NUM})\s+({_WASDE_NUM})\s+({_WASDE_NUM})\s*$", line.strip())
+                c = [m.group(1), *m.groups()[1:]] if m else []
+            if len(c) < 5:
+                continue
+            label = re.sub(r"\s+\d/$", "", c[0]).strip()
+            if label not in WASDE_ROWS or label in seen or len(years) < 3:
+                continue
+            seen.add(label)
+            for my, v in zip(years, (c[1], c[2], c[-1])):
+                out.append({"commodity": comm, "label": label, "marketing_year": my, "value": v, "page": page})
+    return out
+
+
+def _wasde_pages(pdf_bytes: bytes) -> list[int]:
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    found = []
+    for _comm, title, *_ in WASDE_TABLES:
+        for i, p in enumerate(reader.pages):
+            if title in (p.extract_text() or ""):
+                found.append(i + 1)
+                break
+        else:
+            return []
+    return found
+
+
+def commodity_fundamentals_wasde(releases: int = 5, skip: set | None = None, log=print) -> pl.DataFrame:
+    """USDA WASDE PDFs: US wheat, corn and soybean supply and use (million bushels), one vintage per release.
+
+    Each PDF goes through pdf_preprocess (Tesseract OSD, 300 DPI) + anymd on the three table pages; rows are `anymd_pdf`.
+    `skip` holds release instants already stored (the agent-verified `agent_pdf_vision` rows are not overwritten).
+    """
+    try:
+        listing = wasde_releases(log)
+    except Exception as e:  # noqa: BLE001
+        log(f"    ! usda wasde listing: {e}")
+        return pl.DataFrame()
+    rows: list[dict] = []
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    for rel_date, url in listing[:releases]:
+        avail = norm.parse_datetime_utc(f"{rel_date.isoformat()} 12:00:00", tz="America/New_York")
+        if avail > now_utc or (skip and avail in skip):
+            continue
+        try:
+            pdf = http.get(url, headers=WEB_HEADERS, timeout=60, retries=2).content
+            doc_hash, _ = norm.save_raw_artifact("usda_wasde", pdf, "pdf")
+            pages = _wasde_pages(pdf)
+            if not pages:
+                log(f"    ! wasde {url}: supply-use pages not found")
+                continue
+            with tempfile.TemporaryDirectory() as tmp:
+                src = f"{tmp}/w.pdf"
+                open(src, "wb").write(pdf)
+                prep = pdfprep.preprocess_pdf(src, pdfprep.PREP_DIR / doc_hash, pages=pages)
+                md = pdfprep.convert_pdf_to_markdown(prep.upright_pdf, images="none")
+                (pdfprep.PREP_DIR / doc_hash / "upright.md").write_text(md, encoding="utf-8")
+        except Exception as e:  # noqa: BLE001 - one bad release must not stop the others
+            log(f"    ! wasde {url}: {e}")
+            continue
+        version = f"{pdfprep.EXTRACTOR}+{(prep.tools.get('anymd') or 'anymd').replace(' ', '/')}"
+        for rec in parse_wasde_markdown(md, pages):
+            comm = rec["commodity"]
+            mon, day = next(t[4] for t in WASDE_TABLES if t[0] == comm)
+            my_end = date(int(rec["marketing_year"][:4]) + 1, mon, day)
+            rows.append({
+                "market": "us", "commodity": comm, "metric": f"us_{comm}_{WASDE_ROWS[rec['label']]}",
+                "period_end": my_end, "available_at": avail, "value": norm.parse_accounting_number(rec["value"]),
+                "unit": "million_bushels", "raw_unit": "Million Bushels", "unit_multiplier": 1.0,
+                "agency": "USDA", "source": "usda_wasde", "source_url": url, "doc_hash": doc_hash,
+                "extraction_method": "anymd_pdf", "extractor_version": version,
+            })
+        time.sleep(0.3)
+    log(f"    commodity_fundamentals (us USDA WASDE PDFs): {len(rows):,} rows")
+    if not rows:
+        return pl.DataFrame()
+    return pl.DataFrame(rows, infer_schema_length=None).unique(["market", "commodity", "metric", "period_end", "available_at"], keep="first")
 
 
 # ---------------------------------------------------------------------------------------------- 13. options_summary_1d
@@ -405,8 +533,8 @@ def _extract_8k_sections(html_text: str, items_str: str | None) -> list[tuple[st
     return out
 
 
-def _extract_10k_sections(html_text: str) -> list[tuple[str, str, str]]:
-    """Extract Item 1A Risk Factors, Item 7 MD&A, and Debt Footnote from an SEC 10-K/10-Q HTML filing."""
+def _extract_10k_sections(html_text: str, form: str = "10-K") -> list[tuple[str, str, str]]:
+    """Extract Item 1A Risk Factors, MD&A (10-K Item 7, 10-Q Part I Item 2) and the Debt footnote from an SEC 10-K/10-Q."""
     soup = BeautifulSoup(html_text, "html.parser")
     for tag in soup(["script", "style", "noscript"]):
         tag.decompose()
@@ -414,9 +542,12 @@ def _extract_10k_sections(html_text: str) -> list[tuple[str, str, str]]:
     if len(full_txt) < 500:
         return []
     out: list[tuple[str, str, str]] = []
+    mda = (("item_2_mda", "Item 2 Management's Discussion and Analysis", r"Item\s+2\.?\s+Management.{0,15}Discussion")
+           if form == "10-Q" else
+           ("item_7_mda", "Item 7 Management's Discussion and Analysis", r"Item\s+7\.?\s+Management.{0,15}Discussion"))
     patterns = [
         ("item_1a_risk_factors", "Item 1A Risk Factors", r"Item\s+1A\.?\s+Risk\s+Factors"),
-        ("item_7_mda", "Item 7 Management's Discussion and Analysis", r"Item\s+7\.?\s+Management.{0,15}Discussion"),
+        mda,
         ("debt_footnote", "Debt Footnote", r"Note\s+\d+[\.\s:\-—]+(?:Long[\-\s]Term\s+)?Debt\b"),
     ]
     for sec_id, sec_title, pat in patterns:
@@ -431,8 +562,15 @@ def _extract_10k_sections(html_text: str) -> list[tuple[str, str, str]]:
     return out
 
 
-def filing_documents_sec(max_8k: int = 45, max_10k: int = 12, log=print) -> pl.DataFrame:
-    """Download and extract structured sections from real SEC 8-K and 10-K HTML filings."""
+FILING_ISSUERS = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "JPM", "XOM", "JNJ", "WMT", "V", "PG",
+                  "BRK-B", "LLY", "AVGO", "TSLA", "UNH", "MA", "HD", "COST", "ABBV", "MRK", "PEP", "KO", "CVX",
+                  "BAC", "ORCL", "CRM", "ADBE", "NFLX", "AMD", "INTC", "CSCO", "TMO", "MCD", "WFC", "DIS", "CAT",
+                  "IBM", "GS"]
+
+
+def filing_documents_sec(max_8k: int = 150, max_10k: int = 40, log=print) -> pl.DataFrame:
+    """Structured sections of real SEC filings: recent 8-K Items 2.02 / 1.01 / 5.02 from `filings`, and the latest 10-K and
+    10-Q (risk factors, MD&A, debt footnote) of `FILING_ISSUERS`."""
     rows: list[dict] = []
     # 1. Recent 8-K Item 2.02 / 1.01 / 5.02 filings from existing `filings` table
     if store.partition_files("filings"):
@@ -463,11 +601,11 @@ def filing_documents_sec(max_8k: int = 45, max_10k: int = 12, log=print) -> pl.D
 
     # 2. Recent 10-K filings for mega-cap US issuers (Item 1A Risk Factors, Item 7 MD&A, Debt Footnote)
     ciks = sec.cik_map()
-    mega = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "JPM", "XOM", "JNJ", "WMT", "V", "PG"][:max_10k]
-    for sym in mega:
+    for sym in FILING_ISSUERS[:max_10k]:
         cik = ciks.get(sym)
         if not cik:
             continue
+        done: set[str] = set()
         try:
             sub = http.get_json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", headers=sec.SEC_HEADERS, timeout=30)
             rec = sub.get("filings", {}).get("recent", {})
@@ -475,26 +613,29 @@ def filing_documents_sec(max_8k: int = 45, max_10k: int = 12, log=print) -> pl.D
                 rec.get("form", []), rec.get("accessionNumber", []), rec.get("primaryDocument", []),
                 rec.get("reportDate", []), rec.get("acceptanceDateTime", []),
             ):
-                if form != "10-K" or not doc or not doc.lower().endswith(".htm"):
+                if form not in ("10-K", "10-Q") or form in done or not doc or not doc.lower().endswith(".htm"):
                     continue
                 url = f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc.replace('-', '')}/{doc}"
                 resp = http.get(url, headers=sec.SEC_HEADERS, timeout=45, retries=2)
                 doc_hash, _ = norm.save_raw_artifact("sec_edgar", resp.content, "html")
                 avail = norm.parse_datetime_utc(acpt) if acpt else None
                 rd = norm.parse_date(rdate) if rdate else None
-                for sec_id, sec_title, txt in _extract_10k_sections(resp.text):
+                for sec_id, sec_title, txt in _extract_10k_sections(resp.text, form):
                     rows.append({
                         "market": "us", "symbol": sym, "cik": cik, "accession": acc,
                         "form": form, "section": sec_id, "report_date": rd, "available_at": avail,
                         "title": sec_title, "text": txt, "source": "sec_edgar", "source_url": url,
                         "doc_hash": doc_hash, "extraction_method": "html_parser", "extractor_version": EXTRACTOR_VERSION,
                     })
-                break
-        except Exception:
-            pass
+                done.add(form)
+                if len(done) == 2:
+                    break
+                time.sleep(0.15)
+        except Exception as e:  # noqa: BLE001 - one issuer failing must not stop the others
+            log(f"    ! filing_documents {sym}: {e}")
         time.sleep(0.15)
 
-    log(f"    filing_documents (us SEC 8-K/10-K): {len(rows):,} extracted sections")
+    log(f"    filing_documents (us SEC 8-K/10-K/10-Q): {len(rows):,} extracted sections")
     return pl.DataFrame(rows, infer_schema_length=None).unique(["market", "accession", "section"], keep="first") if rows else pl.DataFrame()
 
 
@@ -598,7 +739,7 @@ def news_articles(log=print) -> pl.DataFrame:
     return pl.DataFrame(rows, infer_schema_length=None).unique(["source", "article_id"], keep="first") if rows else pl.DataFrame()
 
 
-# ---------------------------------------------------------------------------------------------- 15b. research_reports (World Bank & BIS PDFs)
+# ---------------------------------------------------------------------------------------------- 15b. research_reports (institutional PDFs)
 def _pypdf_text(pdf_bytes: bytes, max_pages: int, max_chars: int) -> tuple[str, int]:
     reader = PdfReader(io.BytesIO(pdf_bytes))
     n_pages = len(reader.pages)
@@ -622,24 +763,66 @@ _PDF_FALLBACK = {"extraction_method": "pdf_parser", "extractor_version": f"{EXTR
 
 
 def _extract_pdf_text(pdf_bytes: bytes, max_pages: int = 12, max_chars: int = 50000, log=print) -> tuple[str, int, dict]:
-    """Text of the first `max_pages` pages: pdf_preprocess (upright, 300 DPI) + anymd Markdown; pypdf when that fails.
+    """Text of the first `max_pages` pages: pdf_preprocess (Tesseract OSD upright, 300 DPI) + anymd Markdown; pypdf when that fails.
 
-    Returns (text, page_count, provenance) where provenance carries `extraction_method` and `extractor_version`.
+    The upright page PNGs stay in ~/.cache/equitysi-dh/cache/pdf_prep/<doc_hash>/ for the vision cross-check
+    (`/dh:pdf-understand`). Returns (text, page_count, provenance) where provenance carries `extraction_method`
+    (`anymd_pdf`, or `pdf_parser` for the pypdf fallback) and `extractor_version`.
     """
     try:
-        md, n_pages, prov = pdfprep.pdf_bytes_to_markdown(pdf_bytes, max_pages=max_pages, images="none")
+        work = pdfprep.PREP_DIR / norm.sha256_bytes(pdf_bytes)
+        md, n_pages, prov = pdfprep.pdf_bytes_to_markdown(pdf_bytes, max_pages=max_pages, images="none", work_dir=work)
         text = re.sub(r"<!--\s*(?:OCR text|image[^>]*)\s*-->\n?", "", md)
         text = re.sub(r"\n{3,}", "\n\n", text).strip()
         if text:
-            return text[:max_chars], n_pages, {k: prov[k] for k in ("extraction_method", "extractor_version")}
+            return text[:max_chars], n_pages, {"extraction_method": "anymd_pdf", "extractor_version": prov["extractor_version"]}
     except Exception as e:  # noqa: BLE001 - any failure of the external tools falls back to pypdf
         log(f"    ! pdf_preprocess/anymd unavailable ({e}); falling back to pypdf")
     text, n_pages = _pypdf_text(pdf_bytes, max_pages, max_chars)
     return text, n_pages, dict(_PDF_FALLBACK)
 
 
-def research_reports_worldbank(limit: int = 12, log=print) -> pl.DataFrame:
-    """Download public World Bank Policy Research Working Papers & Commodity Markets Outlooks PDFs and extract text via pypdf."""
+def _report_row(source: str, report_id: str, pdf_url: str, available_at: datetime, *, title: str, author: str | None,
+                doc_type: str, summary: str | None, tags: str, market: str = "global", lang: str = "en",
+                skip: set | None = None, log=print) -> dict | None:
+    """Download one report PDF, cache it by doc_hash, read it through pdf_preprocess + anymd and build the table row.
+
+    Reports already stored (`(source, report_id)` in `skip`) are not downloaded again, so verified rows stay as they are.
+    """
+    if skip and (source, report_id) in skip:
+        return None
+    try:
+        pr = http.get(pdf_url, headers=WEB_HEADERS, timeout=60, retries=2)
+    except Exception as e:  # noqa: BLE001 - one unreachable PDF must not stop the source
+        log(f"    ! {source} {report_id}: {e}")
+        return None
+    if not pr.content.startswith(b"%PDF"):
+        log(f"    ! {source} {report_id}: not a PDF ({pr.headers.get('content-type')})")
+        return None
+    doc_hash, _ = norm.save_raw_artifact(source, pr.content, "pdf")
+    txt, pages, prov = _extract_pdf_text(pr.content, log=log)
+    title = re.sub(r"\s+", " ", title or "").strip()
+    return {
+        "source": source, "report_id": report_id, "market": market,
+        "date": available_at.date(), "available_at": available_at, "title": title[:400],
+        "author": (author or "")[:300] or None, "doc_type": doc_type,
+        "summary": (summary or "")[:2000] or (txt[:600] if txt else None),
+        "text": txt or None, "page_count": pages, "url": pdf_url,
+        "lang": lang, "tags": tags, "doc_hash": doc_hash, **prov,
+    }
+
+
+def _published(avail: datetime | None) -> bool:
+    return avail is not None and avail <= datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _frame(rows: list[dict], label: str, log=print) -> pl.DataFrame:
+    log(f"    research_reports ({label} PDFs): {len(rows):,} reports")
+    return pl.DataFrame(rows, infer_schema_length=None).unique(["source", "report_id"], keep="first") if rows else pl.DataFrame()
+
+
+def research_reports_worldbank(limit: int = 24, skip: set | None = None, log=print) -> pl.DataFrame:
+    """World Bank Policy Research Working Papers (Documents & Reports API) with their PDFs."""
     url = f"https://search.worldbank.org/api/v2/wds?format=json&rows={limit}&docty=Policy+Research+Working+Paper&srt=docdt&order=desc"
     try:
         j = http.get_json(url, headers=WEB_HEADERS, timeout=30, retries=2)
@@ -647,100 +830,241 @@ def research_reports_worldbank(limit: int = 12, log=print) -> pl.DataFrame:
         log(f"    ! worldbank_docs: {e}")
         return pl.DataFrame()
     rows: list[dict] = []
-    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    for key, d in (j.get("documents") or {}).items():
-        if not isinstance(d, dict) or "id" not in d:
+    for d in (j.get("documents") or {}).values():
+        if not isinstance(d, dict) or "id" not in d or not d.get("pdfurl") or not d.get("docdt"):
             continue
-        rid = str(d["id"])
-        pdf_url = d.get("pdfurl")
-        docdt = d.get("docdt")
-        if not pdf_url or not docdt:
-            continue
-        pdf_url = pdf_url.replace("http://", "https://")
         try:
-            avail = norm.parse_datetime_utc(docdt)
+            avail = norm.parse_datetime_utc(d["docdt"])
         except ValueError:
             continue
-        if avail is None or avail > now_utc:
+        if not _published(avail):
             continue
-        try:
-            pr = http.get(pdf_url, headers=WEB_HEADERS, timeout=45, retries=2)
-            if not pr.content.startswith(b"%PDF"):
-                continue
-            doc_hash, _ = norm.save_raw_artifact("worldbank_docs", pr.content, "pdf")
-            txt, pages, prov = _extract_pdf_text(pr.content, log=log)
-        except Exception:
-            continue
-        title = re.sub(r"\s+", " ", str(d.get("display_title") or "")).strip()
         authors = d.get("authr")
         if isinstance(authors, dict):
             authors = ", ".join(str(v) for v in authors.values())
         abstract = None
         if isinstance(d.get("abstracts"), dict):
-            abstract = str(d["abstracts"].get("cdata!") or "").strip()[:2000] or None
-        rows.append({
-            "source": "worldbank_docs", "report_id": rid, "market": "global",
-            "date": avail.date(), "available_at": avail, "title": title[:400],
-            "author": str(authors)[:300] if authors else None,
-            "doc_type": str(d.get("docty") or "working_paper"),
-            "summary": abstract or (txt[:600] if txt else None),
-            "text": txt or None, "page_count": pages, "url": pdf_url,
-            "lang": "en", "tags": "worldbank,macro,working_paper",
-            "doc_hash": doc_hash, **prov,
-        })
+            abstract = str(d["abstracts"].get("cdata!") or "").strip() or None
+        row = _report_row("worldbank_docs", str(d["id"]), d["pdfurl"].replace("http://", "https://"), avail,
+                          title=str(d.get("display_title") or ""), author=str(authors) if authors else None,
+                          doc_type=str(d.get("docty") or "working_paper"), summary=abstract,
+                          tags="worldbank,macro,working_paper", skip=skip, log=log)
+        if row:
+            rows.append(row)
         time.sleep(0.15)
-    log(f"    research_reports (worldbank_docs PDFs): {len(rows):,} reports")
-    return pl.DataFrame(rows, infer_schema_length=None).unique(["source", "report_id"], keep="first") if rows else pl.DataFrame()
+    return _frame(rows, "worldbank_docs", log)
 
 
-def research_reports_bis(limit: int = 12, log=print) -> pl.DataFrame:
-    """Download public BIS Working Papers PDFs from BIS RSS and extract text via pypdf."""
-    rss_url = "https://www.bis.org/doclist/wppubls.rss"
+def _rdf_items(xml_bytes: bytes) -> list[dict]:
+    """RSS 1.0 (RDF) items: link from rdf:about, dc:date / dc:creator kept."""
+    out = []
     try:
-        r = http.get(rss_url, headers=WEB_HEADERS, timeout=30, retries=2)
-        entries = _rss_entries(r.content)
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError:
+        return out
+    for el in root.iter():
+        if el.tag.split("}", 1)[-1] != "item":
+            continue
+        d = {k.split("}", 1)[-1]: v for k, v in el.attrib.items()}
+        for ch in el:
+            tag = ch.tag.split("}", 1)[-1].lower()
+            if ch.text and ch.text.strip():
+                d.setdefault(tag, ch.text.strip())
+        out.append(d)
+    return out
+
+
+def on_host(url: str, host: str) -> bool:
+    """A link taken from a publisher's feed is followed only when it stays on that publisher's https host."""
+    u = urlparse(url)
+    return u.scheme == "https" and u.hostname == host
+
+
+def research_reports_bis(limit: int = 15, skip: set | None = None, log=print) -> pl.DataFrame:
+    """BIS Working Papers: RSS (publication date) -> `<page>.pdf`."""
+    try:
+        r = http.get("https://www.bis.org/doclist/wppubls.rss", headers=WEB_HEADERS, timeout=30, retries=2)
     except Exception as e:
         log(f"    ! bis wp rss: {e}")
         return pl.DataFrame()
     rows: list[dict] = []
-    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-    for it in entries[:limit]:
-        link = it.get("link") or ""
-        m = re.search(r"(work\d+)\.htm", link)
-        if not m:
+    for it in _rdf_items(r.content)[:limit]:
+        link = it.get("link") or it.get("about") or ""
+        m = re.search(r"/publications/working-paper-(\d+)-", link) or re.search(r"/publ/work(\d+)\.htm", link)
+        if not m or not on_host(link, "www.bis.org"):
             continue
-        rid = m.group(1)
-        pdf_url = f"https://www.bis.org/publ/{rid}.pdf"
-        pub = it.get("date") or it.get("pubdate") or it.get("updated")
         try:
-            avail = norm.parse_datetime_utc(pub, tz="Europe/Zurich") if pub else None
+            avail = norm.parse_datetime_utc(it.get("date") or it.get("pubdate"), tz="Europe/Zurich")
         except ValueError:
             avail = None
-        if avail is None or avail > now_utc:
+        if not _published(avail) or (skip and ("bis", f"work{m.group(1)}") in skip):
+            continue
+        # the PDF name is not always the page slug + .pdf: take the link from the paper's page
+        pdf_url = f"https://www.bis.org/publ/work{m.group(1)}.pdf"
+        if "/publications/" in link:
+            try:
+                page = http.get(link, headers=WEB_HEADERS, timeout=30, retries=2).text
+                hit = re.search(r'href="(https://www\.bis\.org/publications/working-paper-\d+[^"]*\.pdf)"', page)
+                pdf_url = hit.group(1) if hit else link + ".pdf"
+            except Exception as e:  # noqa: BLE001
+                log(f"    ! bis {link}: {e}")
+                continue
+        summary = BeautifulSoup(it.get("description") or "", "html.parser").get_text(" ", strip=True) or None
+        row = _report_row("bis", f"work{m.group(1)}", pdf_url, avail, title=it.get("title") or "", author=it.get("creator"),
+                          doc_type="working_paper", summary=summary, tags="bis,central_bank,working_paper", skip=skip, log=log)
+        if row:
+            rows.append(row)
+        time.sleep(0.2)
+    return _frame(rows, "bis", log)
+
+
+def fed_feed_title(raw: str) -> tuple[str, bool]:
+    """FEDS feed title -> (title as printed on the PDF, revised flag).
+
+    The feed prefixes "FEDS Paper:" and appends "(Revised)" (often without a space) to revised papers; neither is
+    printed on the paper's title page (checked against the page image).
+    """
+    title = re.sub(r"^FEDS (?:Paper|Notes?):\s*", "", raw).strip()
+    revised = bool(re.search(r"\s*\(Revised\)\s*$", title, flags=re.I))
+    return re.sub(r"\s*\(Revised\)\s*$", "", title, flags=re.I), revised
+
+
+def research_reports_fed(limit: int = 15, skip: set | None = None, log=print) -> pl.DataFrame:
+    """Federal Reserve Board FEDS working papers: RSS (pubDate) -> paper page -> its PDF."""
+    try:
+        r = http.get("https://www.federalreserve.gov/feeds/feds.xml", headers=WEB_HEADERS, timeout=30, retries=2)
+    except Exception as e:
+        log(f"    ! fed feds rss: {e}")
+        return pl.DataFrame()
+    rows: list[dict] = []
+    for it in _rss_entries(r.content)[:limit]:
+        link = it.get("link") or ""
+        if not on_host(link, "www.federalreserve.gov"):
             continue
         try:
-            pr = http.get(pdf_url, headers=WEB_HEADERS, timeout=45, retries=2)
-            if not pr.content.startswith(b"%PDF"):
-                continue
-            doc_hash, _ = norm.save_raw_artifact("bis", pr.content, "pdf")
-            txt, pages, prov = _extract_pdf_text(pr.content, log=log)
-        except Exception:
+            avail = norm.parse_datetime_utc(it.get("pubdate"))
+            page = http.get(link, headers=WEB_HEADERS, timeout=30, retries=2).text
+        except Exception as e:  # noqa: BLE001
+            log(f"    ! fed {link}: {e}")
             continue
-        summary = BeautifulSoup(it.get("description") or "", "html.parser").get_text(" ", strip=True) or None
-        rows.append({
-            "source": "bis", "report_id": rid, "market": "global",
-            "date": avail.date(), "available_at": avail, "title": it["title"][:400],
-            "author": it.get("creator"), "doc_type": "working_paper",
-            "summary": summary[:2000] if summary else (txt[:600] if txt else None),
-            "text": txt or None, "page_count": pages, "url": pdf_url,
-            "lang": "en", "tags": "bis,central_bank,working_paper",
-            "doc_hash": doc_hash, **prov,
-        })
-        time.sleep(0.15)
-    log(f"    research_reports (bis PDFs): {len(rows):,} reports")
-    return pl.DataFrame(rows, infer_schema_length=None).unique(["source", "report_id"], keep="first") if rows else pl.DataFrame()
+        m = re.search(r'href="(/econres/feds/files/(\d{7})pap\.pdf)"', page)
+        if not m or not _published(avail):
+            continue
+        desc = BeautifulSoup(it.get("description") or "", "html.parser").get_text("\n", strip=True)
+        parts = [p.strip() for p in desc.split("\n") if p.strip()]
+        author = parts[0] if parts else None
+        summary = " ".join(parts[1:]) if len(parts) > 1 else None
+        title, revised = fed_feed_title(it.get("title") or "")
+        tags = "fed,central_bank,working_paper" + (",revised" if revised else "")
+        row = _report_row("fed", f"feds{m.group(2)}", "https://www.federalreserve.gov" + m.group(1), avail,
+                          title=title, author=author, doc_type="working_paper", summary=summary,
+                          tags=tags, market="us", skip=skip, log=log)
+        if row:
+            rows.append(row)
+        time.sleep(0.2)
+    return _frame(rows, "fed", log)
 
 
-def research_reports(log=print) -> pl.DataFrame:
-    frames = [df for df in (research_reports_worldbank(log=log), research_reports_bis(log=log)) if not df.is_empty()]
+def research_reports_ecb(limit: int = 15, skip: set | None = None, log=print) -> pl.DataFrame:
+    """ECB Working Paper Series: RSS item links are the PDFs themselves."""
+    try:
+        r = http.get("https://www.ecb.europa.eu/rss/wppub.html", headers=WEB_HEADERS, timeout=30, retries=2)
+    except Exception as e:
+        log(f"    ! ecb wp rss: {e}")
+        return pl.DataFrame()
+    rows: list[dict] = []
+    for it in _rss_entries(r.content)[:limit]:
+        link = (it.get("link") or "").replace("europa.eu//", "europa.eu/")
+        m = re.search(r"ecb\.wp(\d+)~[0-9a-f]+\.en\.pdf$", link) if on_host(link, "www.ecb.europa.eu") else None
+        try:
+            avail = norm.parse_datetime_utc(it.get("pubdate"))
+        except ValueError:
+            avail = None
+        if not m or not _published(avail):
+            continue
+        row = _report_row("ecb", f"wp{m.group(1)}", link, avail, title=it.get("title") or "", author=None,
+                          doc_type="working_paper", summary=it.get("description"), tags="ecb,central_bank,working_paper",
+                          market="eu", skip=skip, log=log)
+        if row:
+            rows.append(row)
+        time.sleep(0.2)
+    return _frame(rows, "ecb", log)
+
+
+def research_reports_boe(limit: int = 12, skip: set | None = None, log=print) -> pl.DataFrame:
+    """Bank of England Staff Working Papers: publications RSS (pubDate) -> paper page -> its PDF."""
+    try:
+        r = http.get("https://www.bankofengland.co.uk/rss/publications", headers=WEB_HEADERS, timeout=30, retries=2)
+    except Exception as e:
+        log(f"    ! boe rss: {e}")
+        return pl.DataFrame()
+    rows: list[dict] = []
+    feed = [e for e in _rss_entries(r.content) if "/working-paper/" in (e.get("link") or "")]
+    for it in [e for e in feed if on_host(e["link"], "www.bankofengland.co.uk")][:limit]:
+        link = it["link"]
+        try:
+            avail = norm.parse_datetime_utc(it.get("pubdate"))
+            page = http.get(link, headers=WEB_HEADERS, timeout=30, retries=2).text
+        except Exception as e:  # noqa: BLE001
+            log(f"    ! boe {link}: {e}")
+            continue
+        m = re.search(r'href="(/-/media/boe/files/working-paper/[^"]+\.pdf)', page)
+        if not m or not _published(avail):
+            continue
+        slug = link.rstrip("/").rsplit("/", 2)
+        row = _report_row("boe", f"{slug[-2]}/{slug[-1]}"[:120], "https://www.bankofengland.co.uk" + m.group(1), avail,
+                          title=it.get("title") or "", author=None, doc_type="working_paper", summary=it.get("description"),
+                          tags="boe,central_bank,working_paper", market="gb", skip=skip, log=log)
+        if row:
+            rows.append(row)
+        time.sleep(0.2)
+    return _frame(rows, "boe", log)
+
+
+def research_reports_boj(limit: int = 12, skip: set | None = None, log=print) -> pl.DataFrame:
+    """Bank of Japan Working Papers and BOJ Reviews: what's-new RSS (pubDate, JST) -> `data/<id>.pdf`."""
+    try:
+        r = http.get("https://www.boj.or.jp/en/rss/whatsnew.xml", headers=WEB_HEADERS, timeout=30, retries=2)
+    except Exception as e:
+        log(f"    ! boj rss: {e}")
+        return pl.DataFrame()
+    rows: list[dict] = []
+    for it in _rss_entries(r.content):
+        link = (it.get("link") or "").replace("http://", "https://")
+        m = re.search(r"/research/wps_rev/(wps|rev)_(\d{4})/((?:wp|rev)\d{2}e\d+)\.htm$", link)
+        if not m:
+            continue
+        try:
+            avail = norm.parse_datetime_utc(it.get("pubdate"))
+        except ValueError:
+            avail = None
+        if not _published(avail):
+            continue
+        kind = "working_paper" if m.group(1) == "wps" else "review"
+        title = re.sub(r"^\s*\((?:Research Paper|BOJ Review)\)\s*", "", it.get("title") or "")
+        pdf_url = f"https://www.boj.or.jp/en/research/wps_rev/{m.group(1)}_{m.group(2)}/data/{m.group(3)}.pdf"
+        row = _report_row("boj", m.group(3), pdf_url, avail, title=title, author=None, doc_type=kind, summary=None,
+                          tags=f"boj,central_bank,{kind}", market="jp", skip=skip, log=log)
+        if row:
+            rows.append(row)
+        if len(rows) >= limit:
+            break
+        time.sleep(0.2)
+    return _frame(rows, "boj", log)
+
+
+# keys are the `source` value and partition (no dots): "fed" stands for the catalog source federalreserve.gov
+REPORT_SOURCES = {
+    "worldbank_docs": research_reports_worldbank,
+    "bis": research_reports_bis,
+    "fed": research_reports_fed,
+    "ecb": research_reports_ecb,
+    "boe": research_reports_boe,
+    "boj": research_reports_boj,
+}
+
+
+def research_reports(log=print, only=None, skip: set | None = None) -> pl.DataFrame:
+    frames = [fn(skip=skip, log=log) for name, fn in REPORT_SOURCES.items() if not only or name in only]
+    frames = [df for df in frames if not df.is_empty()]
     return pl.concat(frames, how="diagonal_relaxed") if frames else pl.DataFrame()

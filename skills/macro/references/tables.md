@@ -18,13 +18,13 @@ Explore live: `dh describe <table>`, `dh sample <table>`, `dh sql "select ..."`.
 
 ## `central_bank_comms` - Central-bank communications (full text)
 
-Central bank statements, minutes, speeches, press releases and testimony across the Federal Reserve (us), ECB (eu), Bank of England (gb), and Bank of Japan (jp) with full text and UTC release times.
+Central bank statements, minutes, speeches, press releases and testimony across the Federal Reserve (us), ECB (eu), Bank of England (gb), Bank of Japan (jp) and State Bank of Vietnam (vn; Vietnamese press releases whose attached PDF is read through pdf_preprocess + anymd) with full text and UTC release times.
 
 - **domain / path**: `events/central_bank_comms`  (partition `market`, frequency `event`)
 - **grain** (unique key): `market, bank, url`
 - **time**: column `available_at` (publication); available: available_at; point-in-time safe: True
 - **refresh**: live - `dh refresh central_bank_comms`
-- **sources**: `federalreserve.gov`, `ecb`, `boe`, `boj`
+- **sources**: `federalreserve.gov`, `ecb`, `boe`, `boj`, `sbv`
 - **see also**: `policy_rate_decisions`
 
 | column | type | unit | meaning |
@@ -42,6 +42,7 @@ Central bank statements, minutes, speeches, press releases and testimony across 
 **Caveats**
 - Minutes are published 3 weeks after the meeting; the meeting date is NOT available_at.
 - Speeches are often scheduled: available_at is the posting time, not the delivery time, and can lag it.
+- SBV (vn) prints only the publication date: available_at is 23:59:59 Asia/Ho_Chi_Minh of that day (conservative). The text is the anymd Markdown of the attached PDF (first 8 pages), in Vietnamese; when the PDF cannot be read the title is the text. sbv.gov.vn sits behind an F5 WAF that answers 'Request Rejected' to document downloads after a few requests, so most SBV rows carry only the title; the WAF is not bypassed (DATA_QUALITY_LOG.md).
 
 ## `policy_rate_decisions` - Central-bank policy rate decisions
 
@@ -157,13 +158,16 @@ release is the following Friday (available_at). Always lag by available_at, neve
 Official physical commodity inventory, production, and utilization time series parsed from US Energy Information
 Administration (EIA) Weekly Petroleum Status XLS reports (US crude oil stocks, Cushing OK crude stocks, gasoline
 stocks, distillate stocks, US crude oil field production, refinery utilization) and EIA Weekly Natural Gas Storage
-reports (`ngsstats.xls`), normalized to canonical physical units with full provenance.
+reports (`ngsstats.xls`), normalized to canonical physical units with full provenance. US wheat, corn and soybean
+supply and use (beginning stocks, production, total supply, domestic use, exports, ending stocks; million bushels) from
+the monthly USDA WASDE PDF, one vintage per release: pdf_preprocess (Tesseract OSD, 300 DPI) + anymd Markdown, checked
+cell by cell against a vision reading of the upright page images (`extraction_method = agent_pdf_vision`).
 
 - **domain / path**: `macro/commodity_fundamentals`  (partition `market`, frequency `1w`)
 - **grain** (unique key): `market, commodity, metric, period_end, available_at`
 - **time**: column `period_end` (reference_period_end); available: available_at (EIA Wednesday/Thursday 10:30 America/New_York in UTC); point-in-time safe: True
 - **refresh**: live - `dh refresh commodity_fundamentals`
-- **sources**: `eia`
+- **sources**: `eia`, `usda_wasde`
 - **see also**: `future_ohlcv_1d`, `commodity_positioning_1w`, `macro_series`
 
 | column | type | unit | meaning |
@@ -171,29 +175,32 @@ reports (`ngsstats.xls`), normalized to canonical physical units with full prove
 | `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
 | `commodity` | str |  | Commodity name as published by the regulator (CFTC: 'CRUDE OIL, LIGHT SWEET', 'GOLD'). |
 | `metric` | str |  | Physical or fundamental metric name (crude_oil_stocks, cushing_crude_stocks, gasoline_stocks, natural_gas_storage ...). |
-| `period_end` | date |  | Week-ending Friday date covered by the EIA petroleum or natural gas storage report. |
-| `available_at` | datetime |  | Official EIA publication timestamp (Wednesday 10:30 ET for petroleum, Thursday 10:30 ET for natural gas, converted to UTC ms). |
+| `period_end` | date |  | EIA: week-ending Friday date covered by the petroleum or natural gas storage report. USDA WASDE: last day of the marketing year (wheat May 31, corn and soybeans Aug 31 of the second year of '2026/27'). |
+| `available_at` | datetime |  | Official publication instant in UTC ms: EIA Wednesday 10:30 ET (petroleum) / Thursday 10:30 ET (natural gas); USDA WASDE 12:00 ET on the release date listed by USDA ESMIS. |
 | `value` | f64 |  | The observation (units in the series meta; see macro_series_meta.unit). |
-| `unit` | str |  | Canonical physical unit: thousand_barrels / thousand_barrels_per_day / bcf / percent. |
+| `unit` | str |  | Canonical physical unit: thousand_barrels / thousand_barrels_per_day / bcf / percent / million_bushels. |
 | `raw_unit` | str |  | Original unit or scale reported in the source document before normalization (e.g. usd_million, ty_vnd, percent). |
 | `unit_multiplier` | f64 |  | Multiplicative factor applied to convert the raw reported number into the column's canonical unit (normalized = raw * unit_multiplier). |
 | `agency` | str |  | Issuing statistical agency or authority (BLS, BEA, Eurostat, EIA ...). |
 | `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
 | `source_url` | str |  | URL of the page/document the row was extracted from. |
 | `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / xlsx_parser / agent_html / agent_browser (JS-rendered public page via agent-browser) / pdf_parser (PDF text layer, pypdf fallback) / anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) / agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**
 - Join strictly on `available_at` (Wednesday/Thursday 10:30 ET release instant), NOT on `period_end` (the preceding Friday).
-- OPEC MOMR and USDA WASDE direct downloads returned HTTP 403 WAF blocks from the build host and are logged in DATA_QUALITY_LOG.md.
+- WASDE rows are vintages: each release restates the previous marketing years ('2024/25', '2025/26 Est.') and projects the current one; keep `available_at` in the join. Only the current-month projection column is stored (the previous month's column is that month's own release).
+- WASDE is read from esmis.nal.usda.gov (USDA's official archive); usda.gov answers HTTP 403 to automated clients. OPEC MOMR downloads return HTTP 403 (WAF) and are not collected. Logged in DATA_QUALITY_LOG.md.
 
 ## `macro_release_calendar` - Official macroeconomic release calendar and vintages
 
 Official statistical agency release dates and exact publication times (converted from local agency timezones to UTC
-ms) from the US Bureau of Economic Analysis (BEA: GDP, PCE, International Trade). The source module also tries BLS
-(CPI, Employment Situation, PPI) and the Eurostat Euro-indicators calendar, but both are currently unreachable as
-machine-readable pages (see caveats), so only `market=us` BEA rows are stored.
+ms) from the US Bureau of Economic Analysis (BEA: GDP, PCE, International Trade) and Eurostat's Euro-indicators release
+calendar (HICP flash and final, GDP flash and main aggregates, unemployment, industrial production, retail trade,
+producer prices, sentiment, government debt and deficit ... since 2016), read from the JSON feed behind Eurostat's
+client-rendered release-calendar page. The source module also tries BLS (CPI, Employment Situation, PPI), which answers
+HTTP 403 to automated clients (see caveats).
 
 - **domain / path**: `macro/macro_release_calendar`  (partition `market`, frequency `event`)
 - **grain** (unique key): `market, series_id, period_end, available_at`
@@ -216,12 +223,13 @@ machine-readable pages (see caveats), so only `market=us` BEA rows are stored.
 | `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
 | `source_url` | str |  | URL of the page/document the row was extracted from. |
 | `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / xlsx_parser / agent_html / agent_browser (JS-rendered public page via agent-browser) / pdf_parser (PDF text layer, pypdf fallback) / anymd_pdf (Tesseract OSD upright 300 DPI pages + anymd Markdown) / agent_pdf_vision (anymd Markdown cross-checked against a vision reading of the page images with dh pdf-check; agent_pdf is its legacy name). Allowed values: catalog/normalization.yaml provenance.extraction_methods. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**
 - Only releases already published (available_at <= download time) are stored, with the official release timestamp; filter `available_at <= t` for PIT backtests.
-- BLS schedule pages answer HTTP 403 (Access Denied) to automated clients and Eurostat's release calendar is rendered client-side with no static markup or JSON; neither is stored. Logged in DATA_QUALITY_LOG.md.
+- BLS schedule pages (CPI, Employment Situation, PPI) often answer HTTP 403 (Access Denied) to automated clients; rows exist only for the releases already published on a page that answered (a handful), so BLS coverage is thin. Logged in DATA_QUALITY_LOG.md.
+- Eurostat rows (market=eu, series_id eu.eurostat.<release>) come from https://ec.europa.eu/eurostat/o/calendars/eventsJson (Euro-indicators only); `period_end` is the end of the reference month / quarter / year the calendar names; entries whose period cannot be read (typos such as 'Febuary', empty periods) are skipped, not guessed. vintage = flash for flash estimates. The feed keeps the calendar from 2025 on (earlier years answer an empty list), so Eurostat history starts 2025-01.
 - Values are null for schedule-only calendar entries; join with `macro_series` by `series_id` and `period_end`.
 - GSO Vietnam (gso.gov.vn / nso.gov.vn) was unreachable from the build host (connection error) and is logged in DATA_QUALITY_LOG.md.
 
@@ -306,38 +314,44 @@ Daily sovereign yield curves by tenor across US Treasury (nominal/real), Japan M
 
 ## `research_reports` - Public institutional macro and market research reports (PDFs)
 
-Public macroeconomics and financial research reports downloaded from World Bank Documents & Reports (Policy Research
-Working Papers, Commodity Markets Outlooks) and Bank for International Settlements (BIS Working Papers), with text
-extracted locally from real PDFs via `pypdf`, raw PDFs cached under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`,
-and normalized publication dates and provenance.
+Public macroeconomic and financial research papers published as PDFs by the World Bank (Policy Research Working Papers,
+Documents & Reports API), the Bank for International Settlements (BIS Working Papers), the Federal Reserve Board (FEDS),
+the European Central Bank (Working Paper Series), the Bank of England (Staff Working Papers) and the Bank of Japan
+(Working Papers, BOJ Reviews). Every PDF is cached under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf` and read
+with `pdf_preprocess` (Tesseract OSD turns each page upright, pages rendered at 300 DPI) followed by `anymd` Markdown
+(`/dh:pdf-understand`). Rows whose title block (series, number, title, date) was also read by a vision model from the
+upright page image and agreed with the Markdown under `dh pdf-check` carry `extraction_method = agent_pdf_vision`.
 
 - **domain / path**: `text/research_reports`  (partition `source`, frequency `event`)
 - **grain** (unique key): `source, report_id`
-- **time**: column `available_at` (publication); available: available_at (official publication date/time UTC); point-in-time safe: True
+- **time**: column `available_at` (publication); available: available_at (official publication date/time UTC from the publisher's feed or API); point-in-time safe: True
 - **refresh**: live - `dh refresh research_reports`
-- **sources**: `worldbank_docs`, `bis`
+- **sources**: `worldbank_docs`, `bis`, `federalreserve.gov`, `ecb`, `boe`, `boj`
 - **see also**: `news_articles`, `central_bank_comms`, `filing_documents`
 
 | column | type | unit | meaning |
 |---|---|---|---|
-| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source` | str |  | Publisher: worldbank_docs, bis, fed (Federal Reserve Board FEDS; catalog source federalreserve.gov, a partition name cannot hold a dot), ecb, boe, boj. |
 | `report_id` | str |  | Unique report identifier within a research report source. |
 | `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
 | `date` | date |  | Observation date: the local exchange session date for prices, the reference period end for macro series. |
 | `available_at` | datetime |  | UTC instant the row became publicly known. Filter available_at <= t to be point-in-time safe. Null = unknown. |
-| `title` | str |  | Title/headline. |
+| `title` | str |  | Title as printed on page 1. The FEDS feed appends `(Revised)` to revised papers; it is dropped from the title and `revised` is added to `tags`. |
 | `author` | str |  | Author handle. |
 | `doc_type` | str |  | statement / minutes / speech / testimony / press_release ... |
 | `summary` | str |  | Structured summary or abstract of a news article or research report. |
-| `text` | str |  | Full raw text (body). |
-| `page_count` | i32 |  | Number of pages parsed from the PDF. |
+| `text` | str |  | anymd Markdown of the first 12 upright pages (`<!-- page N -->` marks pages), trimmed at 50,000 characters. |
+| `page_count` | i32 |  | Number of pages of the PDF (the text holds the first 12). |
 | `url` | str |  | Canonical URL of the document / filing / post. |
 | `lang` | str |  | Language code if known. |
 | `tags` | str |  | Comma-separated tags/hashtags/matched queries. |
-| `doc_hash` | str |  | SHA-256 hex digest of the downloaded PDF cached in `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`. |
-| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `doc_hash` | str |  | SHA-256 hex digest of the downloaded PDF cached in `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.pdf`; the upright page PNGs are in `~/.cache/equitysi-dh/cache/pdf_prep/<doc_hash>/`. |
+| `extraction_method` | str |  | anymd_pdf = pdf_preprocess + anymd only; agent_pdf_vision = title block also verified against the page image (dh pdf-check); pdf_parser = pypdf fallback when the tools were missing. |
 | `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
 
 **Caveats**
-- Extracted PDF text is trimmed cleanly at 60,000 characters per report so Parquet partitions remain compact; the complete raw PDF is cached locally by `doc_hash`.
-- Private sell-side broker research PDFs behind paywalls/logins are excluded; only free public institutional reports are ingested.
+- Text covers the first 12 pages of each PDF, trimmed at 50,000 characters; the complete PDF is cached locally by `doc_hash`.
+- The vision cross-check covers the title block of page 1 (series, number, title, printed date), not every number in the body; tables inside a report are not extracted into rows here.
+- World Bank `available_at` is the document date of the WDS API and BIS `available_at` the RDF feed date (calendar dates, 00:00 UTC); FEDS, ECB, BoE and BoJ carry the feed's publication time. A revised FEDS paper carries the time the revision was posted, not the first release.
+- ECB Working Paper covers print the author column beside the title; anymd (also at 400 DPI and with image-only Tesseract OCR) reads them row by row and interleaves author names into the title line. Those rows keep `extraction_method = anymd_pdf`; their `title` comes from the ECB RSS feed and matched the printed title on the page image.
+- IMF and ADB publication sites answer HTTP 403 (WAF) to automated clients and are not collected; private sell-side broker research behind paywalls or logins is excluded. Logged in DATA_QUALITY_LOG.md.

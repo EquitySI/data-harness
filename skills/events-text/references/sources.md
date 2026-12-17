@@ -7,41 +7,51 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 - **trust**: official
 - **url**: https://www.federalreserve.gov
-- **provides**: FOMC statements and other communications (JSON feeds), policy-rate decisions parsed from statement text.
+- **provides**: FOMC statements and other communications (JSON feeds), policy-rate decisions parsed from statement text; FEDS working papers (PDF, RSS) for research_reports.
 - **cadence**: per meeting
 - **terms**: US public domain.
 - **auth**: none
-- **feeds**: `central_bank_comms`
+- **feeds**: `central_bank_comms`, `research_reports`
 
 ## `ecb` - ECB Data Portal
 
 - **trust**: official
 - **url**: https://data-api.ecb.europa.eu
-- **provides**: Euro-area rates, money supply, HICP, exchange rates.
+- **provides**: Euro-area rates, money supply, HICP, exchange rates; ECB Working Paper Series (PDF, RSS) for research_reports.
 - **cadence**: daily-monthly
 - **terms**: ECB reuse policy (attribution).
 - **auth**: none
-- **feeds**: `central_bank_comms`, `news_articles`
+- **feeds**: `central_bank_comms`, `news_articles`, `research_reports`
 
 ## `boe` - Bank of England IADB
 
 - **trust**: official
 - **url**: https://www.bankofengland.co.uk/boeapps/database
-- **provides**: Bank Rate, gilt yields, SONIA.
+- **provides**: Bank Rate, gilt yields, SONIA; Staff Working Papers (PDF, publications RSS) for research_reports.
 - **cadence**: daily
 - **terms**: BoE terms.
 - **auth**: none
-- **feeds**: `central_bank_comms`, `news_articles`
+- **feeds**: `central_bank_comms`, `news_articles`, `research_reports`
 
 ## `boj` - Bank of Japan (What's New & Monetary Policy)
 
 - **trust**: official
 - **url**: https://www.boj.or.jp/en/
-- **provides**: Official Bank of Japan announcements, monetary policy releases, and speeches RSS.
+- **provides**: Official Bank of Japan announcements, monetary policy releases, and speeches RSS; Working Papers and BOJ Reviews (PDF) for research_reports.
 - **cadence**: per release / meeting
 - **terms**: Public central bank releases.
 - **auth**: none
-- **feeds**: `central_bank_comms`, `news_articles`
+- **feeds**: `central_bank_comms`, `news_articles`, `research_reports`
+
+## `sbv` - State Bank of Vietnam (Ngân hàng Nhà nước Việt Nam) portal
+
+- **trust**: official
+- **url**: https://sbv.gov.vn/vi/thong-cao-bao-chi
+- **provides**: Press releases (Thông cáo báo chí) with attached PDFs, including the weekly foreign-exchange and interbank market review.
+- **cadence**: weekly / per release
+- **terms**: Public central bank releases.
+- **auth**: none
+- **feeds**: `central_bank_comms`
 
 ## `sec_edgar` - SEC EDGAR submissions
 
@@ -149,7 +159,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 
 - **trust**: official
 - **url**: https://data.bis.org
-- **provides**: Policy rates, effective exchange rates, credit to the private sector, property prices, debt service ratios, cross-border banking.
+- **provides**: Policy rates, effective exchange rates, credit to the private sector, property prices, debt service ratios, cross-border banking; BIS Working Papers (PDF, RSS) for research_reports.
 - **cadence**: monthly / quarterly
 - **terms**: BIS terms of use (attribution).
 - **auth**: none

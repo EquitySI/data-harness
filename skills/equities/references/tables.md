@@ -6,10 +6,15 @@ Explore live: `dh describe <table>`, `dh sample <table>`, `dh sql "select ..."`.
 | table | what |
 |---|---|
 | [`capital_events`](#capital_events) | Capital events (rights, bonus shares, issuance, charter capital) |
+| [`insider_trades`](#insider_trades) | Insider trading disclosures (SEC Form 4) |
+| [`investor_flow_1d`](#investor_flow_1d) | Daily institutional and cross-border investor flows |
+| [`short_interest`](#short_interest) | Short sale volume and reportable short positions |
 | [`corporate_actions`](#corporate_actions) | Dividends and stock splits |
 | [`equity_ohlcv_1d`](#equity_ohlcv_1d) | Equity daily OHLCV |
 | [`classification`](#classification) | Instrument classification (multi-level) |
 | [`classification_nodes`](#classification_nodes) | Classification taxonomy nodes |
+| [`delisting_events`](#delisting_events) | Equity delisting notices and events |
+| [`institutional_holdings`](#institutional_holdings) | Institutional equity holdings (SEC 13F-HR & ETF daily holdings) |
 | [`share_structure`](#share_structure) | Share structure (shares outstanding, free float, foreign holdings; snapshots) |
 
 ## `capital_events` - Capital events (rights, bonus shares, issuance, charter capital)
@@ -41,6 +46,124 @@ Share issuance and charter-capital events of Vietnamese listed companies, with d
 
 **Caveats**
 - effective_date can be in the future (planned events) up to 2036; filter on actual_date IS NOT NULL for executed events.
+
+## `insider_trades` - Insider trading disclosures (SEC Form 4)
+
+Structured insider open-market purchases, sales, awards, and option exercises parsed directly from official SEC EDGAR
+Form 4 XML filings with exact EDGAR acceptance timestamps (`available_at`), transaction codes, share counts, prices,
+and post-transaction beneficial ownership.
+
+- **domain / path**: `events/insider_trades`  (partition `market`, frequency `event`)
+- **grain** (unique key): `market, symbol, filing_id, line_id`
+- **time**: column `available_at` (publication); available: available_at (SEC EDGAR acceptance time, UTC); point-in-time safe: True
+- **refresh**: live - `dh refresh insider_trades`
+- **sources**: `sec_edgar`
+- **see also**: `filings`, `institutional_holdings`, `ownership_holders`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `symbol` | str |  | Instrument ticker exactly as the vendor serves it (AAPL, 7203.T, ^GSPC, EURUSD=X, BTC-USD, VCB). Unique inside (asset_class, market). |
+| `filing_id` | str |  | Regulator or exchange filing identifier (SEC accession number, notice id ...). |
+| `line_id` | str |  | Row or transaction line identifier within a filing. |
+| `date` | date |  | Transaction date reported inside the Form 4 XML. |
+| `available_at` | datetime |  | Exact SEC EDGAR filing acceptance timestamp (UTC, ms) — the point-in-time key. |
+| `cik` | i64 |  | SEC Central Index Key. |
+| `insider_name` | str |  | Name of the reporting insider or beneficial owner. |
+| `insider_title` | str |  | Role or relationship of the reporting insider (CEO, CFO, Director, 10% Owner ...). |
+| `transaction_code` | str |  | Regulator transaction code (e.g. SEC Form 4 P=purchase, S=sale, A=award, M=exercise). |
+| `action` | str |  | BUY / SELL / AWARD / EXERCISE / OTHER derived from Form 4 transactionCode. |
+| `number_of_shares` | f64 | shares | Number of shares involved. |
+| `price` | f64 | vnd | Issue/exercise price. |
+| `transaction_value` | f64 | currency | Total monetary value of the transaction in canonical base currency units. |
+| `currency` | str |  | ISO-4217 currency the prices/values are quoted in. |
+| `shares_after` | f64 | shares | Shares beneficially owned after the transaction. |
+| `is_direct` | bool |  | True if ownership is direct; False if indirect. |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- Join strictly on `available_at` (SEC filing acceptance time), never on transaction `date` (Form 4 allows up to 2 business days to file).
+- Transaction price can be null for equity grants, gifts, or conversions (codes A, G, M, F).
+- HKEX SDI, UK RNS, and Vietnamese insider filings lack unauthenticated bulk XML APIs and are documented in DATA_QUALITY_LOG.md.
+
+**Checks** (`dh validate`): `non_negative_shares`
+
+## `investor_flow_1d` - Daily institutional and cross-border investor flows
+
+Daily buy, sell, and net share/value flows by investor class across Taiwan (TWSE T86 foreign investors, investment
+trusts, and dealers) and Hong Kong / China Stock Connect (HKEX daily Northbound SSE/SZSE and Southbound HKEX top
+active stocks). Vietnam foreign flow remains in `foreign_flow_1d` untouched.
+
+- **domain / path**: `flows/investor_flow_1d`  (partition `market`, frequency `1d`)
+- **grain** (unique key): `market, symbol, date, investor_type`
+- **time**: column `date` (observation_day); available: published after local exchange close (use next session); point-in-time safe: True
+- **refresh**: live - `dh refresh investor_flow_1d`
+- **sources**: `twse`, `hkex`
+- **see also**: `foreign_flow_1d`, `short_interest`, `share_structure`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `symbol` | str |  | Instrument ticker exactly as the vendor serves it (AAPL, 7203.T, ^GSPC, EURUSD=X, BTC-USD, VCB). Unique inside (asset_class, market). |
+| `date` | date |  | Observation date: the local exchange session date for prices, the reference period end for macro series. |
+| `investor_type` | str |  | tw: foreign / investment_trust / dealer; hk/cn: northbound_sse / northbound_szse / southbound_hk. |
+| `buy_vol` | f64 | shares | Bought volume. |
+| `sell_vol` | f64 | shares | Sold volume. |
+| `net_vol` | f64 | shares | Net volume (buy - sell, or bid - offer for order flow). |
+| `buy_val` | f64 | vnd | Buy turnover in canonical base currency units (CNY for Northbound, HKD for Southbound). |
+| `sell_val` | f64 | vnd | Sell value. |
+| `net_val` | f64 | vnd | buy_val - sell_val. |
+| `currency` | str |  | ISO-4217 currency the prices/values are quoted in. |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- TWSE T86 reports share volumes (buy_vol, sell_vol, net_vol); HKEX Stock Connect daily top-10 active tables report turnover values (buy_val, sell_val, net_val).
+- India NSE FII-DII (HTTP 403 WAF), KRX (login required), and JPX investor-category weekly files are logged in DATA_QUALITY_LOG.md.
+- Vietnam foreign flow stays in `foreign_flow_1d` and is not duplicated here.
+
+## `short_interest` - Short sale volume and reportable short positions
+
+Cross-market short-selling activity combining FINRA Reg SHO daily consolidated NMS short sale volume (US), Hong Kong
+SFC weekly aggregated reportable short positions (HK), and Taiwan TWSE daily margin & short-selling balances (TW).
+
+- **domain / path**: `flows/short_interest`  (partition `market`, frequency `1d`)
+- **grain** (unique key): `market, symbol, date`
+- **time**: column `date` (observation_day); available: available_at (next-day for FINRA/TWSE; ~1-week reporting lag for HK SFC); point-in-time safe: True
+- **refresh**: live - `dh refresh short_interest`
+- **sources**: `finra`, `sfc_hk`, `twse`
+- **see also**: `investor_flow_1d`, `share_structure`, `equity_ohlcv_1d`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `symbol` | str |  | Instrument ticker exactly as the vendor serves it (AAPL, 7203.T, ^GSPC, EURUSD=X, BTC-USD, VCB). Unique inside (asset_class, market). |
+| `date` | date |  | Observation date: the local exchange session date for prices, the reference period end for macro series. |
+| `available_at` | datetime |  | UTC instant the row became publicly known. Filter available_at <= t to be point-in-time safe. Null = unknown. |
+| `short_volume` | f64 | shares | US (FINRA) / TW (TWSE) daily short sale share volume. |
+| `short_exempt_volume` | f64 | shares | Daily short-exempt sale volume. |
+| `total_volume` | f64 | shares | Total reported share volume paired with short_volume. |
+| `short_ratio` | f64 | ratio | short_volume / total_volume in [0, 1] for FINRA daily short sale volume. |
+| `short_shares` | f64 | shares | HK (SFC) weekly aggregate open short position or TW (TWSE) daily short sale open balance in shares. |
+| `short_value` | f64 | currency | Aggregate market value of reportable short positions in canonical base currency units. |
+| `currency` | str |  | ISO-4217 currency the prices/values are quoted in. |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- FINRA Reg SHO reports daily short sale FLOW (volume), not open short interest stock; SFC HK and TWSE MI_MARGN report open short interest STOCK (shares).
+- SFC HK short positions are published weekly (~5 business days after the Friday reporting date); use `available_at` for PIT alignment.
+- KRX and JPX short-interest downloads require login or WAF clearance and are documented in DATA_QUALITY_LOG.md.
+
+**Checks** (`dh validate`): `short_ratio_bounds`; `non_negative_short_counts`
 
 ## `corporate_actions` - Dividends and stock splits
 
@@ -146,6 +269,84 @@ The nodes of each classification scheme (code, level, parent, English and local 
 | `parent_code` | str |  | Code of the parent node (null at the top). |
 | `name_en` | str |  | English name. |
 | `name_local` | str |  | Name in the local language (Vietnamese for vn). |
+
+## `delisting_events` - Equity delisting notices and events
+
+Point-in-time delisting events across US (SEC EDGAR Form 25 / 25-NSE voluntary and exchange-initiated delisting
+filings), Japan (JPX official delisted issues table with effective delisting dates and reasons), and Vietnam
+(VNDirect delisted stock registry). Essential for survivorship-bias-free equity universes.
+
+- **domain / path**: `reference/delisting_events`  (partition `market`, frequency `event`)
+- **grain** (unique key): `market, symbol, effective_date`
+- **time**: column `effective_date` (effective); available: available_at (filing/notice date UTC); point-in-time safe: True
+- **refresh**: live - `dh refresh delisting_events`
+- **sources**: `sec_edgar`, `jpx`, `vndirect`
+- **see also**: `instruments`, `corporate_actions`, `filings`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `symbol` | str |  | Instrument ticker exactly as the vendor serves it (AAPL, 7203.T, ^GSPC, EURUSD=X, BTC-USD, VCB). Unique inside (asset_class, market). |
+| `effective_date` | date |  | Official delisting date (JPX) or Form 25 filing/effective date (US). |
+| `available_at` | datetime |  | UTC instant the row became publicly known. Filter available_at <= t to be point-in-time safe. Null = unknown. |
+| `name` | str |  | Display name (English where available). |
+| `exchange` | str |  | Exchange / board (HOSE, HNX, UPCOM, NASDAQ, NYSE, TSE ...). |
+| `form` | str |  | Regulatory form type (10-K, 10-Q, 8-K ...). |
+| `filing_id` | str |  | Regulator or exchange filing identifier (SEC accession number, notice id ...). |
+| `reason` | str |  | Official or documented reason for a rebalance, delisting, or corporate event. |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- SEC Form 25 delistings generally become effective 10 days after filing with the SEC; filing date is stored in available_at and effective_date reflects the Form 25 filing/effective date.
+- JPX lists upcoming scheduled delistings as well as recently completed ones; filter effective_date <= t when building historical universes.
+- HKEX, KRX, and SGX do not provide unauthenticated bulk delisting feeds without login/WAF blocks.
+
+## `institutional_holdings` - Institutional equity holdings (SEC 13F-HR & ETF daily holdings)
+
+Point-in-time institutional portfolio holdings parsed directly from official SEC EDGAR Form 13F-HR XML information
+tables for major institutional investment managers (45-day PIT filing delay captured in `available_at`), plus daily
+SPDR ETF holdings (`ssga`). Monetary `market_value` is normalized to canonical base USD (`raw_unit` and
+`unit_multiplier` record SEC's pre-2023 thousands-of-USD vs post-2023 exact-USD reporting convention).
+
+- **domain / path**: `structure/institutional_holdings`  (partition `market`, frequency `event`)
+- **grain** (unique key): `market, manager_id, symbol, period_end, available_at`
+- **time**: column `available_at` (publication); available: available_at (SEC 13F acceptance time UTC, ~45 days after period_end); point-in-time safe: True
+- **refresh**: live - `dh refresh institutional_holdings`
+- **sources**: `sec_edgar`, `ssga`
+- **see also**: `index_weights`, `share_structure`, `insider_trades`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `manager_id` | str |  | Institutional manager or fund identifier (e.g. SEC 13F CIK or ETF ticker). |
+| `manager_name` | str |  | Display name of the institutional manager or fund. |
+| `symbol` | str |  | Instrument ticker exactly as the vendor serves it (AAPL, 7203.T, ^GSPC, EURUSD=X, BTC-USD, VCB). Unique inside (asset_class, market). |
+| `name` | str |  | Display name (English where available). |
+| `period_end` | date |  | Quarter-end holdings date (13F-HR) or ETF holdings valuation date. |
+| `available_at` | datetime |  | Exact SEC EDGAR 13F-HR acceptance timestamp (UTC ms) or ETF holdings retrieval timestamp. |
+| `shares_held` | f64 | shares | Shares of the constituent held by the ETF that replicates the index (ETF holdings files only). |
+| `market_value` | f64 | currency | Normalized to canonical base USD (1 USD = 1.0); SEC 13F values prior to Jan 2023 were reported in thousands and scaled by 1000. |
+| `currency` | str |  | ISO-4217 currency the prices/values are quoted in. |
+| `put_call` | str |  | Option contract side (call / put) or null for underlying equity. |
+| `accession` | str |  | Regulator filing id (SEC accession number). |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+| `raw_unit` | str |  | Original unit or scale reported in the source document before normalization (e.g. usd_million, ty_vnd, percent). |
+| `unit_multiplier` | f64 |  | Multiplicative factor applied to convert the raw reported number into the column's canonical unit (normalized = raw * unit_multiplier). |
+
+**Caveats**
+- ALWAYS join 13F holdings on `available_at` (filing date, up to 45 days after quarter-end), NEVER on `period_end`.
+- SEC 13F XML reports CUSIPs; tickers are mapped where matched to SEC company tickers, otherwise the 9-character CUSIP is retained as `symbol` so no real holding is dropped.
+- Multiple sub-manager or share-class rows for the same (manager_id, symbol, period_end, available_at) are aggregated by summing shares_held and market_value.
+
+**Checks** (`dh validate`): `non_negative_holdings`
 
 ## `share_structure` - Share structure (shares outstanding, free float, foreign holdings; snapshots)
 

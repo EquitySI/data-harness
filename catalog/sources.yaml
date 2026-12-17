@@ -276,6 +276,14 @@ jpx:
   terms: Published by JPX for public use.
   cadence: weights monthly; listed issues daily
   notes: No free-float ratio file is published; the TOPIX weights are already float-adjusted.
+tdnet:
+  name: TSE TDnet timely disclosure lists (Japan Exchange Group)
+  url: https://www.release.tdnet.info/inbs/I_list_001_YYYYMMDD.html
+  provides: Daily list of timely disclosures of Tokyo-listed companies with the release time (JST) and title; earnings releases (決算短信) give the exact publication timestamp.
+  trust: official
+  auth: none
+  terms: Published by JPX for public viewing; only the last ~30 days stay online.
+  cadence: daily; roughly one month of history
 nikkei:
   name: Nikkei Inc. (Nikkei Stock Average weights)
   url: https://indexes.nikkei.co.jp/en/nkave
@@ -360,3 +368,99 @@ nasdaq:
   auth: none
   terms: Public website API of the exchange and index owner; research use, can change without notice.
   cadence: daily
+bea:
+  name: US Bureau of Economic Analysis (release schedule)
+  url: https://www.bea.gov/news/schedule/full
+  provides: Official release dates and times (US/Eastern) for GDP, Personal Income/PCE, and International Trade releases.
+  trust: official
+  auth: none
+  terms: US public domain.
+  cadence: annual schedule updated as releases occur
+finra:
+  name: FINRA Reg SHO Daily Short Sale Volume
+  url: https://www.finra.org/finra-data/browse-catalog/short-sale-volume-data
+  provides: Daily consolidated NMS short sale volume, short-exempt volume, and total reported volume per US ticker.
+  trust: official
+  auth: none
+  terms: Public regulatory market data published by FINRA.
+  cadence: daily after market close
+sfc_hk:
+  name: Hong Kong Securities and Futures Commission (Short Position Reporting)
+  url: https://www.sfc.hk/en/Regulatory-functions/Market/Short-position-reporting/Aggregated-reportable-short-positions-of-specified-shares
+  provides: Weekly aggregated reportable short positions (shares and HKD value) for specified Hong Kong listed stocks.
+  trust: official
+  auth: none
+  terms: Public regulatory disclosures.
+  cadence: weekly (published with ~1 week lag)
+hkex:
+  name: Hong Kong Exchanges and Clearing (Stock Connect & News)
+  url: https://www.hkex.com.hk
+  provides: Daily Stock Connect (SSE/SZSE Northbound and HKEX Southbound) top active stocks buy/sell flows and official HKEX news releases RSS.
+  trust: official
+  auth: none
+  terms: Public exchange market statistics and news releases.
+  cadence: daily
+eia:
+  name: US Energy Information Administration (Weekly Petroleum & Natural Gas Storage)
+  url: https://www.eia.gov
+  provides: Official weekly US crude oil stocks, Cushing OK stocks, gasoline/distillate inventories, US crude production, refinery utilization, and weekly natural gas storage XLS reports.
+  trust: official
+  auth: none
+  terms: US public domain.
+  cadence: weekly (Wednesdays 10:30 ET petroleum, Thursdays 10:30 ET natural gas)
+cboe:
+  name: Cboe Global Markets (Volatility Indices & Put/Call Ratios)
+  url: https://www.cboe.com/us/indices/
+  provides: Daily VIX, VIX9D, VIX3M, VIX6M historical volatility term structure and total/equity/index Put-Call Ratio CSVs.
+  trust: institutional
+  auth: none
+  terms: Public historical index/volume CSVs for research use.
+  cadence: daily
+deribit:
+  name: Deribit Public API (Crypto Implied Volatility DVOL)
+  url: https://www.deribit.com
+  provides: Daily BTC and ETH Deribit Volatility Index (DVOL) OHLC implied volatility series.
+  trust: institutional
+  auth: none
+  terms: Public market data API; rate limited.
+  cadence: daily
+okx:
+  name: OKX Public Market Data API
+  url: https://www.okx.com
+  provides: Perpetual swap daily open interest and derivatives positioning statistics for major crypto assets.
+  trust: institutional
+  auth: none
+  terms: Public endpoints; rate limited.
+  cadence: daily
+bybit:
+  name: Bybit Public Market Data API
+  url: https://api.bybit.com
+  provides: Linear perpetual daily open interest and long/short account ratios for major crypto assets.
+  trust: institutional
+  auth: none
+  terms: Public endpoints; rate limited.
+  cadence: daily
+mof_jgb:
+  name: Japan Ministry of Finance (JGB Interest Rate Historical CSV)
+  url: https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/
+  provides: Official daily Japanese Government Bond (JGB) par yield curve across 1Y to 40Y tenors since 1974.
+  trust: official
+  auth: none
+  terms: Government open data (Japan MoF).
+  cadence: daily
+boj:
+  name: Bank of Japan (What's New & Monetary Policy)
+  url: https://www.boj.or.jp/en/
+  provides: Official Bank of Japan announcements, monetary policy releases, and speeches RSS.
+  trust: official
+  auth: none
+  terms: Public central bank releases.
+  cadence: per release / meeting
+worldbank_docs:
+  name: World Bank Documents & Reports API
+  url: https://search.worldbank.org/api/v2/wds
+  provides: Public World Bank Policy Research Working Papers, Commodity Markets Outlooks, and macro reports with full PDF links.
+  trust: official
+  auth: none
+  terms: CC BY 4.0 / World Bank Open Knowledge.
+  cadence: continuous

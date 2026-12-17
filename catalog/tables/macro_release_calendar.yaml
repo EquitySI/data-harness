@@ -1,0 +1,27 @@
+id: macro_release_calendar
+title: Official macroeconomic release calendar and vintages
+domain: macro
+description: |
+  Official statistical agency release dates and exact publication times (converted from local agency timezones to UTC
+  ms) from the US Bureau of Economic Analysis (BEA: GDP, PCE, International Trade). The source module also tries BLS
+  (CPI, Employment Situation, PPI) and the Eurostat Euro-indicators calendar, but both are currently unreachable as
+  machine-readable pages (see caveats), so only `market=us` BEA rows are stored.
+partition: market
+grain: [market, series_id, period_end, available_at]
+columns: [market, series_id, period_end, available_at, release_name, agency, vintage, value, unit, source, source_url, doc_hash, extraction_method, extractor_version]
+column_notes:
+  period_end: "Reference period end covered by the scheduled or published statistical release."
+  available_at: "Official agency release timestamp in UTC ms (e.g. 08:30 America/New_York converted to UTC)."
+freq: event
+time: {column: available_at, kind: publication, available: "available_at (official agency schedule/release UTC)", pit_safe: true}
+sources: [bea, bls, eurostat]
+refresh: {mode: live, command: "dh refresh macro_release_calendar"}
+nullable_ok: [vintage, value, unit, source_url, doc_hash]
+caveats:
+  - "Only releases already published (available_at <= download time) are stored, with the official release timestamp; filter `available_at <= t` for PIT backtests."
+  - "BLS schedule pages answer HTTP 403 (Access Denied) to automated clients and Eurostat's release calendar is rendered client-side with no static markup or JSON; neither is stored. Logged in DATA_QUALITY_LOG.md."
+  - "Values are null for schedule-only calendar entries; join with `macro_series` by `series_id` and `period_end`."
+  - "GSO Vietnam (gso.gov.vn / nso.gov.vn) was unreachable from the build host (connection error) and is logged in DATA_QUALITY_LOG.md."
+skills: [macro, point-in-time]
+tags: [macro, release calendar, bea, bls, eurostat, vintage, pit]
+see_also: [macro_series, macro_series_meta, policy_rate_decisions]

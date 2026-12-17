@@ -1,0 +1,25 @@
+id: investor_flow_1d
+title: Daily institutional and cross-border investor flows
+domain: flows
+description: |
+  Daily buy, sell, and net share/value flows by investor class across Taiwan (TWSE T86 foreign investors, investment
+  trusts, and dealers) and Hong Kong / China Stock Connect (HKEX daily Northbound SSE/SZSE and Southbound HKEX top
+  active stocks). Vietnam foreign flow remains in `foreign_flow_1d` untouched.
+partition: market
+grain: [market, symbol, date, investor_type]
+columns: [market, symbol, date, investor_type, buy_vol, sell_vol, net_vol, buy_val, sell_val, net_val, currency, source, source_url, extraction_method, extractor_version]
+column_notes:
+  investor_type: "tw: foreign | investment_trust | dealer; hk/cn: northbound_sse | northbound_szse | southbound_hk."
+  buy_val: "Buy turnover in canonical base currency units (CNY for Northbound, HKD for Southbound)."
+freq: 1d
+time: {column: date, kind: observation_day, available: "published after local exchange close (use next session)", pit_safe: true}
+sources: [twse, hkex]
+refresh: {mode: live, command: "dh refresh investor_flow_1d"}
+nullable_ok: [buy_vol, sell_vol, net_vol, buy_val, sell_val, net_val, currency, source_url]
+caveats:
+  - "TWSE T86 reports share volumes (buy_vol, sell_vol, net_vol); HKEX Stock Connect daily top-10 active tables report turnover values (buy_val, sell_val, net_val)."
+  - "India NSE FII-DII (HTTP 403 WAF), KRX (login required), and JPX investor-category weekly files are logged in DATA_QUALITY_LOG.md."
+  - "Vietnam foreign flow stays in `foreign_flow_1d` and is not duplicated here."
+skills: [equities, market-structure]
+tags: [investor flow, institutional flow, twse, stock connect, hkex, northbound, southbound]
+see_also: [foreign_flow_1d, short_interest, share_structure]

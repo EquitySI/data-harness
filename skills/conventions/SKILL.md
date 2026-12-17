@@ -50,6 +50,12 @@ Prices are in the instrument currency (`instruments.currency`). Vietnam stock pr
 (4.25 = 4.25%). Ratios stored as ratios (0.25 = 25%) only where the column says `unit: ratio`. Factor returns are percent per day.
 Each macro series carries its unit in `macro_series_meta.unit`.
 
+## Multimedia normalization & provenance (`catalog/normalization.yaml`)
+Documents extracted from HTML, PDF, or XLSX must be normalized through `src/data_harness/normalize.py` and ingested via `dh ingest-staged` (`/dh:extract`):
+- Monetary values are scaled to each table's single canonical unit (default `currency_base`); `raw_unit` and `unit_multiplier` record the conversion.
+- Parenthesized negatives `(1,234.5)` become `-1234.5`; null markers (`—`, `-`, `N/A`, blank) become `null`, never `0.0`.
+- Raw fetched HTML/PDF/XLSX files are cached under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>` (never committed to git) and referenced via `doc_hash`, `source_url`, `extraction_method`, and `extractor_version`.
+
 ## Adding to the format
 A new table = one `catalog/tables/<id>.yaml` + columns from the dictionary (add new names to `columns.yaml` with type and meaning). Reuse
 names; never invent a second word for an existing concept (`date`, not `trading_date`/`timestamp`/`report_dt`).

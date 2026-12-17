@@ -1,13 +1,13 @@
 id: central_bank_comms
 title: Central-bank communications (full text)
 domain: events
-description: "FOMC statements, minutes, speeches and testimony of the Federal Reserve with the full text and the UTC release time."
+description: "Central bank statements, minutes, speeches, press releases and testimony across the Federal Reserve (us), ECB (eu), Bank of England (gb), and Bank of Japan (jp) with full text and UTC release times."
 partition: market
 grain: [market, bank, url]
 columns: [market, bank, doc_type, available_at, title, speaker, venue, url, text]
 freq: event
 time: {column: available_at, kind: publication, available: "available_at", pit_safe: true}
-sources: [federalreserve.gov]
+sources: [federalreserve.gov, ecb, boe, boj]
 refresh: {mode: live, command: "dh refresh central_bank_comms"}
 nullable_ok: [speaker, venue]
 caveats:

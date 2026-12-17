@@ -203,6 +203,15 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("table"); a.add_argument("--market"); a.add_argument("--column", help="show the distribution of this column")
     a = sub.add_parser("sql"); a.add_argument("query")
     a = sub.add_parser("validate"); a.add_argument("tables", nargs="*"); a.add_argument("--strict", action="store_true")
+    a = sub.add_parser("ingest-staged", help="normalize and ingest a staged JSONL/CSV/Parquet file through the schema gate")
+    a.add_argument("table"); a.add_argument("input_path")
+    a.add_argument("--mode", choices=["upsert", "replace"], default="upsert")
+    a.add_argument("--raw-unit", help="source scale/unit before normalization (e.g. million, ty_vnd, percent)")
+    a.add_argument("--unit-col", action="append", help="per-column raw unit override as col=unit (repeatable)")
+    a.add_argument("--tz", help="IANA timezone for naive datetimes (e.g. Asia/Ho_Chi_Minh, America/New_York)")
+    a.add_argument("--dayfirst", action="store_true", help="interpret ambiguous dd/mm/yyyy dates as day-first")
+    a.add_argument("--dry-run", action="store_true", help="normalize and check without writing")
+    a.add_argument("--no-validate", action="store_true", help="skip post-write `dh validate <table>` check")
     sub.add_parser("stats")
     for name, pos in (("update", "datasets"), ("refresh", "tables")):
         a = sub.add_parser(name, help="download the latest data: all, some datasets / skills, with progress")
@@ -319,6 +328,35 @@ def main(argv: list[str] | None = None) -> int:
         _save_validation(issues, bool(args.tables))
         errs = [i for i in issues if i.level == "ERROR"]
         return 1 if errs or (args.strict and issues) else 0
+    elif args.cmd == "ingest-staged":
+        from .normalize import ingest_staged
+
+        ucols = {}
+        for item in args.unit_col or []:
+            k, sep, v = item.partition("=")
+            if not sep or not k or not v:
+                sys.exit(f"--unit-col must be col=unit, got {item!r}")
+            ucols[k.strip()] = v.strip()
+        try:
+            res = ingest_staged(
+                args.table,
+                args.input_path,
+                mode=args.mode,
+                raw_unit=args.raw_unit,
+                unit_columns=ucols or None,
+                tz=args.tz,
+                dayfirst=args.dayfirst,
+                validate_after=not args.no_validate,
+                dry_run=args.dry_run,
+            )
+        except Exception as e:
+            print(f"ingest-staged failed: {e}", file=sys.stderr)
+            return 1
+        tag = " (dry-run)" if res["dry_run"] else ""
+        print(f"ingest-staged {res['table']}{tag}: {res['rows_in']:,} rows in -> {res['rows_written']:,} rows written across {len(res['partitions'])} partition(s)")
+        for w in res["warnings"]:
+            print(f"  {w}")
+        return 0
     elif args.cmd == "stats":
         catalog.build_stats()
         print("stats written")

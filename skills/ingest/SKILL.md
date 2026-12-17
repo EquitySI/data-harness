@@ -38,6 +38,13 @@ Any Yahoo ticker works: suffix -> market (`.T`=jp, `.HK`=hk, `.L`=gb, `.DE`=de, 
 
 Timestamps: convert to UTC naive ms; decide what `available_at` is and write it in the spec's `time.available`. Never store scrape time as data time (store it in no column; it is irrelevant).
 
+## Staged multimedia ingest (`dh ingest-staged`)
+For data extracted from HTML, PDF, or XLSX documents, follow `/dh:extract` (`catalog/normalization.yaml`): cache the raw artifact under `~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>`, write rows to JSONL/CSV/Parquet, and load through the validated staging gate:
+```bash
+dh ingest-staged <table> staged.jsonl --raw-unit "million" --tz America/New_York
+```
+`dh ingest-staged` normalizes monetary scales, shares, rates, accounting signs/nulls, dates, and UTC timestamps, upserts via `store.write_table`, and runs `dh validate <table>` with atomic rollback on error.
+
 ## Rules
 - No synthetic rows, no interpolation, no zero-fill; vendor gaps stay null.
 - Don't "fix" vendor values; if you must drop rows (ESTIMATION, null close) log the count in the job output and in `docs/`.

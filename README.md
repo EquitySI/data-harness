@@ -11,7 +11,8 @@ download, reshape or document data themselves.
 | **Macro** | 5,178 series for ~190 countries (BIS, World Bank, OECD, ECB, Eurostat, BLS, central banks, FRED) |
 | **Also** | indices, ETFs, FX, crypto, fundamentals (every US-listed company from SEC filings), flows, filings, central-bank text |
 | **Market structure** | for vn, cn, us, eu, kr, jp, sg, hk, tw: index constituents and weights (TOPIX, Nikkei 225, CSI 300/500/1000, S&P 500/400/600, Dow, ...), shares outstanding and free float, foreign ownership, the exchanges' own sector classification |
-| **Size** | 37 tables, 173 million rows, 2.1 GB of Parquet - and it ships with the repository, so `make install` has data in seconds |
+| **Research events & positioning** | PIT index rebalances and delistings, insider trades (Form 4), earnings releases, macro release calendar, 13F holdings, short interest, investor flows, options / crypto-derivatives summaries, extracted filing sections, official news and public research reports; every extracted row carries `source_url`, `doc_hash`, `extraction_method` |
+| **Size** | 51 tables, 174 million rows, 2.2 GB of Parquet - and it ships with the repository, so `make install` has data in seconds |
 
 Live numbers per table: [docs/COVERAGE.md](docs/COVERAGE.md). What was wrong and repaired: [docs/DATA_QUALITY_LOG.md](docs/DATA_QUALITY_LOG.md).
 
@@ -106,7 +107,7 @@ Details, exit codes, how the percent is estimated, the job files and who may sta
 | skill | for |
 |---|---|
 | `manager` | start here: what exists, rules, routing to the others |
-| `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest` | find, read, understand, avoid look-ahead, build panels, check quality, add data |
+| `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest` `extract` | find, read, understand, avoid look-ahead, build panels, check quality, add data, normalize HTML / PDF / XLSX documents (`dh ingest-staged`) |
 | `equities` `indices-etf-factors` `market-structure` `commodities` `fx-crypto` `macro` `fundamentals` `vietnam-market` `events-text` | **data skills**: each has `scripts/update.py` (download), `scripts/retrieve.py`, `references/tables.md` (every column), `references/sources.md` (origin, terms, credentials) |
 
 Data-skill `scripts/` and `references/` are generated from the catalog (`dh skills generate`); edit the catalog, not the generated files.
@@ -120,6 +121,7 @@ Data-skill `scripts/` and `references/` are generated from the catalog (`dh skil
 | fundamentals | SEC XBRL statements with filing times for every US-listed company (4,967 companies, 11.4M facts), VNDirect statements + ratios (VN) with publication timestamps, Yahoo valuation snapshots |
 | reference | instrument master (51,033 rows), classification (GICS / ICB), index constituents |
 | market structure | index weights and constituents of 9 markets (`index_weights`, `index_membership`), shares outstanding / free float / foreign holding snapshots (`share_structure`), official sector schemes (`classification`): see [skills/market-structure](skills/market-structure/SKILL.md) |
+| research events (Tier 1-3) | `index_rebalance_events`, `delisting_events`, `insider_trades`, `earnings_events`, `macro_release_calendar`, `institutional_holdings`, `short_interest`, `investor_flow_1d`, `commodity_fundamentals`, `options_summary_1d`, `crypto_derivatives_1d`, `filing_documents`, `news_articles`, `research_reports`; `fundamental_facts`, `central_bank_comms`, `policy_rate_decisions`, `yield_curve_1d` extended beyond US/VN. Document extraction follows [catalog/normalization.yaml](catalog/normalization.yaml) (one canonical unit per column, `raw_unit` / `unit_multiplier` kept, parenthesised negatives, null tokens never 0, `available_at` in UTC) |
 | structure / flows / events / text | Vietnam free float (point-in-time), ownership and network, foreign flow, order imbalance, CFTC positioning, perpetual funding, capital events, SEC 8-K, Fed communications, public posts |
 
 Stock coverage per market (equity instruments; `exchange` = official list, `screener` = Yahoo's screener, aggregator tier):

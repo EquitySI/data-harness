@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download / update the data of the `market-structure` skill: classification, index_membership, index_weights, share_structure.
+"""Download / update the data of the `market-structure` skill: classification, index_membership, index_rebalance_events, index_weights, institutional_holdings, share_structure.
 
     python scripts/update.py             incremental: new days, new symbols get full history
     python scripts/update.py --full      rebuild history of these tables

@@ -3,7 +3,7 @@
 
     python scripts/retrieve.py foreign_flow_1d --market us --symbols AAPL --start 2024-01-01
     python scripts/retrieve.py foreign_flow_1d --limit 20 --out /tmp/x.csv        (.csv or .parquet)
-Tables: foreign_flow_1d, classification, index_membership, index_weights, free_float, share_structure. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
+Tables: foreign_flow_1d, investor_flow_1d, short_interest, classification, delisting_events, index_membership, index_rebalance_events, index_weights, free_float, institutional_holdings, share_structure. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
 """
 import shutil
 import subprocess

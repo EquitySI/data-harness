@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download / update the data of the `macro` skill: policy_rate_decisions, macro_series, yield_curve_1d.
+"""Download / update the data of the `macro` skill: policy_rate_decisions, macro_release_calendar, macro_series, yield_curve_1d.
 
     python scripts/update.py             incremental: new days, new symbols get full history
     python scripts/update.py --full      rebuild history of these tables

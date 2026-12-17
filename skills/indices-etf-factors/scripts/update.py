@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download / update the data of the `indices-etf-factors` skill: etf_ohlcv_1d, factor_returns_1d, index_ohlcv_1d.
+"""Download / update the data of the `indices-etf-factors` skill: options_summary_1d, etf_ohlcv_1d, factor_returns_1d, index_ohlcv_1d.
 
     python scripts/update.py             incremental: new days, new symbols get full history
     python scripts/update.py --full      rebuild history of these tables

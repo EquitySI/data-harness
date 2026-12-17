@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download / update the data of the `equities` skill: corporate_actions, equity_ohlcv_1d.
+"""Download / update the data of the `equities` skill: investor_flow_1d, short_interest, corporate_actions, equity_ohlcv_1d, delisting_events.
 
     python scripts/update.py             incremental: new days, new symbols get full history
     python scripts/update.py --full      rebuild history of these tables

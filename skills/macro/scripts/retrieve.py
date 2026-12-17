@@ -3,7 +3,7 @@
 
     python scripts/retrieve.py central_bank_comms --market us --symbols AAPL --start 2024-01-01
     python scripts/retrieve.py central_bank_comms --limit 20 --out /tmp/x.csv        (.csv or .parquet)
-Tables: central_bank_comms, policy_rate_decisions, commodity_positioning_1w, positioning_1w, macro_series, macro_series_meta, yield_curve_1d. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
+Tables: central_bank_comms, policy_rate_decisions, commodity_positioning_1w, positioning_1w, commodity_fundamentals, macro_release_calendar, macro_series, macro_series_meta, yield_curve_1d, research_reports. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
 """
 import shutil
 import subprocess

@@ -1,0 +1,28 @@
+id: short_interest
+title: Short sale volume and reportable short positions
+domain: flows
+description: |
+  Cross-market short-selling activity combining FINRA Reg SHO daily consolidated NMS short sale volume (US), Hong Kong
+  SFC weekly aggregated reportable short positions (HK), and Taiwan TWSE daily margin & short-selling balances (TW).
+partition: market
+grain: [market, symbol, date]
+columns: [market, symbol, date, available_at, short_volume, short_exempt_volume, total_volume, short_ratio, short_shares, short_value, currency, source, source_url, extraction_method, extractor_version]
+column_notes:
+  short_volume: "US (FINRA) / TW (TWSE) daily short sale share volume."
+  short_shares: "HK (SFC) weekly aggregate open short position or TW (TWSE) daily short sale open balance in shares."
+  short_ratio: "short_volume / total_volume in [0, 1] for FINRA daily short sale volume."
+freq: 1d
+time: {column: date, kind: observation_day, available: "available_at (next-day for FINRA/TWSE; ~1-week reporting lag for HK SFC)", pit_safe: true}
+sources: [finra, sfc_hk, twse]
+refresh: {mode: live, command: "dh refresh short_interest"}
+nullable_ok: [available_at, short_volume, short_exempt_volume, total_volume, short_ratio, short_shares, short_value, currency, source_url]
+checks:
+  - {name: short_ratio_bounds, violation: "short_ratio < 0 OR short_ratio > 1.0001", max_frac: 0.0}
+  - {name: non_negative_short_counts, violation: "short_volume < 0 OR short_shares < 0 OR short_value < 0", max_frac: 0.0}
+caveats:
+  - "FINRA Reg SHO reports daily short sale FLOW (volume), not open short interest stock; SFC HK and TWSE MI_MARGN report open short interest STOCK (shares)."
+  - "SFC HK short positions are published weekly (~5 business days after the Friday reporting date); use `available_at` for PIT alignment."
+  - "KRX and JPX short-interest downloads require login or WAF clearance and are documented in DATA_QUALITY_LOG.md."
+skills: [equities, market-structure]
+tags: [short interest, short volume, finra, sfc, twse, reg sho, flows]
+see_also: [investor_flow_1d, share_structure, equity_ohlcv_1d]

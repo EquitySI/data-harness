@@ -11,7 +11,48 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **cadence**: daily; statements when published
 - **terms**: Public endpoints used by the broker's website; research use, no redistribution.
 - **auth**: none
-- **feeds**: `foreign_flow_1d`, `classification`
+- **feeds**: `foreign_flow_1d`, `classification`, `delisting_events`
+
+## `twse` - Taiwan Stock Exchange open data
+
+- **trust**: official
+- **url**: https://openapi.twse.com.tw
+- **provides**: Issued shares and industry code of every listed company; foreign + mainland investors' holdings, headroom and legal limit per stock.
+- **cadence**: daily
+- **terms**: Government open data.
+- **notes**: Dates in the ROC calendar (1151109 = 2026-11-09).
+- **auth**: none
+- **feeds**: `investor_flow_1d`, `short_interest`, `classification`, `share_structure`
+
+## `hkex` - Hong Kong Exchanges and Clearing (Stock Connect & News)
+
+- **trust**: official
+- **url**: https://www.hkex.com.hk
+- **provides**: Daily Stock Connect (SSE/SZSE Northbound and HKEX Southbound) top active stocks buy/sell flows and official HKEX news releases RSS.
+- **cadence**: daily
+- **terms**: Public exchange market statistics and news releases.
+- **auth**: none
+- **feeds**: `investor_flow_1d`
+
+## `finra` - FINRA Reg SHO Daily Short Sale Volume
+
+- **trust**: official
+- **url**: https://www.finra.org/finra-data/browse-catalog/short-sale-volume-data
+- **provides**: Daily consolidated NMS short sale volume, short-exempt volume, and total reported volume per US ticker.
+- **cadence**: daily after market close
+- **terms**: Public regulatory market data published by FINRA.
+- **auth**: none
+- **feeds**: `short_interest`
+
+## `sfc_hk` - Hong Kong Securities and Futures Commission (Short Position Reporting)
+
+- **trust**: official
+- **url**: https://www.sfc.hk/en/Regulatory-functions/Market/Short-position-reporting/Aggregated-reportable-short-positions-of-specified-shares
+- **provides**: Weekly aggregated reportable short positions (shares and HKD value) for specified Hong Kong listed stocks.
+- **cadence**: weekly (published with ~1 week lag)
+- **terms**: Public regulatory disclosures.
+- **auth**: none
+- **feeds**: `short_interest`
 
 ## `wikipedia` - Wikipedia constituent lists
 
@@ -21,7 +62,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **cadence**: on refresh (current membership only; no history)
 - **terms**: CC BY-SA.
 - **auth**: none
-- **feeds**: `classification`, `index_membership`
+- **feeds**: `classification`, `index_membership`, `index_rebalance_events`
 
 ## `yahoo` - Yahoo Finance (via yfinance)
 
@@ -43,18 +84,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **terms**: Published by JPX for public use.
 - **notes**: No free-float ratio file is published; the TOPIX weights are already float-adjusted.
 - **auth**: none
-- **feeds**: `classification`, `index_membership`, `index_weights`
-
-## `twse` - Taiwan Stock Exchange open data
-
-- **trust**: official
-- **url**: https://openapi.twse.com.tw
-- **provides**: Issued shares and industry code of every listed company; foreign + mainland investors' holdings, headroom and legal limit per stock.
-- **cadence**: daily
-- **terms**: Government open data.
-- **notes**: Dates in the ROC calendar (1151109 = 2026-11-09).
-- **auth**: none
-- **feeds**: `classification`, `share_structure`
+- **feeds**: `classification`, `delisting_events`, `index_membership`, `index_weights`
 
 ## `tpex` - Taipei Exchange open data
 
@@ -129,6 +159,16 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **auth**: none
 - **feeds**: `classification`, `index_membership`, `index_weights`
 
+## `sec_edgar` - SEC EDGAR submissions
+
+- **trust**: official
+- **url**: https://data.sec.gov/submissions
+- **provides**: 8-K filing index (acceptance time, items).
+- **cadence**: real time
+- **terms**: SEC fair access - at most 10 requests/second; an optional contact string (DH_SEC_CONTACT) is added to the User-Agent.
+- **auth**: none - environment: `DH_SEC_CONTACT`
+- **feeds**: `delisting_events`, `institutional_holdings`
+
 ## `hnx_vsd_notices` - HNX / VSDC / HOSE index review notices (snapshot)
 
 - **trust**: official
@@ -137,7 +177,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **cadence**: snapshot - not refreshed by this repo
 - **terms**: Public notices.
 - **auth**: none
-- **feeds**: `index_membership`, `free_float`
+- **feeds**: `index_membership`, `index_rebalance_events`, `free_float`
 
 ## `nikkei` - Nikkei Inc. (Nikkei Stock Average weights)
 
@@ -168,7 +208,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **cadence**: every trading day
 - **terms**: Published by the ETF issuer; the ETF weights equal the index weights up to tracking and cash.
 - **auth**: none
-- **feeds**: `index_membership`, `index_weights`
+- **feeds**: `index_membership`, `index_weights`, `institutional_holdings`
 
 ## `sec_xbrl` - SEC EDGAR XBRL company facts
 

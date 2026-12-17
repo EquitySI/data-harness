@@ -102,6 +102,18 @@ def validate(tables: list[str] | None = None, *, freshness_days: int = 10) -> li
             bad = con.execute(f"SELECT count(*) FROM {tid} WHERE symbol IS NULL OR symbol = '' OR symbol <> trim(symbol)").fetchone()[0]
             if bad:
                 issues.append(Issue(tid, "ERROR", "symbol_hygiene", f"{bad:,} empty/untrimmed symbols"))
+        # --- 5b. provenance hygiene
+        if "extraction_method" in s.names:
+            from .normalize import allowed_extraction_methods
+
+            allowed = ", ".join(f"'{m}'" for m in sorted(allowed_extraction_methods()))
+            bad = con.execute(f"SELECT count(*) FROM {tid} WHERE extraction_method IS NOT NULL AND extraction_method NOT IN ({allowed})").fetchone()[0]
+            if bad:
+                issues.append(Issue(tid, "ERROR", "provenance_method", f"{bad:,} rows have unknown extraction_method"))
+        if "doc_hash" in s.names:
+            bad = con.execute(f"SELECT count(*) FROM {tid} WHERE doc_hash IS NOT NULL AND NOT regexp_matches(doc_hash, '^[0-9a-f]{{64}}$')").fetchone()[0]
+            if bad:
+                issues.append(Issue(tid, "ERROR", "provenance_hash", f"{bad:,} rows have invalid SHA-256 doc_hash"))
         # --- 6. declared checks
         for ck in s.checks:
             try:

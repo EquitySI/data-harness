@@ -3,7 +3,7 @@
 
     python scripts/retrieve.py central_bank_comms --market us --symbols AAPL --start 2024-01-01
     python scripts/retrieve.py central_bank_comms --limit 20 --out /tmp/x.csv        (.csv or .parquet)
-Tables: central_bank_comms, filings, text_posts. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
+Tables: central_bank_comms, earnings_events, filings, insider_trades, filing_documents, news_articles, research_reports, text_posts. Explanations: references/tables.md. Needs the `dh` command. Standard library only.
 """
 import shutil
 import subprocess

@@ -680,3 +680,170 @@ shares_source:
 float_source:
   type: str
   desc: "Where float_shares came from (yahoo)."
+# ------------------------------------------------------------------------------------------ provenance & normalization
+doc_hash:
+  type: str
+  desc: "SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>."
+extraction_method:
+  type: str
+  desc: "How the row was extracted: api | html_parser | agent_html | agent_pdf | xlsx_parser | pdf_parser."
+extractor_version:
+  type: str
+  desc: "Identifier and version of the extractor or parser (e.g. data-harness/0.1)."
+raw_unit:
+  type: str
+  desc: "Original unit or scale reported in the source document before normalization (e.g. usd_million, ty_vnd, percent)."
+unit_multiplier:
+  type: f64
+  desc: "Multiplicative factor applied to convert the raw reported number into the column's canonical unit (normalized = raw * unit_multiplier)."
+# ------------------------------------------------------------------------------------------ research events / holdings / derivatives / text
+reason:
+  type: str
+  desc: "Official or documented reason for a rebalance, delisting, or corporate event."
+filing_id:
+  type: str
+  desc: "Regulator or exchange filing identifier (SEC accession number, notice id ...)."
+line_id:
+  type: str
+  desc: "Row or transaction line identifier within a filing."
+insider_name:
+  type: str
+  desc: "Name of the reporting insider or beneficial owner."
+insider_title:
+  type: str
+  desc: "Role or relationship of the reporting insider (CEO, CFO, Director, 10% Owner ...)."
+transaction_code:
+  type: str
+  desc: "Regulator transaction code (e.g. SEC Form 4 P=purchase, S=sale, A=award, M=exercise)."
+transaction_value:
+  type: f64
+  desc: "Total monetary value of the transaction in canonical base currency units."
+  unit: currency
+shares_after:
+  type: f64
+  desc: "Shares beneficially owned after the transaction."
+  unit: shares
+is_direct:
+  type: bool
+  desc: "True if ownership is direct; False if indirect."
+eps_actual:
+  type: f64
+  desc: "Reported actual earnings per share (diluted where available)."
+  unit: currency per share
+revenue_actual:
+  type: f64
+  desc: "Reported actual revenue in canonical base currency units."
+  unit: currency
+net_income_actual:
+  type: f64
+  desc: "Reported actual net income in canonical base currency units."
+  unit: currency
+release_name:
+  type: str
+  desc: "Official title of a macroeconomic statistical release."
+agency:
+  type: str
+  desc: "Issuing statistical agency or authority (BLS, BEA, Eurostat, EIA ...)."
+vintage:
+  type: str
+  desc: "Vintage label of a statistical release (initial | second | third | revised | scheduled)."
+manager_id:
+  type: str
+  desc: "Institutional manager or fund identifier (e.g. SEC 13F CIK or ETF ticker)."
+manager_name:
+  type: str
+  desc: "Display name of the institutional manager or fund."
+market_value:
+  type: f64
+  desc: "Market value of a holding or position in canonical base currency units."
+  unit: currency
+put_call:
+  type: str
+  desc: "Option contract side (call | put) or null for underlying equity."
+short_volume:
+  type: f64
+  desc: "Daily short sale volume."
+  unit: shares
+short_exempt_volume:
+  type: f64
+  desc: "Daily short-exempt sale volume."
+  unit: shares
+total_volume:
+  type: f64
+  desc: "Total reported share volume paired with short_volume."
+  unit: shares
+short_ratio:
+  type: f64
+  desc: "Short volume / total volume (or short interest ratio) as a fraction in [0, 1]."
+  unit: ratio
+short_shares:
+  type: f64
+  desc: "Aggregate reportable short position / short interest in shares."
+  unit: shares
+short_value:
+  type: f64
+  desc: "Aggregate market value of reportable short positions in canonical base currency units."
+  unit: currency
+investor_type:
+  type: str
+  desc: "Investor category (foreign | investment_trust | dealer | northbound_sse | northbound_szse | southbound_hk | domestic_inst | retail)."
+section:
+  type: str
+  desc: "Structured section identifier inside a regulatory filing (item_2_02, item_1_01, item_5_02, item_1a_risk_factors, item_7_mda, debt_footnote ...)."
+metric:
+  type: str
+  desc: "Physical or fundamental metric name (crude_oil_stocks, cushing_crude_stocks, gasoline_stocks, natural_gas_storage ...)."
+iv_open:
+  type: f64
+  desc: "Daily opening implied volatility index level."
+  unit: percent
+iv_high:
+  type: f64
+  desc: "Daily high implied volatility index level."
+  unit: percent
+iv_low:
+  type: f64
+  desc: "Daily low implied volatility index level."
+  unit: percent
+iv_close:
+  type: f64
+  desc: "Daily closing implied volatility index level."
+  unit: percent
+put_volume:
+  type: f64
+  desc: "Daily put option contract volume."
+call_volume:
+  type: f64
+  desc: "Daily call option contract volume."
+put_call_ratio:
+  type: f64
+  desc: "Put contract volume divided by call contract volume."
+  unit: ratio
+open_interest_value:
+  type: f64
+  desc: "Notional open interest value in quote currency (USD/USDT)."
+  unit: currency
+long_short_ratio:
+  type: f64
+  desc: "Ratio of long accounts/positions to short accounts/positions."
+  unit: ratio
+top_trader_long_short_ratio:
+  type: f64
+  desc: "Ratio of top-trader long positions to short positions."
+  unit: ratio
+basis_pct:
+  type: f64
+  desc: "Futures/perpetual basis relative to spot or index in percent."
+  unit: percent
+article_id:
+  type: str
+  desc: "Unique article identifier within a news source."
+report_id:
+  type: str
+  desc: "Unique report identifier within a research report source."
+summary:
+  type: str
+  desc: "Structured summary or abstract of a news article or research report."
+page_count:
+  type: i32
+  desc: "Number of pages extracted from a PDF document."

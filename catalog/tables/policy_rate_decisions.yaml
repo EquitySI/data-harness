@@ -1,14 +1,15 @@
 id: policy_rate_decisions
 title: Central-bank policy rate decisions
 domain: events
-description: "One row per policy decision with the exact announcement instant (UTC), effective date, and the rate before/after. Currently Fed FOMC."
+description: "One row per policy rate decision or official policy rate change across Fed (us), ECB (eu), Bank of England (gb), Bank of Japan (jp), PBoC (cn), and SBV (vn) with UTC release time, effective date, and rate before/after."
 partition: market
 grain: [market, bank, meeting_date]
 columns: [market, bank, meeting_date, available_at, effective_date, action, change_bps, rate_before, rate_after, rate_low_after, title, url]
 freq: event
 time: {column: meeting_date, kind: event, available: "available_at (official release instant, UTC)", pit_safe: true}
-sources: [federalreserve.gov, fred]
-refresh: {mode: derived, command: "dh refresh policy_rate_decisions (needs central_bank_comms and macro_series)"}
+sources: [federalreserve.gov, fred, bis, boe]
+refresh: {mode: derived, command: "dh refresh policy_rate_decisions"}
+nullable_ok: [rate_low_after, title, url]
 checks:
   - {name: available_before_effective, violation: "available_at::DATE > effective_date", max_frac: 0.0}
 skills: [macro, point-in-time]

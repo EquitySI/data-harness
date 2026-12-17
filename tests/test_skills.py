@@ -7,7 +7,7 @@ from data_harness import install, skills
 from data_harness.paths import ROOT
 from data_harness.schema import all_specs
 
-CORE = {"manager", "catalog", "load", "conventions", "point-in-time", "panel", "validate", "ingest"}
+CORE = {"manager", "catalog", "load", "conventions", "point-in-time", "panel", "validate", "ingest", "extract"}
 DATA = set(skills.DATA_SKILLS)
 
 

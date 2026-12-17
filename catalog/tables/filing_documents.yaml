@@ -1,0 +1,25 @@
+id: filing_documents
+title: Extracted regulatory filing sections (full text)
+domain: text
+description: |
+  Structured text sections extracted from official SEC EDGAR HTML filings (8-K Item 2.02 Earnings, Item 1.01 Material
+  Agreements, Item 5.02 Officer/Director Changes; 10-K/10-Q Item 1A Risk Factors, Item 7 MD&A, and Debt Footnotes) with
+  exact EDGAR acceptance timestamps (`available_at`), raw HTML SHA-256 `doc_hash`, and provenance metadata.
+partition: market
+grain: [market, accession, section]
+columns: [market, symbol, cik, accession, form, section, report_date, available_at, title, text, source, source_url, doc_hash, extraction_method, extractor_version]
+column_notes:
+  section: "item_2_02 | item_1_01 | item_5_02 | item_1a_risk_factors | item_7_mda | debt_footnote | body."
+  available_at: "Exact SEC EDGAR acceptance timestamp (UTC ms)."
+freq: event
+time: {column: available_at, kind: publication, available: "available_at (SEC EDGAR acceptance time UTC)", pit_safe: true}
+sources: [sec_edgar]
+refresh: {mode: live, command: "dh refresh filing_documents"}
+nullable_ok: [cik, report_date, title, source_url, doc_hash]
+caveats:
+  - "Raw HTML documents are cached locally under `~/.cache/equitysi-dh/raw/sec_edgar/<doc_hash>.html` (not committed to git) and linked via `doc_hash`."
+  - "Long sections are trimmed cleanly at 60,000 characters to keep Parquet partitions compact while preserving full narrative substance."
+  - "Only raw extracted text is stored; sentiment or NLP embeddings belong in consuming research projects."
+skills: [events-text, fundamentals, point-in-time]
+tags: [sec, 10-k, 10-q, 8-k, mda, risk factors, nlp, filings]
+see_also: [filings, earnings_events, fundamental_facts]

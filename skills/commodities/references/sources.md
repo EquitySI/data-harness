@@ -13,6 +13,16 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **auth**: none
 - **feeds**: `commodity_positioning_1w`, `positioning_1w`
 
+## `eia` - US Energy Information Administration (Weekly Petroleum & Natural Gas Storage)
+
+- **trust**: official
+- **url**: https://www.eia.gov
+- **provides**: Official weekly US crude oil stocks, Cushing OK stocks, gasoline/distillate inventories, US crude production, refinery utilization, and weekly natural gas storage XLS reports.
+- **cadence**: weekly (Wednesdays 10:30 ET petroleum, Thursdays 10:30 ET natural gas)
+- **terms**: US public domain.
+- **auth**: none
+- **feeds**: `commodity_fundamentals`
+
 ## `yahoo` - Yahoo Finance (via yfinance)
 
 - **trust**: aggregator

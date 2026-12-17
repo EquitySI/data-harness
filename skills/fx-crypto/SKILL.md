@@ -11,6 +11,8 @@ description: FX rates (49 pairs), crypto spot (Yahoo and Binance top-100) and pe
 | `fx_ohlcv_1d` | ~49 pairs (G10, Asia, EM, crosses), `market=global`; `symbol=EURUSD=X` -> 1 EUR = close USD; `instruments.base/quote` |
 | `crypto_ohlcv_1d` | Yahoo (`BTC-USD`, 20 majors, USD) + Binance spot (`BTCUSDT`, top-100 USDT pairs; has `quote_volume`, `trades`, `taker_buy_volume`); `market=crypto` |
 | `crypto_funding_8h` | Binance USD-M perpetual funding rate every 8h |
+| `crypto_derivatives_1d` | Binance, OKX, and Bybit daily open interest, notional OI, and long/short ratios |
+| `options_summary_1d` | Deribit BTC & ETH daily DVOL implied volatility (plus US CBOE VIX term structure/PCR and VN30F1M basis) |
 
 ## Recipes
 ```python
@@ -37,10 +39,10 @@ fr = dh.load("crypto_funding_8h", symbols="BTCUSDT").with_columns(pl.col("fundin
 
 | do | how |
 |---|---|
-| **download / update** (incremental) | `dh update --skill fx-crypto` or `python scripts/update.py` (`crypto_funding_8h`, `crypto_ohlcv_1d`, `fx_ohlcv_1d`); `--full` rebuilds history |
+| **download / update** (incremental) | `dh update --skill fx-crypto` or `python scripts/update.py` (`crypto_derivatives_1d`, `crypto_funding_8h`, `crypto_ohlcv_1d`, `fx_ohlcv_1d`); `--full` rebuilds history |
 | **retrieve** | `dh get <table> --market .. --symbols .. --start .. --out file.csv`, `python scripts/retrieve.py <table> ...`, or `dh.load(...)` in Python |
 | **explain** | [references/tables.md](references/tables.md) (grain, every column, time semantics, caveats, checks), [references/sources.md](references/sources.md) (origin, terms, cadence, credentials), `dh describe <table>` |
 
-Tables: `crypto_funding_8h`, `crypto_ohlcv_1d`, `fx_ohlcv_1d`.
+Tables: `crypto_derivatives_1d`, `crypto_funding_8h`, `options_summary_1d`, `crypto_ohlcv_1d`, `fx_ohlcv_1d`.
 Credentials: none needed.
 <!-- dh:generated:end -->

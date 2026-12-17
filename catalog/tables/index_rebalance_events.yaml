@@ -1,0 +1,25 @@
+id: index_rebalance_events
+title: Index rebalance and constituent change events
+domain: reference
+description: |
+  Point-in-time index additions, deletions, and free-float/capping rebalance events across equity indices:
+  Vietnam VN30/VN100/VNX50/HNX30 transitions derived from HOSE/HNX/VSDC official notices (`free_float` and
+  `index_membership`), plus S&P 500 historical component additions and removals with effective dates and reasons.
+partition: market
+grain: [market, index, symbol, effective_date, action]
+columns: [market, index, symbol, effective_date, action, available_at, free_float_factor, capping_factor, index_shares, reason, source, source_url, extraction_method, extractor_version]
+column_notes:
+  action: "ADD | REMOVE | REBALANCE (free-float / capping / index-share adjustment)."
+  effective_date: "Trading date on which the index change takes effect."
+freq: event
+time: {column: effective_date, kind: effective, available: "available_at when published before effective_date; else effective_date", pit_safe: true}
+sources: [hnx_vsd_notices, wikipedia]
+refresh: {mode: live, command: "dh refresh index_rebalance_events"}
+nullable_ok: [available_at, free_float_factor, capping_factor, index_shares, reason, source_url]
+caveats:
+  - "Vietnam events are derived from consecutive HOSE/HNX/VSDC basket and free-float notices; the first observed snapshot is excluded from ADD events to avoid false additions."
+  - "US S&P 500 component change events come from the curated Wikipedia S&P 500 changes log (community tier); verify against S&P Dow Jones Indices press releases before live trading."
+  - "Direct index-provider rebalance notice PDFs for Nikkei 225, FTSE, HSI, STOXX, and CSI are behind WAF/login gates and are not scraped."
+skills: [market-structure, indices-etf-factors, point-in-time]
+tags: [index rebalance, addition, deletion, vn30, sp500, pit]
+see_also: [index_membership, index_weights, free_float]

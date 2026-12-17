@@ -5,12 +5,53 @@ Explore live: `dh describe <table>`, `dh sample <table>`, `dh sql "select ..."`.
 
 | table | what |
 |---|---|
+| [`options_summary_1d`](#options_summary_1d) | Daily options implied volatility term structure and put-call ratios |
 | [`etf_ohlcv_1d`](#etf_ohlcv_1d) | ETF daily OHLCV |
 | [`factor_returns_1d`](#factor_returns_1d) | Academic factor returns (Kenneth French library) |
 | [`index_ohlcv_1d`](#index_ohlcv_1d) | Index daily OHLCV (equity, volatility and rate indices) |
 | [`index_valuation_1d`](#index_valuation_1d) | Index valuation multiples |
 | [`index_membership`](#index_membership) | Index membership snapshots |
+| [`index_rebalance_events`](#index_rebalance_events) | Index rebalance and constituent change events |
 | [`index_weights`](#index_weights) | Index constituents with weights (dated snapshots) |
+
+## `options_summary_1d` - Daily options implied volatility term structure and put-call ratios
+
+Daily options and volatility market summary combining Cboe VIX term structure (VIX, VIX9D, VIX3M, VIX6M), Cboe
+total/equity/index Put-Call Ratios and option volumes, Deribit BTC and ETH daily DVOL implied volatility indices,
+and Vietnam VN30F1M front-month index futures volume/basis summary.
+
+- **domain / path**: `flows/options_summary_1d`  (partition `market`, frequency `1d`)
+- **grain** (unique key): `market, symbol, date`
+- **time**: column `date` (observation_day); available: after daily close (UTC for crypto, local exchange close for us/vn); point-in-time safe: True
+- **refresh**: live - `dh refresh options_summary_1d`
+- **sources**: `cboe`, `deribit`, `vndirect`
+- **see also**: `index_ohlcv_1d`, `future_ohlcv_1d`, `crypto_derivatives_1d`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `symbol` | str |  | us: VIX, VIX9D, VIX3M, VIX6M, CBOE_TOTAL, CBOE_EQUITY, CBOE_INDEX; crypto: BTC_DVOL, ETH_DVOL; vn: VN30F1M. |
+| `date` | date |  | Observation date: the local exchange session date for prices, the reference period end for macro series. |
+| `iv_open` | f64 | percent | Daily opening implied volatility index level. |
+| `iv_high` | f64 | percent | Daily high implied volatility index level. |
+| `iv_low` | f64 | percent | Daily low implied volatility index level. |
+| `iv_close` | f64 | percent | Daily closing implied volatility level in percent (e.g. 18.5 = 18.5% annualized IV). |
+| `put_volume` | f64 |  | Daily put option contract volume. |
+| `call_volume` | f64 |  | Daily call option contract volume. |
+| `total_volume` | f64 | shares | Total reported share volume paired with short_volume. |
+| `put_call_ratio` | f64 | ratio | Put contract volume divided by call contract volume. |
+| `open_interest` | f64 |  | Open interest (contracts). |
+| `basis_pct` | f64 | percent | Futures/perpetual basis relative to spot or index in percent. |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- Cboe historical PCR CSVs cover exchange-reported volume and put/call ratios; VIX term structure rows carry `iv_*` with null `put_call_ratio`, while PCR rows carry `put_volume`, `call_volume`, `total_volume`, `put_call_ratio`.
+- Direct HNX derivatives HTML failed TLS handshake from the build host; Vietnam VN30F1M summary uses VNDirect daily bars paired with VN30 spot close to compute exact basis_pct.
+
+**Checks** (`dh validate`): `non_negative_iv_and_pcr`
 
 ## `etf_ohlcv_1d` - ETF daily OHLCV
 
@@ -147,6 +188,41 @@ Nasdaq-100, TPEx; ETF holdings for the S&P indices and the Dow; WiseIndex WICS) 
 **Caveats**
 - For us/gb/de/... only the CURRENT list exists: backtests that start earlier suffer survivorship bias.
 - Some vn snapshots are 'variable_count_unverified_completeness' in the source; membership may be partial.
+
+## `index_rebalance_events` - Index rebalance and constituent change events
+
+Point-in-time index additions, deletions, and free-float/capping rebalance events across equity indices:
+Vietnam VN30/VN100/VNX50/HNX30 transitions derived from HOSE/HNX/VSDC official notices (`free_float` and
+`index_membership`), plus S&P 500 historical component additions and removals with effective dates and reasons.
+
+- **domain / path**: `reference/index_rebalance_events`  (partition `market`, frequency `event`)
+- **grain** (unique key): `market, index, symbol, effective_date, action`
+- **time**: column `effective_date` (effective); available: available_at when published before effective_date; else effective_date; point-in-time safe: True
+- **refresh**: live - `dh refresh index_rebalance_events`
+- **sources**: `hnx_vsd_notices`, `wikipedia`
+- **see also**: `index_membership`, `index_weights`, `free_float`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `index` | str |  | Index code the row belongs to (VN30, VNX50, HNX30 ...). |
+| `symbol` | str |  | Instrument ticker exactly as the vendor serves it (AAPL, 7203.T, ^GSPC, EURUSD=X, BTC-USD, VCB). Unique inside (asset_class, market). |
+| `effective_date` | date |  | Trading date on which the index change takes effect. |
+| `action` | str |  | ADD / REMOVE / REBALANCE (free-float / capping / index-share adjustment). |
+| `available_at` | datetime |  | UTC instant the row became publicly known. Filter available_at <= t to be point-in-time safe. Null = unknown. |
+| `free_float_factor` | f64 | ratio | Free-float ratio in (0, 1]: share of outstanding shares counted by the index. |
+| `capping_factor` | f64 | ratio | Index capping factor in (0, 1]. |
+| `index_shares` | i64 | shares | Number of shares used by the index calculation. |
+| `reason` | str |  | Official or documented reason for a rebalance, delisting, or corporate event. |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- Vietnam events are derived from consecutive HOSE/HNX/VSDC basket and free-float notices; the first observed snapshot is excluded from ADD events to avoid false additions.
+- US S&P 500 component change events come from the curated Wikipedia S&P 500 changes log (community tier); verify against S&P Dow Jones Indices press releases before live trading.
+- Direct index-provider rebalance notice PDFs for Nikkei 225, FTSE, HSI, STOXX, and CSI are behind WAF/login gates and are not scraped.
 
 ## `index_weights` - Index constituents with weights (dated snapshots)
 

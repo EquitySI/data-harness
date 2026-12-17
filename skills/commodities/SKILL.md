@@ -13,6 +13,7 @@ Four complementary sources, all in the standard tables (see `references/tables.m
 | investable proxy | `etf_ohlcv_1d` | `category` starts with `commodity_` / `theme_`: `USO BNO UNG UNL UGA GLD IAU SGOL SLV PPLT PALL CPER DBC GSG PDBC DBA WEAT CORN SOYB CANE DBB DBO GDX GDXJ SIL COPX URA LIT REMX XLE XOP OIH` | inception+ |
 | long benchmark (monthly) | `macro_series` | `global.commodity.*`: ~70 World Bank Pink Sheet prices since **1960** - crude oil average/Brent/WTI/Dubai, coal, natural gas US/Europe, LNG Japan, gold, silver, platinum, copper, aluminium, nickel, zinc, tin, iron ore, wheat, maize, rice, soybeans, palm oil, coffee, cocoa, sugar, beef, fertilisers (urea, DAP) | 1960+ |
 | positioning (weekly) | `commodity_positioning_1w` | CFTC disaggregated COT: producers, swap dealers, managed money, others for ~300 commodity contracts (crude, gas, gold, copper, grains...) | 2010+ |
+| physical fundamentals (weekly) | `commodity_fundamentals` | EIA Weekly Petroleum Status (US crude stocks, Cushing stocks, gasoline, distillate, US crude production, refinery utilization) & EIA Weekly Natural Gas Storage in canonical physical units (`thousand_barrels`, `thousand_barrels_per_day`, `bcf`, `percent`) | 1982+ (EIA) |
 
 (`positioning_1w` is the financial-futures COT: equity indices, Treasuries, FX.)
 
@@ -48,10 +49,10 @@ joined = dh.asof_join(px.filter(pl.col("symbol") == "CL=F"), pos.select("availab
 
 | do | how |
 |---|---|
-| **download / update** (incremental) | `dh update --skill commodities` or `python scripts/update.py` (`commodity_positioning_1w`, `positioning_1w`, `future_ohlcv_1d`); `--full` rebuilds history |
+| **download / update** (incremental) | `dh update --skill commodities` or `python scripts/update.py` (`commodity_positioning_1w`, `positioning_1w`, `commodity_fundamentals`, `future_ohlcv_1d`); `--full` rebuilds history |
 | **retrieve** | `dh get <table> --market .. --symbols .. --start .. --out file.csv`, `python scripts/retrieve.py <table> ...`, or `dh.load(...)` in Python |
 | **explain** | [references/tables.md](references/tables.md) (grain, every column, time semantics, caveats, checks), [references/sources.md](references/sources.md) (origin, terms, cadence, credentials), `dh describe <table>` |
 
-Tables: `commodity_positioning_1w`, `positioning_1w`, `future_ohlcv_1d`.
+Tables: `commodity_positioning_1w`, `positioning_1w`, `commodity_fundamentals`, `future_ohlcv_1d`.
 Credentials: none needed.
 <!-- dh:generated:end -->

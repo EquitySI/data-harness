@@ -7,6 +7,7 @@ Explore live: `dh describe <table>`, `dh sample <table>`, `dh sql "select ..."`.
 |---|---|
 | [`commodity_positioning_1w`](#commodity_positioning_1w) | Commodity futures positioning by trader class (CFTC Disaggregated Futures-Only) |
 | [`positioning_1w`](#positioning_1w) | Futures positioning by trader class (CFTC Traders in Financial Futures) |
+| [`commodity_fundamentals`](#commodity_fundamentals) | Physical commodity supply, demand, and inventory fundamentals |
 | [`future_ohlcv_1d`](#future_ohlcv_1d) | Futures daily OHLCV (continuous contracts) |
 
 ## `commodity_positioning_1w` - Commodity futures positioning by trader class (CFTC Disaggregated Futures-Only)
@@ -89,6 +90,42 @@ release is the following Friday (available_at). Always lag by available_at, neve
 - Net position = long - short per class; asset_mgr is the 'real money' view, lev_money the speculative one.
 
 **Checks** (`dh validate`): `available_after_date`
+
+## `commodity_fundamentals` - Physical commodity supply, demand, and inventory fundamentals
+
+Official physical commodity inventory, production, and utilization time series parsed from US Energy Information
+Administration (EIA) Weekly Petroleum Status XLS reports (US crude oil stocks, Cushing OK crude stocks, gasoline
+stocks, distillate stocks, US crude oil field production, refinery utilization) and EIA Weekly Natural Gas Storage
+reports (`ngsstats.xls`), normalized to canonical physical units with full provenance.
+
+- **domain / path**: `macro/commodity_fundamentals`  (partition `market`, frequency `1w`)
+- **grain** (unique key): `market, commodity, metric, period_end, available_at`
+- **time**: column `period_end` (reference_period_end); available: available_at (EIA Wednesday/Thursday 10:30 America/New_York in UTC); point-in-time safe: True
+- **refresh**: live - `dh refresh commodity_fundamentals`
+- **sources**: `eia`
+- **see also**: `future_ohlcv_1d`, `commodity_positioning_1w`, `macro_series`
+
+| column | type | unit | meaning |
+|---|---|---|---|
+| `market` | str |  | Listing/jurisdiction code, lowercase ISO-3166 alpha-2 (us, vn, jp, gb, de ...), or 'global' for cross-border series, 'crypto' for digital assets, 'eu' for euro-area aggregates. |
+| `commodity` | str |  | Commodity name as published by the regulator (CFTC: 'CRUDE OIL, LIGHT SWEET', 'GOLD'). |
+| `metric` | str |  | Physical or fundamental metric name (crude_oil_stocks, cushing_crude_stocks, gasoline_stocks, natural_gas_storage ...). |
+| `period_end` | date |  | Week-ending Friday date covered by the EIA petroleum or natural gas storage report. |
+| `available_at` | datetime |  | Official EIA publication timestamp (Wednesday 10:30 ET for petroleum, Thursday 10:30 ET for natural gas, converted to UTC ms). |
+| `value` | f64 |  | The observation (units in the series meta; see macro_series_meta.unit). |
+| `unit` | str |  | Canonical physical unit: thousand_barrels / thousand_barrels_per_day / bcf / percent. |
+| `raw_unit` | str |  | Original unit or scale reported in the source document before normalization (e.g. usd_million, ty_vnd, percent). |
+| `unit_multiplier` | f64 |  | Multiplicative factor applied to convert the raw reported number into the column's canonical unit (normalized = raw * unit_multiplier). |
+| `agency` | str |  | Issuing statistical agency or authority (BLS, BEA, Eurostat, EIA ...). |
+| `source` | str |  | Where the row came from (vendor / dataset id). Also the partition key of text_posts. |
+| `source_url` | str |  | URL of the page/document the row was extracted from. |
+| `doc_hash` | str |  | SHA-256 hex digest of the raw HTML/PDF/XLSX artifact cached under ~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>. |
+| `extraction_method` | str |  | How the row was extracted: api / html_parser / agent_html / agent_pdf / xlsx_parser / pdf_parser. |
+| `extractor_version` | str |  | Identifier and version of the extractor or parser (e.g. data-harness/0.1). |
+
+**Caveats**
+- Join strictly on `available_at` (Wednesday/Thursday 10:30 ET release instant), NOT on `period_end` (the preceding Friday).
+- OPEC MOMR and USDA WASDE direct downloads returned HTTP 403 WAF blocks from the build host and are logged in DATA_QUALITY_LOG.md.
 
 ## `future_ohlcv_1d` - Futures daily OHLCV (continuous contracts)
 

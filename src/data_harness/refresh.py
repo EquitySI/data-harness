@@ -18,7 +18,7 @@ from . import progress, store, universe
 from .catalog import build_stats
 from .paths import CACHE_DIR
 from .refdata import iso, norm_sector, yahoo_market
-from .sources import binance, community, listings, macro, sec, vnd, yahoo
+from .sources import binance, community, derivatives_text, events, global_ext, listings, macro, positioning, sec, vnd, yahoo
 from . import structure
 from .universe import MARKET_CURRENCY
 
@@ -460,14 +460,34 @@ def refresh_fundamentals_us(full: bool, only) -> None:
 
 
 def refresh_fundamental_facts(full: bool, only) -> None:
-    run_us, run_vn = _want(only, "us", "sec"), _want(only, "vn", "vndirect")
-    st = _stages(us=(bool(run_us), 0.85), vn=(bool(run_vn), 0.15))
+    run_us = _want(only, "us", "sec")
+    run_vn = _want(only, "vn", "vndirect")
+    run_gl = _want(only, "global", "cn", "hk", "jp", "gb", "de", "eastmoney", "yahoo")
+    st = _stages(us=(bool(run_us), 0.70), vn=(bool(run_vn), 0.15), gl=(bool(run_gl), 0.15))
     if run_us:
         with progress.frame(*st["us"]):
             refresh_fundamentals_us(full, only)
     if run_vn:
         with progress.frame(*st["vn"]):
             refresh_fundamentals_vn(full, only)
+    if run_gl:
+        with progress.frame(*st["gl"]):
+            refresh_fundamentals_global(full, only)
+
+
+def refresh_fundamentals_global(full: bool, only) -> None:
+    log("fundamental_facts (global): CN/HK Eastmoney + JP/GB/DE Yahoo statements")
+    store.write_table("fundamental_concepts", global_ext.global_concept_table(), mode="upsert")
+    frames = []
+    if _want(only, "global", "cn", "hk", "eastmoney"):
+        frames.append(global_ext.fundamentals_eastmoney_cn_hk(log=log))
+    if _want(only, "global", "jp", "gb", "de", "yahoo"):
+        frames.append(global_ext.fundamentals_yahoo_global(log=log))
+    frames = [f for f in frames if not f.is_empty()]
+    if frames:
+        df = pl.concat(frames, how="diagonal_relaxed")
+        r = store.write_table("fundamental_facts", df, mode="upsert")
+        log(f"  -> fundamental_facts (global): +{r['rows']:,} rows in {len(r['partitions'])} partitions")
 
 
 def refresh_fundamentals_vn(full: bool, only) -> None:
@@ -519,10 +539,16 @@ def refresh_ownership_network(full, only) -> None:
 
 # ----------------------------------------------------------------------------------------- macro & events
 def refresh_yield_curve(full, only) -> None:
-    df = macro.treasury_curves(1990 if full or not _exists("yield_curve_1d") else date.today().year - 1, log=log)
-    if not df.is_empty():
-        r = store.write_table("yield_curve_1d", df, mode="upsert")
-        log(f"  -> yield_curve_1d: +{r['rows']:,} rows")
+    if _want(only, "us", "treasury"):
+        df = macro.treasury_curves(1990 if full or not _exists("yield_curve_1d") else date.today().year - 1, log=log)
+        if not df.is_empty():
+            r = store.write_table("yield_curve_1d", df, mode="upsert")
+            log(f"  -> yield_curve_1d (us): +{r['rows']:,} rows")
+    if _want(only, "global", "jp", "eu", "gb", "ca", "mof_jgb", "ecb", "boe", "boc"):
+        df_gl = global_ext.yield_curves_global(log=log)
+        if not df_gl.is_empty():
+            r = store.write_table("yield_curve_1d", df_gl, mode="upsert")
+            log(f"  -> yield_curve_1d (global): +{r['rows']:,} rows in {len(r['partitions'])} partitions")
 
 
 def refresh_factor_returns(full, only) -> None:
@@ -600,11 +626,17 @@ def refresh_filings(full, only) -> None:
 
 
 def refresh_central_bank_comms(full, only) -> None:
-    have = set(store.scan("central_bank_comms", columns=["url"]).collect()["url"]) if _exists("central_bank_comms") and not full else None
-    df = community.fed_communications(have=have, log=log)
-    if not df.is_empty():
-        r = store.write_table("central_bank_comms", df, mode="upsert")
-        log(f"  -> central_bank_comms: +{r['rows']:,} documents")
+    if _want(only, "us", "fed"):
+        have = set(store.scan("central_bank_comms", market="us", columns=["url"]).collect()["url"]) if _exists("central_bank_comms") and not full else None
+        df = community.fed_communications(have=have, log=log)
+        if not df.is_empty():
+            r = store.write_table("central_bank_comms", df, mode="upsert")
+            log(f"  -> central_bank_comms (us): +{r['rows']:,} documents")
+    if _want(only, "global", "eu", "gb", "jp", "ecb", "boe", "boj"):
+        df_gl = global_ext.central_bank_comms_global(log=log)
+        if not df_gl.is_empty():
+            r = store.write_table("central_bank_comms", df_gl, mode="upsert")
+            log(f"  -> central_bank_comms (global): +{r['rows']:,} documents in {len(r['partitions'])} partitions")
 
 
 def _fraction(s: str) -> float:
@@ -640,11 +672,17 @@ def refresh_policy_rate_decisions(full, only) -> None:
                      "action": "HIKE" if chg > 0 else "CUT" if chg < 0 else "HOLD", "change_bps": chg, "rate_before": last_after, "rate_after": hi,
                      "rate_low_after": lo, "title": r["title"], "url": r["url"]})
         last_after = hi
-    if rows:
-        res = store.write_table("policy_rate_decisions", pl.DataFrame(rows), mode="upsert")
-        log(f"  -> policy_rate_decisions: +{res['rows']} new decisions")
-    else:
-        log("  policy_rate_decisions: up to date")
+    if _want(only, "us", "fed"):
+        if rows:
+            res = store.write_table("policy_rate_decisions", pl.DataFrame(rows), mode="upsert")
+            log(f"  -> policy_rate_decisions (us): +{res['rows']} new decisions")
+        else:
+            log("  policy_rate_decisions (us): up to date")
+    if _want(only, "global", "bis", "eu", "gb", "jp", "cn", "vn", "ecb", "boe", "boj", "pboc", "sbv"):
+        df_gl = global_ext.policy_rate_decisions_bis(log=log)
+        if not df_gl.is_empty():
+            res = store.write_table("policy_rate_decisions", df_gl, mode="upsert")
+            log(f"  -> policy_rate_decisions (global): +{res['rows']} decisions in {len(res['partitions'])} partitions")
 
 
 def refresh_text_posts(full, only) -> None:
@@ -661,6 +699,30 @@ def refresh_text_posts(full, only) -> None:
         log(f"  -> text_posts: +{r['rows']:,} rows")
 
 
+def _write_job(table: str, df: pl.DataFrame) -> None:
+    if df.is_empty():
+        log(f"  ! {table}: no rows returned")
+        return
+    r = store.write_table(table, df, mode="upsert")
+    log(f"  -> {table}: +{r['rows']:,} rows in {len(r['partitions'])} partitions")
+
+
+def refresh_index_rebalance_events(full, only): _write_job("index_rebalance_events", events.index_rebalance_events(log=log))
+def refresh_delisting_events(full, only): _write_job("delisting_events", events.delisting_events(log=log))
+def refresh_insider_trades(full, only): _write_job("insider_trades", events.insider_trades_us(log=log))
+def refresh_earnings_events(full, only): _write_job("earnings_events", events.earnings_events(log=log))
+def refresh_macro_release_calendar(full, only): _write_job("macro_release_calendar", events.macro_release_calendar(log=log))
+def refresh_institutional_holdings(full, only): _write_job("institutional_holdings", positioning.institutional_holdings(log=log))
+def refresh_short_interest(full, only): _write_job("short_interest", positioning.short_interest(log=log))
+def refresh_investor_flow(full, only): _write_job("investor_flow_1d", positioning.investor_flow_1d(log=log))
+def refresh_commodity_fundamentals(full, only): _write_job("commodity_fundamentals", derivatives_text.commodity_fundamentals_eia(log=log))
+def refresh_options_summary(full, only): _write_job("options_summary_1d", derivatives_text.options_summary_1d(log=log))
+def refresh_crypto_derivatives(full, only): _write_job("crypto_derivatives_1d", derivatives_text.crypto_derivatives_1d(log=log))
+def refresh_filing_documents(full, only): _write_job("filing_documents", derivatives_text.filing_documents_sec(log=log))
+def refresh_news_articles(full, only): _write_job("news_articles", derivatives_text.news_articles(log=log))
+def refresh_research_reports(full, only): _write_job("research_reports", derivatives_text.research_reports(log=log))
+
+
 # ------------------------------------------------------------------------------------------- registry
 JOBS = {
     # order matters: prices first (they create instruments), then things that read instruments
@@ -675,22 +737,36 @@ JOBS = {
     "factor_returns_1d": refresh_factor_returns,
     "positioning_1w": refresh_positioning,
     "commodity_positioning_1w": refresh_commodity_positioning,
+    "commodity_fundamentals": refresh_commodity_fundamentals,
     "macro_series": refresh_macro,
+    "macro_release_calendar": refresh_macro_release_calendar,
     "fundamental_snapshot": refresh_fundamental_snapshot,
     "index_weights": structure.refresh_index_weights,
+    "index_rebalance_events": refresh_index_rebalance_events,
+    "delisting_events": refresh_delisting_events,
     "share_structure": structure.refresh_share_structure,
+    "institutional_holdings": refresh_institutional_holdings,
     "classification": structure.refresh_official_classification,
     "fundamental_facts": lambda full, only: refresh_fundamental_facts(full, only),
     "foreign_flow_1d": refresh_foreign_flow,
     "order_flow_1d": refresh_order_flow,
+    "short_interest": refresh_short_interest,
+    "investor_flow_1d": refresh_investor_flow,
+    "options_summary_1d": refresh_options_summary,
+    "crypto_derivatives_1d": refresh_crypto_derivatives,
     "ownership_holders": refresh_ownership_holders,
     "ownership_subsidiaries": refresh_ownership_subsidiaries,
     "capital_events": refresh_capital_events,
     "ownership_network_edges": refresh_ownership_network,
     "filings": refresh_filings,
+    "filing_documents": refresh_filing_documents,
+    "insider_trades": refresh_insider_trades,
+    "earnings_events": refresh_earnings_events,
     "central_bank_comms": refresh_central_bank_comms,
     "policy_rate_decisions": refresh_policy_rate_decisions,
     "text_posts": refresh_text_posts,
+    "news_articles": refresh_news_articles,
+    "research_reports": refresh_research_reports,
 }
 ALIASES = {"corporate_actions": ["equity_ohlcv_1d", "etf_ohlcv_1d"], "instruments": ["equity_ohlcv_1d", "index_ohlcv_1d", "etf_ohlcv_1d"],
            "classification": ["classification"], "classification_nodes": ["equity_ohlcv_1d"], "index_membership": ["index_weights"],

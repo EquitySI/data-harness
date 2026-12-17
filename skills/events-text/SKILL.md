@@ -9,8 +9,13 @@ description: Event and text data in data-harness - SEC 8-K filings, Federal Rese
 | table | rows | what | time key |
 |---|---|---|---|
 | `filings` | SEC 8-K index of S&P 500 companies since 2016 | accession, items (2.02 earnings, 5.02 officers, 1.01 agreements, 8.01 other...), url | `available_at` = EDGAR acceptance (UTC) |
-| `central_bank_comms` | FOMC statements, minutes, speeches, testimony (full text) | doc_type, speaker, venue | `available_at` (UTC; Fed feed times are US/Eastern converted) |
-| `policy_rate_decisions` | Fed decisions | rate before/after (upper bound), bps, action | `available_at` |
+| `filing_documents` | Extracted SEC 8-K / 10-K / 10-Q HTML sections (Item 2.02/1.01/5.02, Risk Factors, MD&A, Debt Footnotes) | section, text, `doc_hash` | `available_at` = EDGAR acceptance (UTC) |
+| `insider_trades` | SEC Form 4 XML insider buys/sells/awards | insider_name, transaction_code, shares, price | `available_at` = EDGAR acceptance (UTC) |
+| `earnings_events` | SEC 8-K Item 2.02 + XBRL actuals (us), VN results, CN Eastmoney | eps_actual, revenue_actual, net_income_actual | `available_at` (UTC) |
+| `central_bank_comms` | Fed, ECB, BoE, and BoJ statements, minutes, speeches, press releases (full text) | doc_type, speaker, venue | `available_at` (UTC) |
+| `policy_rate_decisions` | Fed, ECB, BoE, BoJ, PBoC, SBV policy rate decisions/changes | rate before/after, bps, action | `available_at` |
+| `news_articles` | Official SEC, CFTC, HKEX, JPX, ECB, BoE, BoJ RSS + VNDirect market news | title, summary, text, url | `available_at` (UTC) |
+| `research_reports` | Public World Bank & BIS working paper PDFs (extracted via `pypdf`) | title, author, summary, text, page_count, `doc_hash` | `available_at` (UTC) |
 | `text_posts` | `truth_social`, `hackernews`, `mastodon`, `stackexchange_money/_quant/_economics` | raw text, author, engagement | `available_at` (post time, UTC) |
 | `capital_events` (vn) | issuance / rights / bonus shares | see `/dh:vietnam-market` | `available_at` (date) |
 
@@ -59,10 +64,10 @@ Aggregate posts into the session they precede: `session_date = next trading date
 
 | do | how |
 |---|---|
-| **download / update** (incremental) | `dh update --skill events-text` or `python scripts/update.py` (`central_bank_comms`, `filings`, `text_posts`); `--full` rebuilds history |
+| **download / update** (incremental) | `dh update --skill events-text` or `python scripts/update.py` (`central_bank_comms`, `earnings_events`, `filings`, `insider_trades`, `filing_documents`, `news_articles`, `research_reports`, `text_posts`); `--full` rebuilds history |
 | **retrieve** | `dh get <table> --market .. --symbols .. --start .. --out file.csv`, `python scripts/retrieve.py <table> ...`, or `dh.load(...)` in Python |
 | **explain** | [references/tables.md](references/tables.md) (grain, every column, time semantics, caveats, checks), [references/sources.md](references/sources.md) (origin, terms, cadence, credentials), `dh describe <table>` |
 
-Tables: `central_bank_comms`, `filings`, `text_posts`.
+Tables: `central_bank_comms`, `earnings_events`, `filings`, `insider_trades`, `filing_documents`, `news_articles`, `research_reports`, `text_posts`.
 Credentials: `DH_SEC_CONTACT` (optional; the source is skipped without it).
 <!-- dh:generated:end -->

@@ -67,10 +67,10 @@ Sector labels are today's classification (no history).
 
 | do | how |
 |---|---|
-| **download / update** (incremental) | `dh update --skill equities` or `python scripts/update.py` (`corporate_actions`, `equity_ohlcv_1d`); `--full` rebuilds history |
+| **download / update** (incremental) | `dh update --skill equities` or `python scripts/update.py` (`investor_flow_1d`, `short_interest`, `corporate_actions`, `equity_ohlcv_1d`, `delisting_events`); `--full` rebuilds history |
 | **retrieve** | `dh get <table> --market .. --symbols .. --start .. --out file.csv`, `python scripts/retrieve.py <table> ...`, or `dh.load(...)` in Python |
 | **explain** | [references/tables.md](references/tables.md) (grain, every column, time semantics, caveats, checks), [references/sources.md](references/sources.md) (origin, terms, cadence, credentials), `dh describe <table>` |
 
-Tables: `capital_events`, `corporate_actions`, `equity_ohlcv_1d`, `classification`, `classification_nodes`, `share_structure`.
+Tables: `capital_events`, `insider_trades`, `investor_flow_1d`, `short_interest`, `corporate_actions`, `equity_ohlcv_1d`, `classification`, `classification_nodes`, `delisting_events`, `institutional_holdings`, `share_structure`.
 Credentials: `DH_SEC_CONTACT` (optional; the source is skipped without it).
 <!-- dh:generated:end -->

@@ -1,0 +1,23 @@
+id: news_articles
+title: Official exchange, regulator, and market news articles
+domain: text
+description: |
+  Official press releases and market news collected from regulatory and exchange RSS/API feeds: SEC Press Releases,
+  CFTC Press Releases, HKEX News Releases, JPX Markets News, ECB Press Releases, Bank of England News, Bank of Japan
+  What's New, and VNDirect Vietnam market news, with UTC publication timestamps and provenance.
+partition: source
+grain: [source, article_id]
+columns: [source, article_id, market, date, available_at, title, summary, text, url, lang, tags, doc_hash, extraction_method, extractor_version]
+column_notes:
+  available_at: "Official publication timestamp from RSS pubDate / feed metadata converted to UTC ms."
+freq: event
+time: {column: available_at, kind: publication, available: "available_at (UTC)", pit_safe: true}
+sources: [sec_edgar, cftc, hkex, jpx, ecb, boe, boj, vndirect]
+refresh: {mode: live, command: "dh refresh news_articles"}
+nullable_ok: [market, summary, text, url, lang, tags, doc_hash]
+caveats:
+  - "RSS feeds expose rolling recent releases; periodic `dh update news_articles` builds a deeper point-in-time archive."
+  - "Raw text and official summaries only — no sentiment scores or return labels."
+skills: [events-text]
+tags: [news, rss, press releases, sec, cftc, hkex, jpx, ecb, boe, boj, vndirect]
+see_also: [central_bank_comms, research_reports, text_posts]

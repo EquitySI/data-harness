@@ -13,6 +13,36 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **auth**: none
 - **feeds**: `central_bank_comms`, `policy_rate_decisions`
 
+## `ecb` - ECB Data Portal
+
+- **trust**: official
+- **url**: https://data-api.ecb.europa.eu
+- **provides**: Euro-area rates, money supply, HICP, exchange rates.
+- **cadence**: daily-monthly
+- **terms**: ECB reuse policy (attribution).
+- **auth**: none
+- **feeds**: `central_bank_comms`, `macro_series`, `macro_series_meta`, `yield_curve_1d`
+
+## `boe` - Bank of England IADB
+
+- **trust**: official
+- **url**: https://www.bankofengland.co.uk/boeapps/database
+- **provides**: Bank Rate, gilt yields, SONIA.
+- **cadence**: daily
+- **terms**: BoE terms.
+- **auth**: none
+- **feeds**: `central_bank_comms`, `policy_rate_decisions`, `macro_series`, `macro_series_meta`, `yield_curve_1d`
+
+## `boj` - Bank of Japan (What's New & Monetary Policy)
+
+- **trust**: official
+- **url**: https://www.boj.or.jp/en/
+- **provides**: Official Bank of Japan announcements, monetary policy releases, and speeches RSS.
+- **cadence**: per release / meeting
+- **terms**: Public central bank releases.
+- **auth**: none
+- **feeds**: `central_bank_comms`
+
 ## `fred` - St. Louis Fed FRED API
 
 - **trust**: official
@@ -24,6 +54,16 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **auth**: key - environment: `DH_FRED_API_KEY`
 - **feeds**: `policy_rate_decisions`, `macro_series`, `macro_series_meta`
 
+## `bis` - Bank for International Settlements bulk data
+
+- **trust**: official
+- **url**: https://data.bis.org
+- **provides**: Policy rates, effective exchange rates, credit to the private sector, property prices, debt service ratios, cross-border banking.
+- **cadence**: monthly / quarterly
+- **terms**: BIS terms of use (attribution).
+- **auth**: none
+- **feeds**: `policy_rate_decisions`, `macro_series`, `macro_series_meta`, `research_reports`
+
 ## `cftc` - CFTC Commitments of Traders
 
 - **trust**: official
@@ -33,6 +73,46 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **terms**: US public domain.
 - **auth**: none
 - **feeds**: `commodity_positioning_1w`, `positioning_1w`
+
+## `eia` - US Energy Information Administration (Weekly Petroleum & Natural Gas Storage)
+
+- **trust**: official
+- **url**: https://www.eia.gov
+- **provides**: Official weekly US crude oil stocks, Cushing OK stocks, gasoline/distillate inventories, US crude production, refinery utilization, and weekly natural gas storage XLS reports.
+- **cadence**: weekly (Wednesdays 10:30 ET petroleum, Thursdays 10:30 ET natural gas)
+- **terms**: US public domain.
+- **auth**: none
+- **feeds**: `commodity_fundamentals`
+
+## `bea` - US Bureau of Economic Analysis (release schedule)
+
+- **trust**: official
+- **url**: https://www.bea.gov/news/schedule/full
+- **provides**: Official release dates and times (US/Eastern) for GDP, Personal Income/PCE, and International Trade releases.
+- **cadence**: annual schedule updated as releases occur
+- **terms**: US public domain.
+- **auth**: none
+- **feeds**: `macro_release_calendar`
+
+## `bls` - US Bureau of Labor Statistics (API v1)
+
+- **trust**: official
+- **url**: https://api.bls.gov/publicAPI/v1
+- **provides**: CPI, payrolls, unemployment, wages, PPI.
+- **cadence**: monthly
+- **terms**: US public domain; v1 limits 25 queries/day, 10 years per query.
+- **auth**: none
+- **feeds**: `macro_release_calendar`, `macro_series`, `macro_series_meta`
+
+## `eurostat` - Eurostat dissemination API
+
+- **trust**: official
+- **url**: https://ec.europa.eu/eurostat
+- **provides**: Euro-area and EU country GDP, HICP, unemployment, industrial production.
+- **cadence**: monthly / quarterly
+- **terms**: CC BY 4.0.
+- **auth**: none
+- **feeds**: `macro_release_calendar`, `macro_series`, `macro_series_meta`
 
 ## `oecd` - OECD Data Explorer (SDMX API)
 
@@ -65,46 +145,6 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **auth**: none
 - **feeds**: `macro_series`, `macro_series_meta`
 
-## `bis` - Bank for International Settlements bulk data
-
-- **trust**: official
-- **url**: https://data.bis.org
-- **provides**: Policy rates, effective exchange rates, credit to the private sector, property prices, debt service ratios, cross-border banking.
-- **cadence**: monthly / quarterly
-- **terms**: BIS terms of use (attribution).
-- **auth**: none
-- **feeds**: `macro_series`, `macro_series_meta`
-
-## `ecb` - ECB Data Portal
-
-- **trust**: official
-- **url**: https://data-api.ecb.europa.eu
-- **provides**: Euro-area rates, money supply, HICP, exchange rates.
-- **cadence**: daily-monthly
-- **terms**: ECB reuse policy (attribution).
-- **auth**: none
-- **feeds**: `macro_series`, `macro_series_meta`
-
-## `eurostat` - Eurostat dissemination API
-
-- **trust**: official
-- **url**: https://ec.europa.eu/eurostat
-- **provides**: Euro-area and EU country GDP, HICP, unemployment, industrial production.
-- **cadence**: monthly / quarterly
-- **terms**: CC BY 4.0.
-- **auth**: none
-- **feeds**: `macro_series`, `macro_series_meta`
-
-## `bls` - US Bureau of Labor Statistics (API v1)
-
-- **trust**: official
-- **url**: https://api.bls.gov/publicAPI/v1
-- **provides**: CPI, payrolls, unemployment, wages, PPI.
-- **cadence**: monthly
-- **terms**: US public domain; v1 limits 25 queries/day, 10 years per query.
-- **auth**: none
-- **feeds**: `macro_series`, `macro_series_meta`
-
 ## `nyfed` - New York Fed markets data
 
 - **trust**: official
@@ -123,17 +163,7 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **cadence**: daily
 - **terms**: Bank of Canada terms.
 - **auth**: none
-- **feeds**: `macro_series`, `macro_series_meta`
-
-## `boe` - Bank of England IADB
-
-- **trust**: official
-- **url**: https://www.bankofengland.co.uk/boeapps/database
-- **provides**: Bank Rate, gilt yields, SONIA.
-- **cadence**: daily
-- **terms**: BoE terms.
-- **auth**: none
-- **feeds**: `macro_series`, `macro_series_meta`
+- **feeds**: `macro_series`, `macro_series_meta`, `yield_curve_1d`
 
 ## `vndirect_widata_snapshot` - Vendor macro series snapshot (vn.*)
 
@@ -154,3 +184,23 @@ these variables (and `DH_SEC_CONTACT`) are the only configuration data-harness h
 - **terms**: US public domain.
 - **auth**: none
 - **feeds**: `macro_series`, `yield_curve_1d`
+
+## `mof_jgb` - Japan Ministry of Finance (JGB Interest Rate Historical CSV)
+
+- **trust**: official
+- **url**: https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/
+- **provides**: Official daily Japanese Government Bond (JGB) par yield curve across 1Y to 40Y tenors since 1974.
+- **cadence**: daily
+- **terms**: Government open data (Japan MoF).
+- **auth**: none
+- **feeds**: `yield_curve_1d`
+
+## `worldbank_docs` - World Bank Documents & Reports API
+
+- **trust**: official
+- **url**: https://search.worldbank.org/api/v2/wds
+- **provides**: Public World Bank Policy Research Working Papers, Commodity Markets Outlooks, and macro reports with full PDF links.
+- **cadence**: continuous
+- **terms**: CC BY 4.0 / World Bank Open Knowledge.
+- **auth**: none
+- **feeds**: `research_reports`

@@ -47,6 +47,7 @@ To refresh data, run the owning data skill's `scripts/update.py` (or `dh update 
 | avoid look-ahead (free float, fundamentals, macro, filings) | `/dh:point-in-time` |
 | build a model-ready (symbol x date) panel with labels | `/dh:panel` |
 | check data quality / known issues | `/dh:validate` |
+| extract & normalize HTML / PDF / XLSX documents, stage ingest | `/dh:extract` |
 | add a ticker, a market, a source | `/dh:ingest` |
 | **data skills** - each one downloads, retrieves and explains its tables (`scripts/`, `references/`): | |
 | stocks of any market, corporate actions, sectors | `/dh:equities` |

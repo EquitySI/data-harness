@@ -1,7 +1,7 @@
 {
   "name": "dh",
-  "version": "0.2.0",
-  "description": "Uniform multi-market data lake as agent skills: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows and text, with download/update scripts and point-in-time joins. Start with /dh.",
+  "version": "0.3.0",
+  "description": "Uniform multi-market data lake as ONE agent skill, data-harness: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows, market structure, Vietnam and text, with modular references (a point-in-time / look-ahead matrix and a column dictionary for every table), download/update scripts and point-in-time joins. Start with /dh:data-harness.",
   "author": {
     "name": "EquitySI"
   },

@@ -11,12 +11,12 @@
     dh sample TABLE [-n 5] [--market vn] [--symbols A,B]
     dh get TABLE [--market M] [--symbols A,B] [--start D] [--end D] [--filter col=v1,v2] [--limit N] [--out f.csv|f.parquet]
     dh sql "select ..."             DuckDB over every table (views = table ids)
-    dh update [DATASET|SKILL ...] [--only us,jp] [--full]   download the latest data with a progress bar (percent, ETA): everything, or some datasets / skills
-    dh update --plan | --list | --detach | --follow | --status | --cancel | --json      what would run | datasets | background | watch | state | stop | machine output
+    dh update [DATASET|DOMAIN ...] [--domain G] [--only us,jp] [--full]   download the latest data with a progress bar (percent, ETA): everything, or some datasets / domain groups
+    dh update --plan (--dry-run) | --list | --detach | --follow | --status | --cancel | --json      what would run | datasets | background | watch | state | stop | machine output
     dh refresh ...                  the same command (older name)
     dh validate [TABLE...]          does the data match the catalog?
     dh stats | coverage [--write]   row counts / coverage report
-    dh skills generate|list         regenerate skill scripts and references from the catalog
+    dh skills generate|list         regenerate the data-harness skill's references and scripts from the catalog | list the skill and its references
     dh snapshot [--info]            pack the lake into snapshot/ (gzip, chunks < 90 MB, checksums) to commit with the repository
     dh restore [--force]            unpack snapshot/ into the lake (make install does this when the lake is empty)
     dh install [--agent a,b|--detected|--all] [--no-data] [--no-plugin]    skills into every agent harness (+ data: snapshot, else download)
@@ -309,11 +309,12 @@ def run(argv: list[str] | None = None) -> int:
     a.add_argument("--json", action="store_true", help="print the report as JSON")
     sub.add_parser("stats")
     for name, pos in (("update", "datasets"), ("refresh", "tables")):
-        a = sub.add_parser(name, help="download the latest data: all, some datasets / skills, with progress")
-        a.add_argument(pos, nargs="*", help="dataset (table or job name) or data skill; none = everything")
-        a.add_argument("--skill", help="one data skill's tables"); a.add_argument("--all", action="store_true", help="everything (the default without datasets)")
+        a = sub.add_parser(name, help="download the latest data: all, some datasets / domain groups, with progress")
+        a.add_argument(pos, nargs="*", help="dataset (table or job name) or domain group; none = everything")
+        a.add_argument("--domain", "--skill", dest="skill", metavar="GROUP", help="one domain group's tables (equities, commodities, macro, ...)")
+        a.add_argument("--all", action="store_true", help="everything (the default without datasets)")
         a.add_argument("--only", help="comma list of markets / sources, e.g. us,jp or worldbank,bis"); a.add_argument("--full", action="store_true", help="re-download the full history")
-        a.add_argument("--plan", action="store_true", help="show what would run, with estimated times"); a.add_argument("--list", action="store_true", help="every dataset with its last data date")
+        a.add_argument("--plan", "--dry-run", dest="plan", action="store_true", help="show what would run, with estimated times; runs nothing"); a.add_argument("--list", action="store_true", help="every dataset with its last data date")
         a.add_argument("--detach", action="store_true", help="run in the background and return at once"); a.add_argument("--follow", action="store_true", help="watch the running update")
         a.add_argument("--status", action="store_true", help="state of the running or last update"); a.add_argument("--cancel", action="store_true", help="stop the running update")
         a.add_argument("--force", action="store_true", help="with --cancel: kill instead of asking it to stop"); a.add_argument("--json", action="store_true", help="newline-delimited JSON")
@@ -485,7 +486,12 @@ def run(argv: list[str] | None = None) -> int:
             print("\n".join(skills.generate()) or "up to date")
         else:
             from .install import skill_names
-            print("\n".join(skill_names()))
+            for name in skill_names():
+                print(name)
+            print("  guides : " + " ".join(f"references/{g}.md" for g in skills.GUIDES) + " references/sources.md")
+            print("  domains: " + " ".join(f"references/domains/{g}.md" for g in skills.REFERENCE_GROUPS))
+            print("  scripts: " + " ".join(f"scripts/{s}.py" for s in skills.SCRIPTS))
+            print("  update one domain group: dh update --domain <" + "|".join(skills.DOMAIN_GROUPS) + ">")
     elif args.cmd == "install":
         from . import install
 

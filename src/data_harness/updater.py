@@ -1,9 +1,10 @@
 """`dh update`: download the latest data, with a plan, progress, status and cancel. One implementation behind the CLI, the terminal UI and the web dashboard.
 
     dh update                              everything (incremental; new data is merged, existing partitions are replaced where the source has newer values)
-    dh update commodities macro            data skills and / or tables: dh update future_ohlcv_1d equity_ohlcv_1d
+    dh update commodities macro            domain groups and / or tables: dh update future_ohlcv_1d equity_ohlcv_1d
+    dh update --domain commodities         one domain group (alias --skill commodities; the groups of skills/data-harness/references/domains/)
     dh update --only us,jp --full          restrict to markets / sources; re-download the full history
-    dh update --plan | --list              what would run (with estimated times) | every dataset with its last data date
+    dh update --plan | --list              what would run (with estimated times; --dry-run is the same) | every dataset with its last data date
     dh update --detach                     start in the background and return at once;  --status / --follow / --cancel then show, attach to or stop it
     dh update --json                       newline-delimited JSON progress for scripts
 
@@ -55,12 +56,12 @@ def normalize(params: dict | None) -> dict:
     names = known_names()
     skill = p.get("skill") or None
     if skill and skill not in names["skills"]:
-        raise ValueError(f"unknown data skill '{skill}'. Skills: {', '.join(names['skills'])}")
+        raise ValueError(f"unknown data skill / domain group '{skill}'. Domain groups: {', '.join(names['skills'])}")
     datasets = _split(p.get("datasets"))
     valid = set(names["jobs"]) | set(names["tables"]) | set(names["skills"])
     for d in datasets:
         if d not in valid:
-            raise ValueError(f"unknown dataset '{d}'. Use `dh update --list` (jobs: {', '.join(names['jobs'])}; skills: {', '.join(names['skills'])})")
+            raise ValueError(f"unknown dataset '{d}'. Use `dh update --list` (jobs: {', '.join(names['jobs'])}; domain groups: {', '.join(names['skills'])})")
     only = _split(p.get("only"))
     bad = [o for o in only if not NAME.match(o)]
     if bad:
@@ -248,7 +249,7 @@ def _print_plan(pl: dict, as_json: bool) -> None:
         print(json.dumps(pl))
         return
     p = pl["params"]
-    scope = ", ".join(p["datasets"] + ([f"skill {p['skill']}"] if p["skill"] else [])) or "everything"
+    scope = ", ".join(p["datasets"] + ([f"domain {p['skill']}"] if p["skill"] else [])) or "everything"
     print(f"update plan: {scope}  ({'full history' if p['full'] else 'incremental'}" + (f"; only {','.join(p['only'])}" if p["only"] else "") + ")")
     for r in pl["jobs"]:
         print(f"  {r['name']:<28} ~{progress.duration(r['expected_seconds']):>7}   last data {r['last'] or '-'}   {r['title']}")
@@ -266,7 +267,7 @@ def _print_list(as_json: bool) -> None:
     for r in rows:
         age = "" if r["age_days"] is None else f"{r['age_days']}d"
         print(f"{r['name']:<28} {r['last'] or '-':<11} {age:>5} {progress.duration(r['expected_seconds']):>7} {progress.duration(r['expected_full_seconds']):>7}  {', '.join(r['feeds'])}")
-    print("\nUpdate some: dh update <dataset|skill> ...   Everything: dh update   Skills: " + ", ".join(known_names()["skills"]))
+    print("\nUpdate some: dh update <dataset|domain> ... or dh update --domain <group>   Everything: dh update   Domain groups: " + ", ".join(known_names()["skills"]))
 
 
 def _print_status(st: dict | None, as_json: bool) -> int:

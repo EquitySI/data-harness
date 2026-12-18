@@ -21,6 +21,7 @@
     dh restore [--force]            unpack snapshot/ into the lake (make install does this when the lake is empty)
     dh install [--agent a,b|--detected|--all] [--no-data] [--no-plugin]    skills into every agent harness (+ data: snapshot, else download)
     dh uninstall [--yes] [--keep-data]      remove skills, plugins, data and the command
+    dh daemon start|stop|status|run warm local daemon for the read commands (list, describe, find, sql, api, ...): ~20x faster; auto-starts, DH_NO_DAEMON=1 turns it off
     dh agents                       supported agent harnesses (detected ones marked)
     dh api ENDPOINT ['{"k":"v"}']   the same data as JSON (what the web dashboard reads);  dh web  = the dashboard (Next.js + the API it calls) on $DH_HOST:$DH_PORT, default 0.0.0.0:9876;  dh web --api = JSON only
     dh tui                          terminal UI: overview, watch, markets, find, macro, catalog, SQL, charts (keyboard and mouse)
@@ -32,14 +33,15 @@
 from __future__ import annotations
 
 import argparse
-import shutil
-import subprocess
 import sys
 
-import polars as pl
+# Standard library only at import time: `dh --help`, `dh --version` and the daemon client must not pay for polars / duckdb / pyarrow / yaml.
+# Everything heavy is imported inside the command that needs it (see docs/CLI_AND_DAEMON.md).
 
 
-def _show(df: pl.DataFrame, rows: int = 50) -> None:
+def _show(df, rows: int = 50) -> None:
+    import polars as pl
+
     with pl.Config(tbl_rows=rows, tbl_cols=40, tbl_width_chars=220, fmt_str_lengths=60):
         print(df)
 
@@ -150,6 +152,8 @@ def _doctor() -> int:
         return 1
     from . import catalog
 
+    import polars as pl
+
     t = catalog.list_tables()
     print(f"data      : {DATA_DIR}  {t['rows'].sum():,} rows in {t.filter(pl.col('rows') > 0).height}/{t.height} tables, "
           f"{sum(f.stat().st_size for f in DATA_DIR.rglob('*.parquet')) / 1e6:,.0f} MB")
@@ -211,6 +215,9 @@ def _pdf_check(args) -> int:
 
 
 def _uninstall(args) -> int:
+    import shutil
+    import subprocess
+
     from . import install
     from .paths import HOME, ROOT
 
@@ -231,7 +238,22 @@ def _uninstall(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """The `dh` entry point. Called without arguments (the command line) a read command goes to the warm daemon when there is one; see data_harness.daemon."""
+    if argv is None:
+        from . import daemon
+
+        code = daemon.try_client(sys.argv[1:])
+        if code is not None:
+            return code
+    return run(argv)
+
+
+def run(argv: list[str] | None = None) -> int:
+    """Run one command in this process (what the daemon calls, and the cold path)."""
+    from . import __version__
+
     p = argparse.ArgumentParser(prog="dh", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--version", action="version", version=f"dh {__version__}")
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("doctor"); sub.add_parser("status"); sub.add_parser("agents")
     sub.add_parser("overview")
@@ -302,13 +324,16 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--all", action="store_true"); a.add_argument("--scope", choices=["user", "project"], default="user"); a.add_argument("--project-dir", default=".")
     a.add_argument("--no-data", action="store_true", help="skip the data download"); a.add_argument("--no-plugin", action="store_true")
     a.add_argument("--skill", action="append"); a.add_argument("--dry-run", action="store_true")
+    a = sub.add_parser("daemon", help="warm local daemon for the read commands"); a.add_argument("action", choices=["start", "stop", "status", "run"])
     a = sub.add_parser("snapshot"); a.add_argument("--info", action="store_true")
     a = sub.add_parser("restore"); a.add_argument("--force", action="store_true")
     a = sub.add_parser("uninstall"); a.add_argument("--yes", action="store_true"); a.add_argument("--keep-data", action="store_true"); a.add_argument("--no-plugin", action="store_true")
     args = p.parse_args(argv)
 
-    from . import catalog, store
+    if args.cmd == "daemon":
+        from . import daemon
 
+        return daemon.cli(args.action)
     if args.cmd is None:
         from . import explore
 
@@ -374,6 +399,8 @@ def main(argv: list[str] | None = None) -> int:
         from . import webstack
 
         return webstack.run(args.host, args.port, dev=args.dev, api_only=args.api)
+    if args.cmd in ("list", "describe", "find", "sample", "sql", "stats", "coverage"):
+        from . import catalog, store
     if args.cmd == "agents":
         from .install import AGENTS, detected
         for k, ag in AGENTS.items():

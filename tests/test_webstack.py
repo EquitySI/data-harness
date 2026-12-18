@@ -57,3 +57,28 @@ def test_port_in_use_is_detected():
         assert webstack._in_use(srv.server_address[1])
     finally:
         srv.shutdown()
+
+
+# ---- Traefik compose (dh.vietquant.local)
+def test_traefik_compose_routes_the_host_to_the_dashboard_port():
+    import yaml
+
+    from data_harness.paths import ROOT
+
+    doc = yaml.safe_load((ROOT / "compose.traefik.yaml").read_text())
+    dh = doc["services"]["dh"]
+    labels = dh["labels"]
+    assert labels["traefik.enable"] == "true"
+    assert labels["traefik.http.routers.dh.rule"] == "Host(`dh.vietquant.local`)"
+    assert labels["traefik.http.routers.dh.entrypoints"] == "web"
+    assert labels["traefik.http.services.dh.loadbalancer.server.port"] == "${DH_PORT:-9876}"
+    assert "traefik-network" in dh["networks"] and doc["networks"]["traefik-network"] == {"external": True}
+    assert "/api/healthz" in " ".join(dh["healthcheck"]["test"])
+
+
+def test_makefile_has_traefik_targets():
+    from data_harness.paths import ROOT
+
+    text = (ROOT / "Makefile").read_text()
+    assert "up-traefik:" in text and "down-traefik:" in text
+    assert text.count("docker-compose.yml -f compose.traefik.yaml") == 1 and "$(TRAEFIK) up -d --build" in text and "$(TRAEFIK) down" in text

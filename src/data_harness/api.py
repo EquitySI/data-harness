@@ -130,6 +130,11 @@ def health(params: dict) -> dict:
     return {"ok": True, "data_home": str(HOME), "has_data": _has_data(), "now": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
+def healthz(params: dict) -> dict:
+    """Liveness for Docker / Traefik: touches no data, answers in microseconds."""
+    return {"status": "ok"}
+
+
 def _table_stats(tid: str) -> dict:
     t = catalog.stats().get("tables", {}).get(tid, {})
     parts = t.get("partitions", {})
@@ -791,7 +796,7 @@ def update_cancel(params: dict) -> dict:
 
 # ------------------------------------------------------------------------------------------------ dispatch
 ENDPOINTS: dict[str, Callable[[dict], Any]] = {
-    "health": health, "overview": overview, "tables": tables, "table": table, "search": search, "sources": sources, "markets": markets,
+    "health": health, "healthz": healthz, "overview": overview, "tables": tables, "table": table, "search": search, "sources": sources, "markets": markets,
     "instruments": instruments, "rows": rows, "table_stats": table_stats, "column_dist": column_dist, "series": series, "compare": compare, "relations": relations, "watch": watch, "macro_list": macro_list, "macro": macro,
     "sql": sql, "skills": skills, "skill": skill, "quality": quality, "update_datasets": update_datasets, "update_plan": update_plan, "update_status": update_status,
 }

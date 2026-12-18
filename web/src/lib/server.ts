@@ -7,7 +7,7 @@ const run = promisify(execFile);
 export type Envelope = { ok: true; data: unknown } | { ok: false; error: string };
 
 export const ENDPOINTS = [
-  "health", "overview", "tables", "table", "search", "sources", "markets", "instruments", "rows", "table_stats", "column_dist", "series", "compare", "relations",
+  "health", "healthz", "overview", "tables", "table", "search", "sources", "markets", "instruments", "rows", "table_stats", "column_dist", "series", "compare", "relations",
   "watch", "macro_list", "macro", "sql", "skills", "skill", "quality", "update_datasets", "update_plan", "update_status",
 ] as const;
 /** The only endpoints that change anything (start / stop the downloader); see route.ts for who may call them. */

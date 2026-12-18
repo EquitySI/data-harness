@@ -72,10 +72,11 @@ dh macro unemployment --market us   # find macro series;   dh plot --series us.l
 dh plot CL=F --start 2025-01-01  # chart in the terminal;  dh find / describe / sql for tables
 dh get TABLE --market jp --where "close>=100" --sort=-date --limit 50   # filtered rows (the dataset Data tab);  dh profile TABLE [--column C]  # statistics (the Statistics tab)
 dh api overview                  # the same as JSON (what the dashboard reads)
+dh daemon status                 # the read commands (list, describe, find, sql, api, ...) run in a warm local daemon that starts itself: ~0.05-0.1 s instead of 0.6-2.5 s; DH_NO_DAEMON=1 = in-process (docs/CLI_AND_DAEMON.md)
 dh tui                           # terminal UI = the web dashboard: datasets, filter / statistics / schema / SQL per dataset, update (keys 1-2, Enter opens a dataset, u updates)
 dh web                           # web server: the Next.js dashboard and its API on $DH_HOST:$DH_PORT, default 0.0.0.0:9876
 ```
-A web dashboard (Next.js, in `web/`) shows the same: `dh web` starts it on http://localhost:9876 (needs node >= 22; set `DH_PORT` / `DH_HOST` to change where it listens), or `make up` runs it in Docker.
+A web dashboard (Next.js, in `web/`) shows the same: `dh web` starts it on http://localhost:9876 (needs node >= 22; set `DH_PORT` / `DH_HOST` to change where it listens), or `make up` runs it in Docker (`make up-traefik` behind Traefik at http://dh.vietquant.local).
 It is a client of the CLI/API only; it never reads the Parquet files itself and never writes.
 
 ## Trust

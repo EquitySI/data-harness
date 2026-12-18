@@ -197,14 +197,54 @@ def uninstall_skills(agent: Agent, scope: str, project_dir: Path, dry: bool) -> 
 
 
 # ------------------------------------------------------------------------------------------------ plugin install (Claude Code, Codex, omp)
-def run(cmd: list[str], dry: bool) -> int:
+ALREADY = re.compile(r"already\s+(exists?|installed|added|registered|configured|enabled|present|up[ -]to[ -]date)|is already|no changes", re.I)
+
+
+def run(cmd: list[str], dry: bool, tolerate_existing: bool = False) -> int:
+    """Run one harness command. `tolerate_existing`: "already registered / installed" is success (re-running `dh install` must exit 0)."""
     print("  $ " + " ".join(cmd))
     if dry:
         return 0
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    for line in (result.stdout + result.stderr).strip().splitlines()[-3:]:
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True)
+    except OSError as e:
+        print(f"    {e}")
+        return 1
+    text = (result.stdout + result.stderr).strip()
+    for line in text.splitlines()[-3:]:
         print("    " + line)
+    if result.returncode and tolerate_existing and ALREADY.search(text):
+        print("    (already there: nothing to do)")
+        return 0
     return result.returncode
+
+
+def listing(agent: Agent, *args: str) -> str:
+    """Output of `<harness> plugin <args>` (read-only), "" when it cannot be read."""
+    try:
+        out = subprocess.run([agent.plugin, "plugin", *args], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout + out.stderr
+
+
+def registered(text: str, name: str) -> bool:
+    return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text) is not None
+
+
+def install_plugin(agent: Agent, scope: str, dry: bool) -> int:
+    """Marketplace + plugin, idempotent: a marketplace or plugin that is already there is left alone (0), a failure of anything else is 1."""
+    add, enable = plugin_commands(agent, scope, "install")
+    failed = 0
+    if registered(listing(agent, "marketplace", "list"), MARKETPLACE):
+        print(f"  marketplace {MARKETPLACE} already registered")
+    else:
+        failed |= bool(run(add, dry, tolerate_existing=True))
+    if agent.plugin != "omp" and registered(listing(agent, "list"), f"{PLUGIN}@{MARKETPLACE}"):   # omp's `install --force` refreshes in place
+        print(f"  plugin {PLUGIN}@{MARKETPLACE} already installed")
+    else:
+        failed |= bool(run(enable, dry, tolerate_existing=True))
+    return failed
 
 
 def plugin_commands(agent: Agent, scope: str, action: str) -> list[list[str]]:
@@ -249,7 +289,7 @@ def install(agent_args=None, *, all_=False, detect=False, scope="user", project_
         agent = AGENTS[key]
         print(f"{key}: {agent.label}")
         if plugin and agent.plugin and shutil.which(agent.plugin):
-            failed = any(run(cmd, dry) for cmd in plugin_commands(agent, scope, "install"))
+            failed = install_plugin(agent, scope, dry)
             code |= failed
             hint = {"claude": "/dh:manager and /dh:<skill>", "codex": "$dh:manager and $dh:<skill>", "omp": "/skill:manager"}[agent.plugin]
             print(f"  -> {'NOT installed (see above)' if failed else 'enabled as ' + hint}")

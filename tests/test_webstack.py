@@ -57,3 +57,70 @@ def test_port_in_use_is_detected():
         assert webstack._in_use(srv.server_address[1])
     finally:
         srv.shutdown()
+
+
+# ---- Traefik compose (dh.equitysi.local, overridable with DH_TRAEFIK_HOST)
+def test_traefik_compose_routes_the_host_to_the_dashboard_port():
+    import yaml
+
+    from data_harness.paths import ROOT
+
+    doc = yaml.safe_load((ROOT / "compose.traefik.yaml").read_text())
+    dh = doc["services"]["dh"]
+    labels = dh["labels"]
+    assert labels["traefik.enable"] == "true"
+    assert labels["traefik.http.routers.dh.rule"] == "Host(`${DH_TRAEFIK_HOST:-dh.equitysi.local}`)"
+    assert labels["traefik.http.routers.dh.entrypoints"] == "${DH_TRAEFIK_ENTRYPOINT:-web}"
+    assert labels["traefik.docker.network"] == "${DH_TRAEFIK_NETWORK:-traefik-network}"
+    assert labels["traefik.http.services.dh.loadbalancer.server.port"] == "${DH_PORT:-9876}"
+    assert "traefik-network" in dh["networks"] and doc["networks"]["traefik-network"] == {"name": "${DH_TRAEFIK_NETWORK:-traefik-network}", "external": True}
+    assert "/api/healthz" in " ".join(dh["healthcheck"]["test"])
+
+
+def _rendered_compose(**env):
+    import os
+    import shutil
+    import subprocess
+
+    import pytest
+
+    from data_harness.paths import ROOT
+
+    if not shutil.which("docker"):
+        pytest.skip("docker CLI not installed")
+    full = {k: v for k, v in os.environ.items() if not k.startswith("DH_TRAEFIK_")}
+    full.update(env)
+    cmd = ["docker", "compose", "-f", "docker-compose.yml", "-f", "compose.traefik.yaml", "config"]
+    r = subprocess.run(cmd, cwd=ROOT, env=full, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0 and "compose" in r.stderr and "not a docker command" in r.stderr:
+        pytest.skip("docker compose plugin not installed")
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def test_traefik_compose_renders_the_default_host():
+    out = _rendered_compose()
+    assert "Host(`dh.equitysi.local`)" in out
+    assert "traefik.http.routers.dh.entrypoints: web" in out
+    assert "name: traefik-network" in out
+
+
+def test_traefik_compose_host_override_by_env():
+    out = _rendered_compose(DH_TRAEFIK_HOST="dh.custom.local")
+    assert "Host(`dh.custom.local`)" in out
+    assert "dh.equitysi.local" not in out
+
+
+def test_traefik_compose_network_and_entrypoint_override_by_env():
+    out = _rendered_compose(DH_TRAEFIK_NETWORK="edge-net", DH_TRAEFIK_ENTRYPOINT="websecure")
+    assert "name: edge-net" in out
+    assert "traefik.http.routers.dh.entrypoints: websecure" in out
+    assert "traefik.docker.network: edge-net" in out
+
+
+def test_makefile_has_traefik_targets():
+    from data_harness.paths import ROOT
+
+    text = (ROOT / "Makefile").read_text()
+    assert "up-traefik:" in text and "down-traefik:" in text
+    assert text.count("docker-compose.yml -f compose.traefik.yaml") == 1 and "$(TRAEFIK) up -d --build" in text and "$(TRAEFIK) down" in text

@@ -13,6 +13,7 @@ The terminal UI (`dh tui`, [TUI.md](TUI.md)) is another client of the same layer
 dh web                    # http://localhost:9876   - starts the API and the Next.js dashboard, Ctrl+C stops both
 make web                  # the same (uv run dh web);   make web-dev = Next.js dev server with hot reload
 make up                   # the same stack in Docker; docker compose exec dh dh watch / dh update for the CLI inside; make down
+make up-traefik           # the same in Docker behind Traefik: http://dh.equitysi.local (below; host overridable with DH_TRAEFIK_HOST); make down-traefik
 ```
 `dh web` needs node >= 22. On the first run (and when `web/` changed) it installs the dependencies and builds the dashboard, then starts it.
 
@@ -34,6 +35,38 @@ The command line wins over the environment, the environment over the defaults. A
   (`DH_PORT=9000 docker compose up -d` changes the published port too).
 - The lake is **never inside the image**. `docker-compose.yml` mounts `~/.cache/equitysi-dh` read-write at `/home/dh/.cache/equitysi-dh` and runs as your user
   (`UID`/`GID`, default 1000) so files stay writable from the host. Run `make install` (or `dh restore`) on the host first, so there is data to show.
+
+## Traefik: `http://dh.equitysi.local`
+`compose.traefik.yaml` is an override of `docker-compose.yml` that puts the container on the external Docker network `traefik-network` and gives Traefik its labels:
+
+| label | value |
+|---|---|
+| `traefik.http.routers.dh.rule` | ``Host(`${DH_TRAEFIK_HOST:-dh.equitysi.local}`)`` |
+| `traefik.http.routers.dh.entrypoints` | `${DH_TRAEFIK_ENTRYPOINT:-web}` (port 80) |
+| `traefik.http.services.dh.loadbalancer.server.port` | `${DH_PORT:-9876}` (the container port) |
+| `traefik.docker.network` | `${DH_TRAEFIK_NETWORK:-traefik-network}` |
+
+Three environment variables change those values without editing any file (`DH_HOST` is unrelated: it stays the address the container binds to, `0.0.0.0`):
+
+| variable | default | meaning |
+|---|---|---|
+| `DH_TRAEFIK_HOST` | `dh.equitysi.local` | the host Traefik routes to the dashboard |
+| `DH_TRAEFIK_ENTRYPOINT` | `web` | the Traefik entrypoint of the router |
+| `DH_TRAEFIK_NETWORK` | `traefik-network` | the external Docker network shared with Traefik |
+
+Example: `DH_TRAEFIK_HOST=dh.example.local make up-traefik` (then use `dh.example.local` in `/etc/hosts` and in the `curl` below).
+
+```bash
+docker network create traefik-network          # once; Traefik (docker provider, entrypoint `web`) must be attached to it
+echo "127.0.0.1 dh.equitysi.local" | sudo tee -a /etc/hosts      # a local name needs a hosts entry (or your local DNS)
+make up-traefik                                # docker compose -f docker-compose.yml -f compose.traefik.yaml up -d --build   (stops with a message if the network is missing)
+curl -H 'Host: dh.equitysi.local' http://127.0.0.1/api/healthz    # {"ok":true,"data":{"status":"ok","api":true}}
+make down-traefik
+docker compose -f docker-compose.yml -f compose.traefik.yaml config   # what compose will run
+```
+The compose healthcheck calls `http://127.0.0.1:$DH_PORT/api/healthz` inside the container (every 15 s; 20 s start period). `/api/healthz` is the cheap liveness endpoint: the Next.js server is up and the JSON API it reads (`dh web`'s in-process `healthz`) answers; it reads no data, so it stays fast while the lake is busy. It returns `503` when the API is not reachable.
+The port is still published as in `docker-compose.yml`, so `http://localhost:9876` keeps working; there is still **no login** - put authentication middleware on the Traefik router if the name is reachable beyond a trusted network. Updates from the dashboard (`update_start`) accept only a same-origin POST; Traefik passes the original `Host`, so the check works behind it. `DH_READONLY=1` switches them off.
+The image sets `DH_NO_DAEMON=1`: `docker compose exec dh dh ...` runs in-process (the lake directory is shared with the host, and a daemon socket must not be). The host's `dh` daemon ([CLI_AND_DAEMON.md](CLI_AND_DAEMON.md)) is independent of the container.
 
 ## Update data from the dashboard
 The sidebar button **Update data** (a **↻** on every dataset, and the link `/#update`) opens a dialog: choose everything, one data skill or datasets, optionally the full history and some markets or
@@ -58,6 +91,7 @@ The dashboard and `dh tui` ([TUI.md](TUI.md)) show the same screens.
 
 | endpoint | parameters | returns |
 |---|---|---|
+| `healthz` | | `{"status": "ok"}`: liveness for Docker / Traefik, touches no data; the dashboard serves it as `/api/healthz` |
 | `health` | | data home, whether data is present |
 | `overview` | | counts (stocks, indices, ETFs, FX, futures, crypto, macro series), rows, MB, domains, source trust counts |
 | `tables`, `table` | `domain`; `id` | dataset list with coverage, freshness (`age_days`, `stale`) and whether it can be updated; one dataset's spec: columns, key, time semantics, caveats, partitions |

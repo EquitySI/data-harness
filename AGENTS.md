@@ -11,23 +11,24 @@
 | oh-my-pi (omp) | `/skill:manager` | `/skill:<skill>` |
 | Hermes, OpenCode, Gemini CLI, Cursor, ... (any skills directory) | `dh` | `dh-<skill>` |
 
-Start with **`/dh:manager`** (it manages and routes to every other skill). Core skills: `manager` `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest` `extract` `pdf-understand`.
+Start with **`/dh:manager`** (it manages and routes to every other skill; all 19 skills and the PDF loop: `docs/SKILLS.md`; the CLI and its warm daemon: `docs/CLI_AND_DAEMON.md`). Core skills: `manager` `catalog` `load` `conventions` `point-in-time` `panel` `validate` `ingest` `extract` `pdf-understand`.
 Data skills (each one downloads, retrieves and explains its tables - `scripts/` + `references/`): `equities` `indices-etf-factors` `market-structure`
 `commodities` `fx-crypto` `macro` `fundamentals` `vietnam-market` `events-text`.
 
 ## Install / remove (no environment setup)
 ```bash
-make install              # `dh` command, skills in every detected harness, data in ~/.cache/equitysi-dh (unpacked from snapshot/; downloads only if the repo has no snapshot; SKIP_DATA=1 to skip)
+make install              # `dh` command, skills in every detected harness, data in ~/.cache/equitysi-dh (unpacked from snapshot/; downloads only if the repo has no snapshot; SKIP_DATA=1 to skip); idempotent: re-running exits 0
 make update               # download the latest data (incremental)
 make snapshot             # pack the lake into snapshot/ (gzip chunks < 90 MB, MANIFEST.json with sha256) - commit it; `make install` / `dh restore` unpack it
 make uninstall            # remove skills, plugins, the data lake and the command  (also: dh uninstall)
 dh web                    # web server: Next.js dashboard (+ the API it calls) on $DH_HOST:$DH_PORT, default 0.0.0.0:9876; needs node >= 22; `make web` = same
 dh tui                    # terminal UI (no configuration); `make tui` = same
 make up                   # the same dashboard + dh CLI in Docker on http://localhost:9876 (make down)
+make up-traefik           # the same behind Traefik on http://dh.equitysi.local (compose.traefik.yaml, external network traefik-network; make down-traefik); host override: DH_TRAEFIK_HOST=dh.example.local make up-traefik; health: /api/healthz
 ```
 PDF reading needs `pdftoppm` (poppler-utils), `tesseract` (+ `osd` data) and `anymd` (PATH or `~/.bun/bin/anymd`); `qpdf` is optional.
 Environment variables exist only for data sources that need an account: `DH_FRED_API_KEY` (optional), `DH_SEC_CONTACT` (optional
-courtesy contact for SEC), and `DH_HOST` / `DH_PORT` for where `dh web` listens (default 0.0.0.0:9876), and `DH_READONLY=1` to stop the dashboard from starting updates. Nothing else is configurable; the data path is fixed.
+courtesy contact for SEC), and `DH_HOST` / `DH_PORT` for where `dh web` listens (default 0.0.0.0:9876), `DH_TRAEFIK_HOST` / `DH_TRAEFIK_NETWORK` / `DH_TRAEFIK_ENTRYPOINT` for `make up-traefik` (default `dh.equitysi.local` / `traefik-network` / `web`), and `DH_READONLY=1` to stop the dashboard from starting updates, and for the CLI daemon `DH_NO_DAEMON=1` (run everything in-process) and `DH_DAEMON_IDLE_SECS` (default 1800). Nothing else is configurable; the data path is fixed.
 
 ## Non-negotiables
 1. **Real data only.** No synthetic rows, interpolation or zero-fill; gaps are `null`. If no free real source exists, don't create the table.
@@ -38,6 +39,7 @@ courtesy contact for SEC), and `DH_HOST` / `DH_PORT` for where `dh web` listens 
 6. **Say how far to trust a source.** Every id in a table spec's `sources:` has a `trust` tier (official / institutional / aggregator / community) in `catalog/sources.yaml`. Prefer the producer of the number (statistical office, central bank, exchange, regulator).
 7. **Research code does not live here.** Studies, models and papers belong in the consuming project; this repo has data, tools, skills.
 8. **Skills are generated where they can be.** `skills/<data-skill>/references/*` and `scripts/*` come from the catalog (`dh skills generate`); only edit the hand-written parts of `SKILL.md`.
+9. **The thin `dh` path stays light.** `cli.py`, `daemon.py` (client part) and `__init__.py` import the standard library only; polars, duckdb, pyarrow, yaml, textual come inside the command that needs them (`tests/test_daemon.py` fails otherwise). A daemon failure must never change a result: the command runs cold.
 
 ## Layout
 ```
@@ -49,12 +51,14 @@ catalog/universes/*.yaml    editable symbol lists (ETFs, indices, FX, futures, c
 skills/<skill>/SKILL.md     the agent skills (canonical); data skills add scripts/ and references/
 snapshot/                   versioned, chunked, compressed copy of the lake (written by `make snapshot`; the lake itself stays plain Parquet in the cache)
 catalog/watchlist.yaml      headline series of `dh watch` and the dashboard home page
-src/data_harness/           store (read/write), catalog (find/describe), pit (as-of joins), validate, refresh (jobs), updater + progress (dh update: plan, percent, job files, lock), install, sources/*, build/*, cli,
+src/data_harness/           store (read/write), catalog (find/describe), pit (as-of joins), validate, refresh (jobs), updater + progress (dh update: plan, percent, job files, lock), install, sources/*, build/*, cli (stdlib-only at import: lazy imports),
+                            daemon (warm local daemon + thin client for the read commands, `dh daemon`; docs/CLI_AND_DAEMON.md),
                             pdf_preprocess (dh pdf-prep / pdf-check: Tesseract OSD rotation, DPI render, anymd Markdown, Markdown-vs-Vision loop),
                             api (read-only JSON endpoints, `dh api` / `dh web`), explore (terminal views), tui (`dh tui`), webstack (`dh web`)
-web/                        Next.js dashboard: a client of `dh api` only (never reads Parquet, never writes); Dockerfile + docker-compose.yml at the root
+web/                        Next.js dashboard: a client of `dh api` only (never reads Parquet, never writes); Dockerfile + docker-compose.yml + compose.traefik.yaml at the root
 ~/.cache/equitysi-dh/       data/<domain>/<table>/<partition>=<value>/part.parquet (zstd, hive), cache/, raw/<source>/<doc_hash>.<ext>, stats.json
-docs/                       COVERAGE.md (generated), DATA_QUALITY_LOG.md, USING_FROM_PROJECTS.md, SNAPSHOT.md (shipping the data in git), DASHBOARD.md (web, JSON API, Docker), TUI.md, UPDATING.md (dh update, the dashboard button, the TUI window)
+docs/                       COVERAGE.md (generated), DATA_QUALITY_LOG.md, USING_FROM_PROJECTS.md (data-harness -> hypo-harness), SNAPSHOT.md (shipping the data in git), DASHBOARD.md (web, JSON API, Docker, Traefik), TUI.md, UPDATING.md (dh update, the dashboard button, the TUI window),
+                            SKILLS.md (the 19 skills, harnesses, the PDF loop), CLI_AND_DAEMON.md (every command, lazy imports, the daemon, timings)
 tests/                      pytest (unit on temp lakes + integration on the real lake)
 ```
 
@@ -63,7 +67,8 @@ tests/                      pytest (unit on temp lakes + integration on the real
 dh | watch | markets | instruments WORDS | macro WORDS | plot SYMBOL                   # explore (terminal charts, coverage, find tickers)
 dh tui                                                                              # the same screens as the dashboard in a terminal: datasets, filter / statistics / schema / SQL, update (docs/TUI.md)
 dh get T --where "close>=100" --sort=-date --limit 50   dh profile T [--column C]  # filtered rows, statistics (what the dataset page shows)
-dh doctor | list | describe T | find WORDS | sample T | get T ... | sql "..."      # discover and query
+dh doctor | list | describe T | find WORDS | sample T | get T ... | sql "..."      # discover and query (read commands: served by the warm daemon after the first call)
+dh daemon start|stop|status|run                                                     # the warm daemon; auto-starts, exits after DH_DAEMON_IDLE_SECS; DH_NO_DAEMON=1 = never (docs/CLI_AND_DAEMON.md)
 dh api ENDPOINT ['{"k":"v"}']   dh web [--api] [--dev]                             # JSON for UIs; `dh web` = dashboard + API on $DH_HOST:$DH_PORT, `--api` = JSON only
 dh update [DATASET|SKILL ...] [--only vn,yahoo] [--full] [--plan|--list|--detach|--follow|--status|--cancel|--json]   # download latest data, progress bar; `dh refresh` = same (docs/UPDATING.md)
 dh update market-structure   |   dh update index_weights --only cn,jp   # weights, float, official sectors (skills/market-structure)

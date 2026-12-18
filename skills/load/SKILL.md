@@ -13,6 +13,8 @@ description: How to load and query data-harness tables from Python (polars), the
 | analysis in Python | `dh.scan(...)` (lazy) / `dh.load(...)` (eager) -> polars |
 | another language / tool | parquet glob + hive partitioning (below) |
 
+The CLI commands above (`sample`, `get`, `sql`, `find`, `describe`, `profile`, `api`, ...) are served by a warm local daemon after the first call (~0.05-0.1 s each instead of 0.6-2.5 s; it exits after 30 idle minutes). In scripts that must not leave a process behind use `DH_NO_DAEMON=1 dh ...` (docs/CLI_AND_DAEMON.md).
+
 ## Python (polars)
 ```python
 import data_harness as dh

@@ -1,0 +1,124 @@
+"""Packaging: a real wheel installed in a fresh venv outside the checkout finds its catalog and honors DH_HOME."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+UV = shutil.which("uv")
+
+pytestmark = pytest.mark.skipif(UV is None, reason="uv is needed to build the wheel and the venv")
+
+
+def _run(cmd, **kw):
+    return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, check=False, **kw)
+
+
+def _ok(cmd, **kw):
+    r = _run(cmd, **kw)
+    assert r.returncode == 0, f"{cmd} failed:\n{r.stdout}\n{r.stderr}"
+    return r
+
+
+@pytest.fixture(scope="module")
+def dist(tmp_path_factory):
+    out = tmp_path_factory.mktemp("dist")
+    _ok([UV, "build", "--out-dir", out, REPO])
+    return {"wheel": next(out.glob("*.whl")), "sdist": next(out.glob("*.tar.gz"))}
+
+
+@pytest.fixture(scope="module")
+def venv(dist, tmp_path_factory):
+    root = tmp_path_factory.mktemp("venv")
+    _ok([UV, "venv", "--python", sys.executable, root / "v"])
+    py = root / "v" / "bin" / "python"
+    _ok([UV, "pip", "install", "--python", py, dist["wheel"]])
+    return py
+
+
+@pytest.fixture(scope="module")
+def outside(tmp_path_factory):
+    return tmp_path_factory.mktemp("outside")
+
+
+def _env(home: Path | None, tmp: Path) -> dict:
+    env = {k: v for k, v in os.environ.items() if k not in ("DH_HOME", "PYTHONPATH", "VIRTUAL_ENV")}
+    env["DH_NO_DAEMON"] = "1"
+    env["HOME"] = str(tmp / "userhome")
+    if home is not None:
+        env["DH_HOME"] = str(home)
+    return env
+
+
+def test_wheel_and_sdist_contents(dist):
+    with zipfile.ZipFile(dist["wheel"]) as z:
+        names = z.namelist()
+    assert "data_harness/_catalog/columns.yaml" in names
+    assert "data_harness/_catalog/normalization.yaml" in names
+    assert any(n.startswith("data_harness/_catalog/tables/") and n.endswith(".yaml") for n in names)
+    assert not any(n.startswith("snapshot/") or "/snapshot/" in n for n in names)
+    with tarfile.open(dist["sdist"]) as t:
+        snames = t.getnames()
+    assert any(n.endswith("/catalog/columns.yaml") for n in snames)
+    assert any("/catalog/tables/" in n and n.endswith(".yaml") for n in snames)
+    assert not any("/snapshot/" in n for n in snames)
+
+
+def test_installed_wheel_finds_catalog(venv, outside):
+    code = (
+        "import data_harness.paths as p, data_harness.catalog as c\n"
+        "assert p.COLUMNS_FILE.is_file(), p.COLUMNS_FILE\n"
+        "assert p.CATALOG_DIR.name == '_catalog', p.CATALOG_DIR\n"
+        "assert 'site-packages' in str(p.CATALOG_DIR), p.CATALOG_DIR\n"
+        "n = len(c.list_tables())\n"
+        "assert n >= 51, n\n"
+    )
+    _ok([venv, "-I", "-c", code], cwd=outside, env=_env(outside / "lake", outside))
+
+
+def test_dh_home_env(venv, outside):
+    home = outside / "dhhome"
+    code = (
+        "import data_harness.paths as p\n"
+        "print(p.HOME); print(p.DATA_DIR); print(p.SOCKET_FILE)\n"
+    )
+    r = _ok([venv, "-I", "-c", code], cwd=outside, env=_env(home, outside))
+    lines = r.stdout.split()
+    assert lines[0] == str(home)
+    assert lines[1] == str(home / "data")
+    assert lines[2] == str(home / "run" / "dh.sock")
+
+
+def test_dh_home_unset_or_empty_uses_default(venv, outside):
+    default = outside / "userhome" / ".cache" / "equitysi-dh"
+    for value in (None, ""):
+        env = _env(None, outside)
+        if value is not None:
+            env["DH_HOME"] = value
+        r = _ok([venv, "-I", "-c", "import data_harness.paths as p; print(p.HOME)"], cwd=outside, env=env)
+        assert r.stdout.strip() == str(default)
+
+
+def test_dh_list_in_installed_venv(venv, outside):
+    dh = venv.parent / "dh"
+    home = outside / "dhhome-list"
+    r = _run([dh, "list"], cwd=outside, env=_env(home, outside))
+    assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
+    assert not (outside / "userhome" / ".cache" / "equitysi-dh").exists()
+
+
+def test_checkout_keeps_repo_catalog():
+    from data_harness import paths
+
+    assert (paths.ROOT / "catalog" / "columns.yaml").is_file()
+    assert paths.CATALOG_DIR == paths.ROOT / "catalog"
+    assert paths.TABLES_DIR == paths.CATALOG_DIR / "tables"
+    assert paths.NORMALIZATION_FILE == paths.CATALOG_DIR / "normalization.yaml"

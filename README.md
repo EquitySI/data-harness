@@ -1,12 +1,12 @@
 # data-harness
 
 One uniform, validated, multi-market **data layer**: acquisition, normalisation, documentation and validation of prices, commodities, macro,
-fundamentals, flows and text. Consumers only read it - through **agent skills** (`/dh:manager`), the **`dh` command**, a **Python package**,
+fundamentals, flows and text. Consumers only read it - through **one agent skill** (`/dh:data-harness`), the **`dh` command**, a **Python package**,
 plain **Parquet** and a **web dashboard**. **51 tables, 180 million rows, 2.2 GB of Parquet, data to 2026-12-17**, shipped in the repository (`snapshot/`).
 
 ```
 data-harness  (data: acquire, normalise, document, validate)   ->   hypo-harness  (research: hypotheses, studies, models)   ->   decisions
-      \_ skills /dh:*   dh CLI + warm daemon   Python   Parquet   dashboard + JSON API  _/   read-only for every consumer
+      \_ skill data-harness   dh CLI + warm daemon   Python   Parquet   dashboard + JSON API  _/   read-only for every consumer
 ```
 Real data only, point-in-time by construction, every caveat next to the data (`dh describe`). Research code does not live here: studies and models belong to
 the consuming project ([docs/USING_FROM_PROJECTS.md](docs/USING_FROM_PROJECTS.md)).
@@ -14,7 +14,7 @@ the consuming project ([docs/USING_FROM_PROJECTS.md](docs/USING_FROM_PROJECTS.md
 ## Quick start
 ```bash
 git clone https://github.com/EquitySI/data-harness && cd data-harness
-make install        # needs uv: the dh command, skills in every agent harness you have, data unpacked from snapshot/ into ~/.cache/equitysi-dh (re-running is safe)
+make install        # needs uv: the dh command, the data-harness skill in every agent harness you have, data unpacked from snapshot/ into ~/.cache/equitysi-dh (re-running is safe)
 dh                  # what is in the lake and how fresh        dh update   # snapshot -> today, incremental
 ```
 Nothing to configure: the data path is fixed. Variables exist only for sources with an account (`DH_FRED_API_KEY`, `DH_SEC_CONTACT`), for `dh web` (`DH_HOST`, `DH_PORT`, `DH_READONLY`) and for the daemon (`DH_NO_DAEMON`, `DH_DAEMON_IDLE_SECS`).
@@ -22,10 +22,10 @@ Nothing to configure: the data path is fixed. Variables exist only for sources w
 ## Use it
 | how | start |
 |---|---|
-| **agent** | Claude Code `/dh:manager` - Codex `$dh:manager` - oh-my-pi `/skill:manager` - Hermes, OpenCode, Gemini CLI, Cursor ... `dh-manager`; then `/dh:<skill>` ([docs/SKILLS.md](docs/SKILLS.md)) |
+| **agent** | Claude Code `/dh:data-harness` - Codex `$dh:data-harness` - oh-my-pi `/skill:data-harness` - Hermes, OpenCode, Gemini CLI, Cursor ... `data-harness`: one skill, `references/` per topic and domain, `scripts/` ([docs/SKILLS.md](docs/SKILLS.md)) |
 | **terminal** | `dh find "brent crude"`, `dh describe free_float`, `dh get future_ohlcv_1d --symbols CL=F --start 2024-01-01 --out wti.csv`, `dh sql "select ..."`, `dh plot CL=F`, `dh tui` |
 | **Python** | `import data_harness as dh; dh.load("equity_ohlcv_1d", market=["us","jp"], symbols=["AAPL"], start="2020-01-01")`, `dh.fundamentals_asof(...)`, `dh.sql(...)` |
-| **Parquet** | DuckDB / Polars over `~/.cache/equitysi-dh/data/<domain>/<table>/**/*.parquet` (hive partitioned, see `/dh:load`) |
+| **Parquet** | DuckDB / Polars over `~/.cache/equitysi-dh/data/<domain>/<table>/**/*.parquet` (hive partitioned, see `skills/data-harness/references/loading-and-panels.md`) |
 | **browser** | `dh web` -> http://localhost:9876 (needs node >= 22); `make up` = Docker; `make up-traefik` = http://dh.equitysi.local, host overridable: `DH_TRAEFIK_HOST=dh.example.local make up-traefik` ([docs/DASHBOARD.md](docs/DASHBOARD.md)) |
 
 **Fast CLI.** `dh` imports only the standard library until a command needs data (`dh --help` 0.6-2.1 s -> ~0.07 s). The read commands (`list describe find sample get profile sql watch markets instruments macro api doctor stats`)
@@ -33,13 +33,14 @@ go to a warm local daemon that starts itself after the first one and exits after
 
 | make | does |
 |---|---|
-| `install [SKIP_DATA=1] [AGENT=claude,codex\|ALL=1]` / `uninstall` | command + skills + data / remove everything |
+| `install [SKIP_DATA=1] [AGENT=claude,codex\|ALL=1]` / `uninstall` | command + skill + data / remove everything |
 | `update` / `snapshot` / `restore` | newest data (incremental) / pack the lake into `snapshot/` / unpack it ([docs/UPDATING.md](docs/UPDATING.md), [docs/SNAPSHOT.md](docs/SNAPSHOT.md)) |
 | `web` / `tui` / `up` / `down` / `up-traefik` / `down-traefik` / `daemon` | dashboard, terminal UI ([docs/TUI.md](docs/TUI.md)), Docker, Docker behind Traefik, warm daemon |
-| `status` / `test` / `validate` / `generate` | doctor / pytest / quality gate / regenerate skill files |
+| `status` / `test` / `validate` / `generate` | doctor / pytest / quality gate / regenerate the skill's references and scripts |
 
 ## The 51 datasets
-Per table: grain, columns, time semantics, caveats and sources are in `dh describe <table>` and in each data skill's `references/tables.md`; live row counts in [docs/COVERAGE.md](docs/COVERAGE.md).
+Per table: grain, every column (type, unit, nullable, meaning), the point-in-time / look-ahead block, caveats and sources are in `dh describe <table>` and in
+`skills/data-harness/references/domains/<group>.md` (the group is named after each table below); live row counts in [docs/COVERAGE.md](docs/COVERAGE.md).
 
 ### prices (9)
 - `equity_ohlcv_1d` - daily OHLCV of 50,000+ stocks, whole exchanges (official lists for US, JP, TW, AU, KR, CN-SZ; Yahoo screener elsewhere); 42 markets, 146M rows. *skill* `equities`
@@ -66,7 +67,7 @@ Per table: grain, columns, time semantics, caveats and sources are in `dh descri
 - `fundamental_snapshot` - current valuation and quality snapshot (Yahoo); 13 markets. `fundamentals`
 
 ### reference (7)
-- `instruments` - the instrument master: 53,000 symbols across stocks, indices, ETFs, FX, futures, crypto. `manager`
+- `instruments` - the instrument master: 53,000 symbols across stocks, indices, ETFs, FX, futures, crypto. `instruments`
 - `classification` - multi-level sector classification (GICS / ICB / official schemes); 25 markets. `market-structure`
 - `classification_nodes` - the taxonomy nodes behind `classification`. `equities`
 - `index_membership` - index constituent snapshots; 33 markets. `market-structure`
@@ -109,13 +110,13 @@ Per table: grain, columns, time semantics, caveats and sources are in `dh descri
 
 ## Rules of the format
 One table per concept, many markets inside (`market` = lowercase ISO-3166 alpha-2, or `global` / `crypto` / `eu`); one dictionary (`catalog/columns.yaml`); four time words (`date`, `effective_date`, `available_at`, `snapshot_date`) - join slow facts on
-`effective_date` / `available_at`, never on a scrape time (`/dh:point-in-time`); dimensions are tables. Every source has a **trust tier** (official, institutional, aggregator, community; `catalog/sources.yaml`):
+`effective_date` / `available_at`, never on a scrape time (`skills/data-harness/references/point-in-time.md`: rules and a look-ahead matrix of every table); dimensions are tables. Every source has a **trust tier** (official, institutional, aggregator, community; `catalog/sources.yaml`):
 prices are vendor data (Yahoo), index constituents are current members, so cross-check before money decisions. Known limits: [docs/DATA_QUALITY_LOG.md](docs/DATA_QUALITY_LOG.md).
 
 ## Documentation
 | topic | where |
 |---|---|
-| 19 skills, how each harness calls them, the PDF Tesseract -> anymd -> Vision loop | [docs/SKILLS.md](docs/SKILLS.md) |
+| the data-harness skill (references, scripts), how each harness calls it, the PDF Tesseract -> anymd -> Vision loop | [docs/SKILLS.md](docs/SKILLS.md) |
 | every CLI command, lazy imports, `dh daemon`, `DH_NO_DAEMON`, measured timings | [docs/CLI_AND_DAEMON.md](docs/CLI_AND_DAEMON.md) |
 | dashboard, JSON API, Docker, Traefik (`dh.equitysi.local`) | [docs/DASHBOARD.md](docs/DASHBOARD.md) |
 | consuming from other projects (hypo-harness, Python, CLI, Parquet) | [docs/USING_FROM_PROJECTS.md](docs/USING_FROM_PROJECTS.md) |
@@ -127,4 +128,4 @@ prices are vendor data (Yahoo), index constituents are current members, so cross
 ```bash
 dh update && dh validate && dh stats && dh coverage --write && dh skills generate && uv run pytest -q
 ```
-Add instruments in `catalog/universes/*.yaml`; add a source or table with `/dh:ingest` (spec + `sources.yaml` + `dh skills generate` + test). Layout: `catalog/` (specs, sources), `skills/`, `src/data_harness/`, `web/`, `snapshot/`, `docs/`, `tests/`.
+Add instruments in `catalog/universes/*.yaml`; add a source or table per `skills/data-harness/references/ingest-and-extract.md` (spec + `sources.yaml` + `dh skills generate` + test). Layout: `catalog/` (specs, sources), `skills/`, `src/data_harness/`, `web/`, `snapshot/`, `docs/`, `tests/`.

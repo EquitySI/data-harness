@@ -4,8 +4,10 @@
     dh uninstall [--yes] [--keep-data]     remove skills from every harness, the plugins, the data lake and the command
     dh status                             what is installed where
 
-Claude Code, Codex and oh-my-pi get a namespaced plugin: `/dh:manager` (the manager of all skills), `/dh:<skill>`; Codex `$dh:<skill>`. Every other harness gets the
-skills copied as `dh-<skill>` (the entry skill stays `dh`). Installed directories carry a `.dh-install` marker; uninstall touches only those.
+There is ONE skill, `data-harness` (skills/data-harness/: SKILL.md + references/ + scripts/). Claude Code, Codex and oh-my-pi get it through a
+namespaced plugin (`/dh:data-harness`, Codex `$dh:data-harness`, omp `/skill:data-harness`); an already-installed plugin is refreshed. Every other
+harness gets the directory copied as `data-harness`. Installed directories carry a `.dh-install` marker; uninstall and pruning touch only those,
+so the 19 `dh-<skill>` directories of earlier versions are removed by the next `dh install`.
 Standard library only.
 """
 
@@ -26,8 +28,7 @@ SKILLS = ROOT / "skills"
 PLUGIN = "dh"
 MARKETPLACE = "dh-skills"
 MARKER = ".dh-install"
-ROUTER = "manager"   # the manager skill: entry point that routes to every other skill
-PREFIX = "dh"
+ROUTER = "data-harness"   # the one skill: entry point that routes to every reference
 IGNORED = shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache", ".git")
 
 
@@ -131,12 +132,12 @@ def _rm(path: Path) -> None:
 
 # ------------------------------------------------------------------------------------------------ skills-directory install
 def rewrite(skill_dir: Path, name: str) -> None:
-    """Prefix `name:` and the `/dh:<skill>` references (agents without plugin namespaces cannot use a colon)."""
+    """Keep `name:` equal to the directory name and turn plugin references `/dh:<skill>` into the bare skill name (no colon namespaces here)."""
     for md in skill_dir.rglob("*.md"):
         text = md.read_text(encoding="utf-8")
         if md.name == "SKILL.md" and md.parent == skill_dir:
-            text = re.sub(r"^name:\s*.*$", f"name: {PREFIX}-{name}", text, count=1, flags=re.M)
-        text = re.sub(r"/dh:([a-z][a-z-]*)", rf"{PREFIX}-\1", text)
+            text = re.sub(r"^name:\s*.*$", f"name: {name}", text, count=1, flags=re.M)
+        text = re.sub(r"/dh:([a-z][a-z-]*)", r"\1", text)
         md.write_text(text, encoding="utf-8")
 
 
@@ -144,7 +145,7 @@ def install_skills(agent: Agent, scope: str, project_dir: Path, names: list[str]
     base = target_dir(agent, scope, project_dir)
     count = 0
     for name in names:
-        dest = base / f"{PREFIX}-{name}"
+        dest = base / name
         if dest.exists() or dest.is_symlink():
             if not (dest / MARKER).exists():
                 print(f"  skip {dest}: exists and was not installed by data-harness")
@@ -162,6 +163,7 @@ def install_skills(agent: Agent, scope: str, project_dir: Path, names: list[str]
 
 
 def prune_stale(agent: Agent, scope: str, project_dir: Path, dry: bool) -> int:
+    """Remove data-harness-installed (marked) skill directories that are not a current skill under its own name."""
     base = target_dir(agent, scope, project_dir)
     if not base.is_dir():
         return 0
@@ -172,7 +174,7 @@ def prune_stale(agent: Agent, scope: str, project_dir: Path, dry: bool) -> int:
                 skill = json.loads((entry / MARKER).read_text()).get("skill")
             except ValueError:
                 skill = None
-            if skill not in current:
+            if skill not in current or entry.name != skill:   # the 19 dh-<skill> dirs of earlier versions, or a renamed copy
                 print(f"  {'would remove' if dry else 'remove'} {entry.name} (skill no longer exists)")
                 if not dry:
                     _rm(entry)
@@ -233,7 +235,11 @@ def registered(text: str, name: str) -> bool:
 
 
 def install_plugin(agent: Agent, scope: str, dry: bool) -> int:
-    """Marketplace + plugin, idempotent: a marketplace or plugin that is already there is left alone (0), a failure of anything else is 1."""
+    """Marketplace + plugin, idempotent: a marketplace or plugin that is already there is not added again (0), a failure of anything else is 1.
+
+    An already-installed plugin is REFRESHED (`refresh_commands`), so a harness that cached an older version (the 19 skills) serves the one
+    `data-harness` skill after `dh install`. A refresh that fails is reported with the command to run by hand; the plugin stays installed (0).
+    """
     add, enable = plugin_commands(agent, scope, "install")
     failed = 0
     if registered(listing(agent, "marketplace", "list"), MARKETPLACE):
@@ -241,10 +247,23 @@ def install_plugin(agent: Agent, scope: str, dry: bool) -> int:
     else:
         failed |= bool(run(add, dry, tolerate_existing=True))
     if agent.plugin != "omp" and registered(listing(agent, "list"), f"{PLUGIN}@{MARKETPLACE}"):   # omp's `install --force` refreshes in place
-        print(f"  plugin {PLUGIN}@{MARKETPLACE} already installed")
+        print(f"  plugin {PLUGIN}@{MARKETPLACE} already installed: refreshing it")
+        for cmd in refresh_commands(agent, scope):
+            if run(cmd, dry, tolerate_existing=True):
+                print(f"  WARNING: could not refresh the plugin; it may still serve an older version until you run: {' '.join(cmd)}")
     else:
         failed |= bool(run(enable, dry, tolerate_existing=True))
     return failed
+
+
+def refresh_commands(agent: Agent, scope: str) -> list[list[str]]:
+    """Commands that make an installed `dh@dh-skills` re-read this repository (marketplace first, then the plugin)."""
+    key, sc = f"{PLUGIN}@{MARKETPLACE}", "user" if scope == "user" else "project"
+    if agent.plugin == "claude":
+        return [["claude", "plugin", "marketplace", "update", MARKETPLACE], ["claude", "plugin", "update", key, "--scope", sc]]
+    if agent.plugin == "codex":
+        return [["codex", "plugin", "marketplace", "upgrade", MARKETPLACE], ["codex", "plugin", "add", key]]
+    return []
 
 
 def plugin_commands(agent: Agent, scope: str, action: str) -> list[list[str]]:
@@ -288,20 +307,22 @@ def install(agent_args=None, *, all_=False, detect=False, scope="user", project_
     for key in agents:
         agent = AGENTS[key]
         print(f"{key}: {agent.label}")
+        target = target_dir(agent, scope, pdir)
         if plugin and agent.plugin and shutil.which(agent.plugin):
             failed = install_plugin(agent, scope, dry)
             code |= failed
-            hint = {"claude": "/dh:manager and /dh:<skill>", "codex": "$dh:manager and $dh:<skill>", "omp": "/skill:manager"}[agent.plugin]
-            print(f"  -> {'NOT installed (see above)' if failed else 'enabled as ' + hint}")
+            gone = 0 if target in done else prune_stale(agent, scope, pdir, dry)   # copies of earlier versions (dh-<skill>) next to the plugin
+            done.add(target)
+            hint = {"claude": "/dh:data-harness", "codex": "$dh:data-harness", "omp": "/skill:data-harness"}[agent.plugin]
+            print(f"  -> {'NOT installed (see above)' if failed else 'enabled as ' + hint}" + (f"; {gone} stale skill dir(s) removed" if gone else ""))
             continue
-        target = target_dir(agent, scope, pdir)
         if target in done:
             print(f"  {target} already handled by another selected harness")
             continue
         done.add(target)
         n = install_skills(agent, scope, pdir, names, dry)
         gone = prune_stale(agent, scope, pdir, dry)
-        print(f"  -> {n} skill(s) in {target}" + (f", {gone} stale removed" if gone else "") + f"; start with `{PREFIX}-{ROUTER}`, others as {PREFIX}-<skill>")
+        print(f"  -> {n} skill(s) in {target}" + (f", {gone} stale removed" if gone else "") + f"; start with `{ROUTER}`")
     return code
 
 

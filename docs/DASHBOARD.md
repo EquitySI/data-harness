@@ -13,7 +13,7 @@ The terminal UI (`dh tui`, [TUI.md](TUI.md)) is another client of the same layer
 dh web                    # http://localhost:9876   - starts the API and the Next.js dashboard, Ctrl+C stops both
 make web                  # the same (uv run dh web);   make web-dev = Next.js dev server with hot reload
 make up                   # the same stack in Docker; docker compose exec dh dh watch / dh update for the CLI inside; make down
-make up-traefik           # the same in Docker behind Traefik: http://dh.vietquant.local (below); make down-traefik
+make up-traefik           # the same in Docker behind Traefik: http://dh.equitysi.local (below; host overridable with DH_TRAEFIK_HOST); make down-traefik
 ```
 `dh web` needs node >= 22. On the first run (and when `web/` changed) it installs the dependencies and builds the dashboard, then starts it.
 
@@ -36,21 +36,31 @@ The command line wins over the environment, the environment over the defaults. A
 - The lake is **never inside the image**. `docker-compose.yml` mounts `~/.cache/equitysi-dh` read-write at `/home/dh/.cache/equitysi-dh` and runs as your user
   (`UID`/`GID`, default 1000) so files stay writable from the host. Run `make install` (or `dh restore`) on the host first, so there is data to show.
 
-## Traefik: `http://dh.vietquant.local`
+## Traefik: `http://dh.equitysi.local`
 `compose.traefik.yaml` is an override of `docker-compose.yml` that puts the container on the external Docker network `traefik-network` and gives Traefik its labels:
 
 | label | value |
 |---|---|
-| `traefik.http.routers.dh.rule` | ``Host(`dh.vietquant.local`)`` |
-| `traefik.http.routers.dh.entrypoints` | `web` (port 80) |
+| `traefik.http.routers.dh.rule` | ``Host(`${DH_TRAEFIK_HOST:-dh.equitysi.local}`)`` |
+| `traefik.http.routers.dh.entrypoints` | `${DH_TRAEFIK_ENTRYPOINT:-web}` (port 80) |
 | `traefik.http.services.dh.loadbalancer.server.port` | `${DH_PORT:-9876}` (the container port) |
-| `traefik.docker.network` | `traefik-network` |
+| `traefik.docker.network` | `${DH_TRAEFIK_NETWORK:-traefik-network}` |
+
+Three environment variables change those values without editing any file (`DH_HOST` is unrelated: it stays the address the container binds to, `0.0.0.0`):
+
+| variable | default | meaning |
+|---|---|---|
+| `DH_TRAEFIK_HOST` | `dh.equitysi.local` | the host Traefik routes to the dashboard |
+| `DH_TRAEFIK_ENTRYPOINT` | `web` | the Traefik entrypoint of the router |
+| `DH_TRAEFIK_NETWORK` | `traefik-network` | the external Docker network shared with Traefik |
+
+Example: `DH_TRAEFIK_HOST=dh.example.local make up-traefik` (then use `dh.example.local` in `/etc/hosts` and in the `curl` below).
 
 ```bash
 docker network create traefik-network          # once; Traefik (docker provider, entrypoint `web`) must be attached to it
-echo "127.0.0.1 dh.vietquant.local" | sudo tee -a /etc/hosts      # a local name needs a hosts entry (or your local DNS)
+echo "127.0.0.1 dh.equitysi.local" | sudo tee -a /etc/hosts      # a local name needs a hosts entry (or your local DNS)
 make up-traefik                                # docker compose -f docker-compose.yml -f compose.traefik.yaml up -d --build   (stops with a message if the network is missing)
-curl -H 'Host: dh.vietquant.local' http://127.0.0.1/api/healthz    # {"ok":true,"data":{"status":"ok","api":true}}
+curl -H 'Host: dh.equitysi.local' http://127.0.0.1/api/healthz    # {"ok":true,"data":{"status":"ok","api":true}}
 make down-traefik
 docker compose -f docker-compose.yml -f compose.traefik.yaml config   # what compose will run
 ```

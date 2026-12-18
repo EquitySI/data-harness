@@ -26,7 +26,7 @@ Nothing to configure: the data path is fixed. Variables exist only for sources w
 | **terminal** | `dh find "brent crude"`, `dh describe free_float`, `dh get future_ohlcv_1d --symbols CL=F --start 2024-01-01 --out wti.csv`, `dh sql "select ..."`, `dh plot CL=F`, `dh tui` |
 | **Python** | `import data_harness as dh; dh.load("equity_ohlcv_1d", market=["us","jp"], symbols=["AAPL"], start="2020-01-01")`, `dh.fundamentals_asof(...)`, `dh.sql(...)` |
 | **Parquet** | DuckDB / Polars over `~/.cache/equitysi-dh/data/<domain>/<table>/**/*.parquet` (hive partitioned, see `/dh:load`) |
-| **browser** | `dh web` -> http://localhost:9876 (needs node >= 22); `make up` = Docker; `make up-traefik` = http://dh.vietquant.local ([docs/DASHBOARD.md](docs/DASHBOARD.md)) |
+| **browser** | `dh web` -> http://localhost:9876 (needs node >= 22); `make up` = Docker; `make up-traefik` = http://dh.equitysi.local, host overridable: `DH_TRAEFIK_HOST=dh.example.local make up-traefik` ([docs/DASHBOARD.md](docs/DASHBOARD.md)) |
 
 **Fast CLI.** `dh` imports only the standard library until a command needs data (`dh --help` 0.6-2.1 s -> ~0.07 s). The read commands (`list describe find sample get profile sql watch markets instruments macro api doctor stats`)
 go to a warm local daemon that starts itself after the first one and exits after 30 idle minutes: `dh list` 0.6-2.5 s -> ~0.05 s. `DH_NO_DAEMON=1` runs everything in-process; any failure falls back to that. Design and measurements: [docs/CLI_AND_DAEMON.md](docs/CLI_AND_DAEMON.md).
@@ -117,7 +117,7 @@ prices are vendor data (Yahoo), index constituents are current members, so cross
 |---|---|
 | 19 skills, how each harness calls them, the PDF Tesseract -> anymd -> Vision loop | [docs/SKILLS.md](docs/SKILLS.md) |
 | every CLI command, lazy imports, `dh daemon`, `DH_NO_DAEMON`, measured timings | [docs/CLI_AND_DAEMON.md](docs/CLI_AND_DAEMON.md) |
-| dashboard, JSON API, Docker, Traefik (`dh.vietquant.local`) | [docs/DASHBOARD.md](docs/DASHBOARD.md) |
+| dashboard, JSON API, Docker, Traefik (`dh.equitysi.local`) | [docs/DASHBOARD.md](docs/DASHBOARD.md) |
 | consuming from other projects (hypo-harness, Python, CLI, Parquet) | [docs/USING_FROM_PROJECTS.md](docs/USING_FROM_PROJECTS.md) |
 | updating the data, terminal UI, snapshot in git | [docs/UPDATING.md](docs/UPDATING.md), [docs/TUI.md](docs/TUI.md), [docs/SNAPSHOT.md](docs/SNAPSHOT.md) |
 | coverage per table, what was wrong and repaired | [docs/COVERAGE.md](docs/COVERAGE.md), [docs/DATA_QUALITY_LOG.md](docs/DATA_QUALITY_LOG.md) |

@@ -24,11 +24,11 @@ make uninstall            # remove skills, plugins, the data lake and the comman
 dh web                    # web server: Next.js dashboard (+ the API it calls) on $DH_HOST:$DH_PORT, default 0.0.0.0:9876; needs node >= 22; `make web` = same
 dh tui                    # terminal UI (no configuration); `make tui` = same
 make up                   # the same dashboard + dh CLI in Docker on http://localhost:9876 (make down)
-make up-traefik           # the same behind Traefik on http://dh.vietquant.local (compose.traefik.yaml, external network traefik-network; make down-traefik); health: /api/healthz
+make up-traefik           # the same behind Traefik on http://dh.equitysi.local (compose.traefik.yaml, external network traefik-network; make down-traefik); host override: DH_TRAEFIK_HOST=dh.example.local make up-traefik; health: /api/healthz
 ```
 PDF reading needs `pdftoppm` (poppler-utils), `tesseract` (+ `osd` data) and `anymd` (PATH or `~/.bun/bin/anymd`); `qpdf` is optional.
 Environment variables exist only for data sources that need an account: `DH_FRED_API_KEY` (optional), `DH_SEC_CONTACT` (optional
-courtesy contact for SEC), and `DH_HOST` / `DH_PORT` for where `dh web` listens (default 0.0.0.0:9876), and `DH_READONLY=1` to stop the dashboard from starting updates, and for the CLI daemon `DH_NO_DAEMON=1` (run everything in-process) and `DH_DAEMON_IDLE_SECS` (default 1800). Nothing else is configurable; the data path is fixed.
+courtesy contact for SEC), and `DH_HOST` / `DH_PORT` for where `dh web` listens (default 0.0.0.0:9876), `DH_TRAEFIK_HOST` / `DH_TRAEFIK_NETWORK` / `DH_TRAEFIK_ENTRYPOINT` for `make up-traefik` (default `dh.equitysi.local` / `traefik-network` / `web`), and `DH_READONLY=1` to stop the dashboard from starting updates, and for the CLI daemon `DH_NO_DAEMON=1` (run everything in-process) and `DH_DAEMON_IDLE_SECS` (default 1800). Nothing else is configurable; the data path is fixed.
 
 ## Non-negotiables
 1. **Real data only.** No synthetic rows, interpolation or zero-fill; gaps are `null`. If no free real source exists, don't create the table.

@@ -66,7 +66,7 @@ See [SNAPSHOT.md](SNAPSHOT.md).
 
 ## 5. Docker and Traefik
 `make up` serves the dashboard and the CLI from one container on http://localhost:9876, reading the host's `~/.cache/equitysi-dh`
-(`docker compose exec dh dh update` downloads into it). `make up-traefik` serves the same behind Traefik at http://dh.vietquant.local. See [DASHBOARD.md](DASHBOARD.md).
+(`docker compose exec dh dh update` downloads into it). `make up-traefik` serves the same behind Traefik at http://dh.equitysi.local (override the host with `DH_TRAEFIK_HOST`, e.g. `DH_TRAEFIK_HOST=dh.example.local make up-traefik`). See [DASHBOARD.md](DASHBOARD.md).
 
 ## 6. In scripts and CI
 `DH_NO_DAEMON=1` runs every command in-process (no background process is started or used); without it the first read command starts a daemon that exits after `DH_DAEMON_IDLE_SECS` (default 1800) of silence, and a daemon that cannot start or answer never changes a result: the command runs cold.

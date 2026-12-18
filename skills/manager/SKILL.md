@@ -76,7 +76,7 @@ dh daemon status                 # the read commands (list, describe, find, sql,
 dh tui                           # terminal UI = the web dashboard: datasets, filter / statistics / schema / SQL per dataset, update (keys 1-2, Enter opens a dataset, u updates)
 dh web                           # web server: the Next.js dashboard and its API on $DH_HOST:$DH_PORT, default 0.0.0.0:9876
 ```
-A web dashboard (Next.js, in `web/`) shows the same: `dh web` starts it on http://localhost:9876 (needs node >= 22; set `DH_PORT` / `DH_HOST` to change where it listens), or `make up` runs it in Docker (`make up-traefik` behind Traefik at http://dh.vietquant.local).
+A web dashboard (Next.js, in `web/`) shows the same: `dh web` starts it on http://localhost:9876 (needs node >= 22; set `DH_PORT` / `DH_HOST` to change where it listens), or `make up` runs it in Docker (`make up-traefik` behind Traefik at http://dh.equitysi.local; `DH_TRAEFIK_HOST=dh.example.local make up-traefik` changes the host).
 It is a client of the CLI/API only; it never reads the Parquet files itself and never writes.
 
 ## Trust

@@ -8,7 +8,8 @@
 #   make restore               unpack snapshot/ over the lake (FORCE=1 to overwrite existing data)
 #   make uninstall             remove skills, plugins, the data lake and the command
 #   make up                    web dashboard + CLI in Docker on http://localhost:9876 (reads the lake in ~/.cache/equitysi-dh);  make down
-#   make up-traefik            the same behind Traefik on http://dh.vietquant.local (compose.traefik.yaml; needs the external docker network `traefik-network`);  make down-traefik
+#   make up-traefik            the same behind Traefik on http://dh.equitysi.local (compose.traefik.yaml; needs the external docker network `traefik-network`);  make down-traefik
+#                              override: DH_TRAEFIK_HOST=dh.example.local make up-traefik   (also DH_TRAEFIK_NETWORK, DH_TRAEFIK_ENTRYPOINT)
 #   make web                   dashboard from source = `dh web` (needs node >= 22): http://localhost:9876;  DH_PORT / DH_HOST change it
 #   make web-dev               the same with the Next.js dev server (hot reload)
 #   make tui                   terminal UI (dh tui)
@@ -69,9 +70,9 @@ down:
 TRAEFIK := docker compose -f docker-compose.yml -f compose.traefik.yaml
 
 up-traefik:
-	@docker network inspect traefik-network >/dev/null 2>&1 || { echo "docker network 'traefik-network' not found: start Traefik on it first (docker network create traefik-network)"; exit 1; }
+	@n=$${DH_TRAEFIK_NETWORK:-traefik-network}; docker network inspect "$$n" >/dev/null 2>&1 || { echo "docker network '$$n' not found: start Traefik on it first (docker network create $$n)"; exit 1; }
 	$(TRAEFIK) up -d --build
-	@echo; echo "dashboard: http://dh.vietquant.local   (127.0.0.1 dh.vietquant.local in /etc/hosts)   |   also http://localhost:$${DH_PORT:-9876}"
+	@echo; echo "dashboard: http://$${DH_TRAEFIK_HOST:-dh.equitysi.local}   (127.0.0.1 $${DH_TRAEFIK_HOST:-dh.equitysi.local} in /etc/hosts)   |   also http://localhost:$${DH_PORT:-9876}"
 
 down-traefik:
 	$(TRAEFIK) down

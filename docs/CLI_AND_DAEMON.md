@@ -1,0 +1,96 @@
+# The `dh` command: reference, lazy imports and the warm daemon
+
+`dh` is the command line of data-harness. Two things make it fast: **it imports nothing heavy until a command needs it** (layer 1), and **the read commands are answered by a warm local daemon** (layer 2). Both are invisible: same output, same exit codes, same flags;
+if the daemon is missing or breaks, the command simply runs in the process like before.
+
+## Timings (measured)
+Wall-clock milliseconds per call, `dh` started from a shell, real lake (51 tables, 180 M rows), 15 runs per cell, the three variants interleaved so they see the same machine load. *Before* = `main` at `1459c8a`; *cold* = this change with `DH_NO_DAEMON=1`; *warm* = through the running daemon.
+Measured on `kim-pc` (16 cores) **while the machine was heavily loaded by other jobs (load average 50)**, so every number is pessimistic; the CPU column (user + sys) is the load-independent one.
+
+| command | before (median / min) | cold, this change (median / min) | warm daemon (median / min) | CPU before -> cold -> warm (median) |
+|---|---|---|---|---|
+| `dh --help` | 577 / 237 | **73 / 45** | - (never needs it) | 568 -> 73 -> - |
+| `dh list` | 638 / 366 | 517 / 275 | **58 / 34** | 634 -> 522 -> 47 |
+| `dh api overview` | 1533 / 1217 | 1584 / 1135 | **97 / 52** | 2662 -> 2661 -> 51 |
+
+An unloaded run of the same commands before the change gave `dh --help` 1.25 s, `dh list` 1.46 s, `dh api overview` 3.8 s (medians of 5); the issue's baseline on a quiet machine was 2.09 s / 2.49 s for `--help` / `list`. After: `dh --help` ~0.07 s, warm `dh list` ~0.045 s, warm `dh api overview` ~0.075 s.
+Reading the table: layer 1 removes the import cost from `--help` (and from every cold command that does not need polars); layer 2 removes the rest from the read commands. A *cold* `dh list` still imports polars and yaml and a cold `dh api overview` still scans the lake, which is why the daemon exists; the first read command after an idle period (or with `DH_NO_DAEMON=1`) pays that once more.
+The warm numbers include Python's own start-up (~25 ms) and the socket round trip (~1 ms); the daemon's share is a few milliseconds.
+
+## Command reference
+Everything is `dh <command> [options]`; `dh <command> --help` lists every option. **Daemon** = answered by the warm daemon when one is running (and started by the first such command); **in-process** = always runs in the `dh` process.
+
+| command | what it does | runs |
+|---|---|---|
+| `dh` / `dh overview` | what is in the lake, how fresh, where to go next | daemon |
+| `dh doctor` / `dh status` | is it installed, where is the data, which skills are in which agent, snapshot, row counts | daemon |
+| `dh list [--domain D]` | tables with rows, partitions, date range | daemon |
+| `dh describe TABLE` | columns, keys, time semantics, caveats | daemon |
+| `dh find WORDS...` | search tables, macro series, instruments, sectors | daemon |
+| `dh sample TABLE [-n 5] [--market M] [--symbols A,B] [--start D] [--end D]` | first rows | daemon |
+| `dh get TABLE [--market M] [--symbols A,B] [--start D] [--end D] [--filter col=v1,v2] [--where COND] [--sort COL] [--desc] [--limit N] [--out f.csv\|.parquet\|.json] [--json]` | filtered, sorted rows; `--out` is relative to where you ran it | daemon |
+| `dh profile TABLE [--market M] [--column C]` | per-column statistics, distribution of one column | daemon |
+| `dh sql "select ..."` | DuckDB over every table (each id is a view) | daemon |
+| `dh watch` / `dh markets [Q]` / `dh instruments WORDS` / `dh macro WORDS` / `dh plot SYMBOL` | headline levels, coverage by market, tickers, macro series, terminal chart | daemon |
+| `dh api ENDPOINT ['{"k":"v"}']` | the JSON API (`{"ok": true, "data": ...}`); `update_start` / `update_cancel` run in-process | daemon |
+| `dh stats` | rebuild `stats.json` (row counts, coverage) | daemon |
+| `dh update [DATASET\|SKILL ...] [--only vn,yahoo] [--full] [--plan\|--list\|--detach\|--follow\|--status\|--cancel\|--json]` (`dh refresh` = same) | download the latest data with a progress bar ([UPDATING.md](UPDATING.md)) | in-process |
+| `dh validate [TABLE...] [--strict]` | the quality gate (writes `validate.json`) | in-process |
+| `dh coverage [--write]` / `dh skills generate\|list` / `dh agents` | coverage report, regenerate skill files, supported harnesses | in-process |
+| `dh install [--agent a,b\|--detected\|--all] [--no-data] [--no-plugin] [--dry-run]` / `dh uninstall [--yes] [--keep-data]` | skills into every harness (+ data); idempotent | in-process |
+| `dh snapshot [--info]` / `dh restore [--force]` | pack / unpack the lake in `snapshot/` ([SNAPSHOT.md](SNAPSHOT.md)) | in-process |
+| `dh ingest-staged TABLE FILE [--raw-unit U] [--tz TZ] [--dry-run]` | normalize and ingest staged JSONL / CSV / Parquet through the schema gate | in-process |
+| `dh pdf-prep FILE.pdf ...` / `dh pdf-check MD.jsonl VISION.jsonl ...` | PDF rotation + DPI + anymd Markdown; Markdown-vs-Vision cross-check ([SKILLS.md](SKILLS.md)) | in-process |
+| `dh web [--api] [--dev]` / `dh tui` | dashboard + API ([DASHBOARD.md](DASHBOARD.md)) / terminal UI ([TUI.md](TUI.md)) | in-process |
+| `dh daemon start\|stop\|status\|run` | manage the daemon | in-process |
+| `dh --version`, `dh --help` | | in-process (stdlib only) |
+
+Bypass list (always in-process, the daemon refuses them too): `tui web update refresh restore snapshot install uninstall pdf-prep pdf-check ingest-staged daemon`, and every command not in the "daemon" rows above (`validate`, `coverage`, `skills`, `agents`) - long-running, interactive or writing.
+
+## Environment variables
+| variable | default | meaning |
+|---|---|---|
+| `DH_NO_DAEMON` | unset | `1` (anything but empty / `0` / `false` / `no` / `off`): never start or use the daemon; every command runs in-process. Use it in CI, containers (the Docker image sets it) and when you want no background process. |
+| `DH_DAEMON_IDLE_SECS` | `1800` | seconds without a request after which the daemon exits (read when it starts; a number > 0, anything else means the default) |
+| `DH_HOST`, `DH_PORT`, `DH_READONLY` | `0.0.0.0`, `9876`, off | `dh web` ([DASHBOARD.md](DASHBOARD.md)) |
+| `DH_FRED_API_KEY`, `DH_SEC_CONTACT` | optional | data sources that want an account / courtesy contact |
+
+## Layer 1: lazy imports
+Before, `import data_harness` imported polars, duckdb, pyarrow, yaml, the PDF and normalisation modules and more - about 1.2 s - for every call, even `dh --help`. Now:
+- `data_harness/__init__.py` exposes the public names (`load`, `scan`, `sql`, `describe`, `find`, `asof_join`, ...) through PEP 562 `__getattr__`: the module that defines a name is imported when the name is first used. `data_harness.store` and other submodules still work as attributes.
+- `cli.py` imports only `argparse` and `sys` at the top. `polars`, `catalog`, `store`, `explore`, `install`, `updater`, ... are imported inside the branch of the command that needs them. Parsing `argv`, `--help`, `--version` and handing a command to the daemon use the standard library only
+  (`tests/test_daemon.py` runs them in a subprocess and fails if `polars`, `duckdb`, `pyarrow`, `yaml`, `rich`, `textual` or `pandas` show up in `sys.modules`).
+- `cli.main()` is the entry point (`dh`); `cli.run(argv)` runs one command in-process (what the daemon and the cold path call). `main(argv)` with an explicit argument list - tests, other Python code - never uses the daemon.
+
+## Layer 2: `dh daemon`
+```
+dh list ──► cli.main ──► daemon.try_client (stdlib) ──{"op":"run","argv":["list"],"cwd":...,"env":{...},"tty":true}──► ~/.cache/equitysi-dh/run/dh.sock
+                                  │ no socket / refused / garbage / stale: run cold, and start a daemon in the background          │
+                                  ▼                                                                                                  ▼
+                        cli.run(argv) in this process                          daemon: warm polars + duckdb + parsed catalog + 51 DuckDB views, cli.run(argv)
+                                                                                 ◄──{"code":0,"stdout":"...","stderr":"..."}── printed by the client, same exit code
+```
+- **Where**: Unix domain socket `~/.cache/equitysi-dh/run/dh.sock` (mode `0600`) in a `0700` directory, pid file `dh.pid` (locked for the life of the daemon: it is the "already running" check), log `dh.log`. The server also checks the peer's uid (`SO_PEERCRED`); the client refuses a socket or directory that is not its own. Nothing listens on the network.
+- **Protocol**: one JSON object per line each way. Request `{"op": "run", "argv", "cwd", "env", "tty"}` (`env` = `DH_*`, `PATH`, `COLUMNS`, `LANG`, ... only), `{"op": "status"}`, `{"op": "stop"}`; response `{"ok": true, "code", "stdout", "stderr"}`, or `{"ok": true, "bypass": true}` / `{"stale": true}` meaning "run it yourself".
+  The daemon applies the client's `cwd` and environment for the duration of the request, captures stdout / stderr (`isatty()` answers like the client's terminal, `COLUMNS` is passed) and restores everything afterwards. Requests are served one at a time.
+- **Start**: the first read command finds no socket, starts `dh daemon run` detached (own session, output to `dh.log`) and **runs itself cold**, so it is no slower than before; the daemon needs ~1-2 s to warm up, and the next command is warm. A daemon is not started again within 30 s of the last start attempt (it may still be warming, or may have failed). `dh daemon start` starts it explicitly and waits until it answers; `make daemon` does the same.
+- **Warm state**: polars, duckdb, pyarrow and yaml imported; every table spec parsed; one DuckDB connection with a view per table that has data, so `dh sql` and every endpoint of `dh api` skip the ~50 `CREATE VIEW` statements a cold run executes.
+- **Invalidation**: before each request the daemon compares a fingerprint of `stats.json`, `catalog/**/*.yaml` and the table folders; when it changed (a `dh update`, `dh stats`, an edited spec) it drops the DuckDB connection and every `lru_cache` of the package and rebuilds lazily. Views are globs over the Parquet files, so new rows are visible without a rebuild.
+  When the *code* of `data_harness` changes (upgrade, `git pull`, an edit) the daemon answers `stale`, the client runs that command cold and the daemon exits; the next command starts a fresh one.
+- **Idle exit**: after `DH_DAEMON_IDLE_SECS` (default 1800) without a request it removes its socket and pid file and exits. `dh daemon stop` (or `SIGTERM`) does the same at once.
+- **Fallback**: a missing / dead / foreign socket, a connection that is cut, a malformed answer, a daemon that cannot start, `AF_UNIX` missing (Windows): the client returns to the cold path. Commands the daemon answers are read-only (or idempotent, `dh stats`), so a retry cold is safe. `DH_NO_DAEMON=1` skips all of it.
+- **One at a time**: a long query holds the daemon; other clients wait in the socket backlog. For heavy parallel use run `DH_NO_DAEMON=1` or use `dh web` (its API server is threaded).
+
+```bash
+dh daemon status      # running, pid 4242, up 310s, 17 request(s), exits after 1800s idle (1490s left)   (exit 1 when not running)
+dh daemon stop        # stopped
+dh daemon start       # explicit start; also `make daemon`
+dh daemon run         # foreground, for a service manager (systemd --user, launchd, a terminal tab)
+```
+Difference to a cold run: an uncaught Python error prints a traceback that names the daemon's frames (same message, same exit code 1). Otherwise `tests/test_daemon.py` compares warm and cold stdout, stderr and exit code command by command.
+
+## Run the measurement yourself
+```bash
+for i in 1 2 3 4 5; do /usr/bin/time -f "%e s" env DH_NO_DAEMON=1 dh list >/dev/null; done      # cold
+dh daemon start; for i in 1 2 3 4 5; do /usr/bin/time -f "%e s" dh list >/dev/null; done; dh daemon stop   # warm
+```

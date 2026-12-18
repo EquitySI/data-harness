@@ -95,3 +95,33 @@ def test_series_rows_compare_and_sql():
 def test_every_market_code_is_iso_like():
     bad = [m["market"] for m in api.call("markets")["data"] if m["market"] in {"false", "true", "none", "null"}]
     assert not bad
+
+
+# ---- /api/healthz (Docker and Traefik healthchecks)
+def test_healthz_is_the_cheapest_endpoint_and_touches_no_data(monkeypatch):
+    monkeypatch.setattr(api, "_has_data", lambda: pytest.fail("healthz must not look at the lake"))
+    assert api.call("healthz") == {"ok": True, "data": {"status": "ok"}}
+    assert "healthz" in api.ENDPOINTS and "healthz" not in api.ACTIONS
+
+
+def test_healthz_over_http_with_and_without_the_api_prefix():
+    import threading
+    import urllib.request
+
+    srv = api.make_server("127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        for path in ("healthz", "api/healthz"):
+            with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/{path}", timeout=10) as r:
+                assert r.status == 200 and json.load(r) == {"ok": True, "data": {"status": "ok"}}
+    finally:
+        srv.shutdown()
+
+
+def test_web_app_exposes_healthz():
+    from data_harness.paths import ROOT
+
+    route = (ROOT / "web" / "src" / "app" / "api" / "healthz" / "route.ts").read_text()
+    assert "/healthz" in route and "503" in route
+    assert '"healthz"' in (ROOT / "web" / "src" / "lib" / "server.ts").read_text()
+    assert "/api/healthz" in (ROOT / "Dockerfile").read_text()

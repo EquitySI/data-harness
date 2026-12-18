@@ -1,0 +1,28 @@
+# data-harness behind Traefik: http://dh.vietquant.local  (add `127.0.0.1 dh.vietquant.local` to /etc/hosts for a local Traefik)
+#
+#   make up-traefik          = docker compose -f docker-compose.yml -f compose.traefik.yaml up -d --build
+#   make down-traefik
+#
+# Needs a running Traefik on the external Docker network `traefik-network` (docker network create traefik-network) with an entrypoint named `web` (port 80).
+# The container still publishes ${DH_PORT:-9876} like docker-compose.yml, so http://localhost:9876 keeps working; Traefik reaches it on the container port.
+services:
+  dh:
+    networks:
+      - default
+      - traefik-network
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: traefik-network
+      traefik.http.routers.dh.rule: Host(`dh.vietquant.local`)
+      traefik.http.routers.dh.entrypoints: web
+      traefik.http.services.dh.loadbalancer.server.port: "${DH_PORT:-9876}"
+    healthcheck:   # /api/healthz: the dashboard is up and the JSON API answers; reads no data
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.DH_PORT||9876)+'/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+networks:
+  traefik-network:
+    external: true

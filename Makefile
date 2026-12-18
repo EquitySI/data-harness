@@ -8,9 +8,11 @@
 #   make restore               unpack snapshot/ over the lake (FORCE=1 to overwrite existing data)
 #   make uninstall             remove skills, plugins, the data lake and the command
 #   make up                    web dashboard + CLI in Docker on http://localhost:9876 (reads the lake in ~/.cache/equitysi-dh);  make down
+#   make up-traefik            the same behind Traefik on http://dh.vietquant.local (compose.traefik.yaml; needs the external docker network `traefik-network`);  make down-traefik
 #   make web                   dashboard from source = `dh web` (needs node >= 22): http://localhost:9876;  DH_PORT / DH_HOST change it
 #   make web-dev               the same with the Next.js dev server (hot reload)
 #   make tui                   terminal UI (dh tui)
+#   make daemon                start the warm CLI daemon (dh daemon start; it also starts itself after the first read command, DH_NO_DAEMON=1 turns it off)
 #   make status | test | validate | generate
 #
 # Nothing to configure: data lives in ~/.cache/equitysi-dh. Environment variables exist only for data sources that need an
@@ -20,7 +22,7 @@ BIN   := $(shell uv tool dir --bin 2>/dev/null || echo $(HOME)/.local/bin)
 DH    := $(BIN)/dh
 FLAGS := $(if $(ALL),--all,$(if $(AGENT),--agent $(AGENT),--detected)) $(if $(SKIP_DATA),--no-data) $(if $(NO_PLUGIN),--no-plugin) $(if $(DRY_RUN),--dry-run)
 
-.PHONY: install uninstall update status test validate generate agents up down web web-dev tui snapshot restore
+.PHONY: install uninstall update status test validate generate agents up down up-traefik down-traefik daemon web web-dev tui snapshot restore
 
 install:
 	@command -v uv >/dev/null || { echo "uv is required: https://docs.astral.sh/uv/"; exit 1; }
@@ -63,6 +65,19 @@ up:
 
 down:
 	docker compose down
+
+TRAEFIK := docker compose -f docker-compose.yml -f compose.traefik.yaml
+
+up-traefik:
+	@docker network inspect traefik-network >/dev/null 2>&1 || { echo "docker network 'traefik-network' not found: start Traefik on it first (docker network create traefik-network)"; exit 1; }
+	$(TRAEFIK) up -d --build
+	@echo; echo "dashboard: http://dh.vietquant.local   (127.0.0.1 dh.vietquant.local in /etc/hosts)   |   also http://localhost:$${DH_PORT:-9876}"
+
+down-traefik:
+	$(TRAEFIK) down
+
+daemon:
+	@if [ -x "$(DH)" ]; then $(DH) daemon start; else uv run dh daemon start; fi
 
 web:
 	uv run dh web

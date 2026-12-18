@@ -34,5 +34,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/data_harness"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"catalog" = "data_harness/_catalog"
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/catalog","/README.md", "/pyproject.toml"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

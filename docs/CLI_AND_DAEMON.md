@@ -36,6 +36,7 @@ Everything is `dth <command> [options]`; `dth <command> --help` lists every opti
 | `dth api ENDPOINT ['{"k":"v"}']` | the JSON API (`{"ok": true, "data": ...}`); `update_start` / `update_cancel` run in-process | daemon |
 | `dth stats` | rebuild `stats.json` (row counts, coverage) | daemon |
 | `dth update [DATASET\|SKILL ...] [--only vn,yahoo] [--full] [--plan\|--list\|--detach\|--follow\|--status\|--cancel\|--json]` (`dth refresh` = same) | download the latest data with a progress bar ([UPDATING.md](UPDATING.md)) | in-process |
+| `dth source find WORDS` / `look URL` / `add URL --table NAME` / `list` / `show NAME` / `remove NAME [--data [--yes]]`, each with `[--json]` | find open data, look at an address, make it a table that `dth update NAME` updates ([SOURCES.md](SOURCES.md)) | in-process |
 | `dth validate [TABLE...] [--strict]` | the quality gate (writes `validate.json`) | in-process |
 | `dth coverage [--write]` / `dth skills generate\|list` / `dth agents` | coverage report, regenerate skill files, supported harnesses | in-process |
 | `dth install [--agent a,b\|--detected\|--all] [--no-data] [--no-plugin] [--dry-run]` / `dth uninstall [--yes] [--keep-data]` | skills into every harness (+ data); idempotent | in-process |
@@ -46,7 +47,7 @@ Everything is `dth <command> [options]`; `dth <command> --help` lists every opti
 | `dth daemon start\|stop\|status\|run` | manage the daemon | in-process |
 | `dth --version`, `dth --help` | | in-process (stdlib only) |
 
-Bypass list (always in-process, the daemon refuses them too): `tui web update refresh restore snapshot install uninstall pdf-prep pdf-check ingest-staged daemon doctor status dates`, and every command not in the "daemon" rows above (`validate`, `coverage`, `skills`, `agents`) - long-running, interactive or writing, or with a database address in their environment (`doctor`, `status`, `dates`).
+Bypass list (always in-process, the daemon refuses them too): `tui web update refresh restore snapshot install uninstall pdf-prep pdf-check ingest-staged daemon doctor status dates source`, and every command not in the "daemon" rows above (`validate`, `coverage`, `skills`, `agents`) - long-running, interactive or writing, or with a database address in their environment (`doctor`, `status`, `dates`).
 
 ## Environment variables
 | variable | default | meaning |
@@ -56,6 +57,8 @@ Bypass list (always in-process, the daemon refuses them too): `tui web update re
 | `DTH_HOME` | `~/.lazyquant/dth`, or `~/.cache/equitysi-dh` where an earlier version left a lake | another folder for the lake |
 | `DTH_HOST`, `DTH_PORT`, `DTH_READONLY` | `0.0.0.0`, `9876`, off | `dth web` ([DASHBOARD.md](DASHBOARD.md)) |
 | `DATABASE_BACKEND`, `DATABASE_DIR`, `DATABASE_DSN`, `POSTGRES_*` | SQLite in `~/.lazyquant/db` | the database of the register ([REGISTER.md](REGISTER.md)); the daemon does not use it |
+| `DTH_KEY_<NAME>` | unset | the key of a source that you add with `--key-env DTH_KEY_<NAME>` ([SOURCES.md](SOURCES.md)); not sent to the daemon, no old twin |
+| `DTH_TEST_SOURCE_HOSTS` | unset | for the tests of dth only: `ip:port` of a server that is not public. Do not set it |
 | `DTH_FRED_API_KEY`, `DTH_SEC_CONTACT` | optional | data sources that want an account / courtesy contact |
 
 Each `DTH_*` variable has its old twin `DH_*`, which still works; `DTH_*` wins.

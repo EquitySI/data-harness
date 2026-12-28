@@ -124,6 +124,7 @@ prices are vendor data (Yahoo), index constituents are current members, so cross
 | dashboard, JSON API, Docker, Traefik (`dth.equitysi.local`) | [docs/DASHBOARD.md](docs/DASHBOARD.md) |
 | consuming from other projects (hypo-harness, Python, CLI, Parquet) | [docs/USING_FROM_PROJECTS.md](docs/USING_FROM_PROJECTS.md) |
 | updating the data, terminal UI, snapshot in git | [docs/UPDATING.md](docs/UPDATING.md), [docs/TUI.md](docs/TUI.md), [docs/SNAPSHOT.md](docs/SNAPSHOT.md) |
+| adding open data that dth does not have (`dth source`) | [docs/SOURCES.md](docs/SOURCES.md) |
 | up to which day the data is covered (`dth dates`), SQLite or PostgreSQL for that register | [docs/REGISTER.md](docs/REGISTER.md) |
 | coverage per table, what was wrong and repaired | [docs/COVERAGE.md](docs/COVERAGE.md), [docs/DATA_QUALITY_LOG.md](docs/DATA_QUALITY_LOG.md) |
 | install, check, upgrade, remove | [INSTALL.md](INSTALL.md) |
@@ -133,4 +134,4 @@ prices are vendor data (Yahoo), index constituents are current members, so cross
 ```bash
 dth update && dth validate && dth stats && dth coverage --write && dth skills generate && uv run pytest -q
 ```
-Add instruments in `catalog/universes/*.yaml`; add a source or table per [dth-coding](.agents/skills/dth-coding/SKILL.md) (spec + `sources.yaml` + `dth skills generate` + test). Layout: `catalog/` (specs, sources), `skills/`, `src/dth/`, `web/`, `snapshot/`, `docs/`, `tests/`.
+Data for your own lake: `dth source add` ([docs/SOURCES.md](docs/SOURCES.md)). For everybody: add instruments in `catalog/universes/*.yaml`; add a source or table per [dth-coding](.agents/skills/dth-coding/SKILL.md) (spec + `sources.yaml` + `dth skills generate` + test). Layout: `catalog/` (specs, sources), `skills/`, `src/dth/`, `web/`, `snapshot/`, `docs/`, `tests/`.

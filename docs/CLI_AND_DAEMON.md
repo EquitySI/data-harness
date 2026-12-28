@@ -5,7 +5,7 @@ if the daemon is missing or breaks, the command simply runs in the process like 
 
 ## Timings (measured)
 Wall-clock milliseconds per call, `dth` started from a shell, real lake (51 tables, 180 M rows), 15 runs per cell, the three variants interleaved so they see the same machine load. *Before* = `main` at `1459c8a`; *cold* = this change with `DTH_NO_DAEMON=1`; *warm* = through the running daemon.
-Measured on `kim-pc` (16 cores) **while the machine was heavily loaded by other jobs (load average 50)**, so every number is pessimistic; the CPU column (user + sys) is the load-independent one.
+Measured on a desktop computer with 16 cores **while the machine was heavily loaded by other jobs (load average 50)**, so every number is pessimistic; the CPU column (user + sys) is the load-independent one.
 
 | command | before (median / min) | cold, this change (median / min) | warm daemon (median / min) | CPU before -> cold -> warm (median) |
 |---|---|---|---|---|
@@ -23,7 +23,8 @@ Everything is `dth <command> [options]`; `dth <command> --help` lists every opti
 | command | what it does | runs |
 |---|---|---|
 | `dth` / `dth overview` | what is in the lake, how fresh, where to go next | daemon |
-| `dth doctor` / `dth status` | is it installed, where is the data, which skills are in which agent, snapshot, row counts | daemon |
+| `dth doctor` / `dth status` | is it installed, where is the data, which skills are in which agent, snapshot, row counts; which database holds the register and whether it agrees with the lake (exit 1 when not) | in-process |
+| `dth dates [TABLE...] [--market M] [--json]` / `dth dates --rebuild` | up to which day each table and market is covered, and a version that grows when its data changes / make that register again from the lake ([REGISTER.md](REGISTER.md)) | in-process |
 | `dth list [--domain D]` | tables with rows, partitions, date range | daemon |
 | `dth describe TABLE` | columns, keys, time semantics, caveats | daemon |
 | `dth find WORDS...` | search tables, macro series, instruments, sectors | daemon |
@@ -45,21 +46,25 @@ Everything is `dth <command> [options]`; `dth <command> --help` lists every opti
 | `dth daemon start\|stop\|status\|run` | manage the daemon | in-process |
 | `dth --version`, `dth --help` | | in-process (stdlib only) |
 
-Bypass list (always in-process, the daemon refuses them too): `tui web update refresh restore snapshot install uninstall pdf-prep pdf-check ingest-staged daemon`, and every command not in the "daemon" rows above (`validate`, `coverage`, `skills`, `agents`) - long-running, interactive or writing.
+Bypass list (always in-process, the daemon refuses them too): `tui web update refresh restore snapshot install uninstall pdf-prep pdf-check ingest-staged daemon doctor status dates`, and every command not in the "daemon" rows above (`validate`, `coverage`, `skills`, `agents`) - long-running, interactive or writing, or with a database address in their environment (`doctor`, `status`, `dates`).
 
 ## Environment variables
 | variable | default | meaning |
 |---|---|---|
 | `DTH_NO_DAEMON` | unset | `1` (anything but empty / `0` / `false` / `no` / `off`): never start or use the daemon; every command runs in-process. Use it in CI, containers (the Docker image sets it) and when you want no background process. |
 | `DTH_DAEMON_IDLE_SECS` | `1800` | seconds without a request after which the daemon exits (read when it starts; a number > 0, anything else means the default) |
+| `DTH_HOME` | `~/.lazyquant/dth`, or `~/.cache/equitysi-dh` where an earlier version left a lake | another folder for the lake |
 | `DTH_HOST`, `DTH_PORT`, `DTH_READONLY` | `0.0.0.0`, `9876`, off | `dth web` ([DASHBOARD.md](DASHBOARD.md)) |
+| `DATABASE_BACKEND`, `DATABASE_DIR`, `DATABASE_DSN`, `POSTGRES_*` | SQLite in `~/.lazyquant/db` | the database of the register ([REGISTER.md](REGISTER.md)); the daemon does not use it |
 | `DTH_FRED_API_KEY`, `DTH_SEC_CONTACT` | optional | data sources that want an account / courtesy contact |
+
+Each `DTH_*` variable has its old twin `DH_*`, which still works; `DTH_*` wins.
 
 ## Layer 1: lazy imports
 Before, `import dth` imported polars, duckdb, pyarrow, yaml, the PDF and normalisation modules and more - about 1.2 s - for every call, even `dth --help`. Now:
 - `dth/__init__.py` exposes the public names (`load`, `scan`, `sql`, `describe`, `find`, `asof_join`, ...) through PEP 562 `__getattr__`: the module that defines a name is imported when the name is first used. `dth.store` and other submodules still work as attributes.
 - `cli.py` imports only `argparse` and `sys` at the top. `polars`, `catalog`, `store`, `explore`, `install`, `updater`, ... are imported inside the branch of the command that needs them. Parsing `argv`, `--help`, `--version` and handing a command to the daemon use the standard library only
-  (`tests/test_daemon.py` runs them in a subprocess and fails if `polars`, `duckdb`, `pyarrow`, `yaml`, `rich`, `textual` or `pandas` show up in `sys.modules`).
+  (`tests/test_daemon.py` runs them in a subprocess and fails if `polars`, `duckdb`, `pyarrow`, `yaml`, `rich`, `textual`, `pandas`, `sqlalchemy` or `psycopg` show up in `sys.modules`).
 - `cli.main()` is the entry point (`dth`); `cli.run(argv)` runs one command in-process (what the daemon and the cold path call). `main(argv)` with an explicit argument list - tests, other Python code - never uses the daemon.
 
 ## Layer 2: `dth daemon`

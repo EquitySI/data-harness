@@ -8,13 +8,13 @@ The partition column (``market`` for most tables, ``source`` for text) lives in 
 
 from __future__ import annotations
 
-import shutil
 from datetime import date, datetime
 from pathlib import Path
 from typing import Iterable, Sequence
 
 import polars as pl
 
+from . import staging
 from .paths import DATA_DIR
 from .schema import TableSpec, all_specs
 
@@ -33,8 +33,13 @@ def table_dir(table: str) -> Path:
     return DATA_DIR / spec_of(table).dir_name
 
 
+def lake_files(table: str) -> dict[str, Path]:
+    """Path in the lake -> the file to read. During an update these are its own files where it has written some (see staging.py)."""
+    return staging.overlay(DATA_DIR, spec_of(table).dir_name)
+
+
 def partition_files(table: str) -> list[Path]:
-    return sorted(table_dir(table).rglob("*.parquet"))
+    return list(lake_files(table).values())
 
 
 def partitions(table: str) -> list[str]:
@@ -42,7 +47,7 @@ def partitions(table: str) -> list[str]:
     if not s.partition:
         return []
     prefix = f"{s.partition}="
-    return sorted(p.name[len(prefix):] for p in table_dir(table).glob(f"{prefix}*") if p.is_dir())
+    return sorted(f.parent.name[len(prefix):] for f in partition_files(table) if f.parent.name.startswith(prefix))
 
 
 def _as_list(x) -> list | None:
@@ -111,16 +116,24 @@ def sql(query: str, *, tables: Iterable[str] | None = None):
     import duckdb
 
     con = duckdb.connect()
+    create_views(con, tables)
+    return pl.from_arrow(con.sql(query).to_arrow_table())
+
+
+def create_views(con, tables: Iterable[str] | None = None) -> int:
+    """A view per table that has data. -> how many. A view reads the folder at query time; during an update it lists the files, the update's own included."""
+    n = 0
     for t, s in all_specs().items():
         if tables is not None and t not in tables:
             continue
-        d = DATA_DIR / s.dir_name
-        if not any(d.rglob("*.parquet")):
+        files = partition_files(t)
+        if not files:
             continue
-        con.execute(
-            f"CREATE VIEW {t} AS SELECT * FROM read_parquet('{d}/**/*.parquet', hive_partitioning=true, union_by_name=true)"
-        )
-    return pl.from_arrow(con.sql(query).to_arrow_table())
+        where = [f"{DATA_DIR / s.dir_name}/**/*.parquet"] if staging.current() is None else [str(f) for f in files]
+        quoted = ", ".join("'" + w.replace("'", "''") + "'" for w in where)
+        con.execute(f"CREATE VIEW {t} AS SELECT * FROM read_parquet([{quoted}], hive_partitioning=true, union_by_name=true)")
+        n += 1
+    return n
 
 
 # ---------------------------------------------------------------------------------------------- writing
@@ -146,32 +159,42 @@ def conform(df: pl.DataFrame, spec: TableSpec, *, strict: bool = True) -> pl.Dat
     return df.select(exprs)
 
 
-def write_table(table: str, df: pl.DataFrame, *, mode: str = "upsert", strict: bool = True) -> dict:
+def write_table(table: str, df: pl.DataFrame, *, mode: str = "upsert", strict: bool = True, markets: Iterable[str] | None = None) -> dict:
     """Validate shape, then write one file per partition.
 
     mode='upsert'  : merge into existing partitions by grain, new rows win (default; safe for incremental refresh)
     mode='replace' : the partitions present in ``df`` are overwritten entirely
     mode='replace_all': delete the whole table first, then write
+
+    Inside an update the files are staged and become part of the lake with the rest of it (commit.py); a call outside one is an update of its own.
+    ``markets``: the markets that were collected, when ``df`` also holds rows of others (default: every market in ``df``).
     """
+    if staging.current() is None:
+        from . import commit
+
+        with commit.unit(table):
+            return write_table(table, df, mode=mode, strict=strict, markets=markets)
     s = spec_of(table)
     df = conform(df, s, strict=strict)
     grain = s.grain
     if df.is_empty():
         return {"table": table, "rows": 0, "partitions": []}
     if mode == "replace_all":
-        shutil.rmtree(table_dir(table), ignore_errors=True)
+        for path in lake_files(table):
+            stage(path, None)
     written = []
     groups = df.partition_by(s.partition, as_dict=True) if s.partition else {(None,): df}
     for key, part in groups.items():
         value = key[0] if isinstance(key, tuple) else key
         if s.partition and (value is None or str(value) == ""):
             raise ValueError(f"{table}: null/empty {s.partition} in {part.height} rows")
-        folder = table_dir(table) / (f"{s.partition}={value}" if s.partition else "")
-        path = folder / "part.parquet"
+        folder = f"{s.dir_name}/{s.partition}={value}" if s.partition else s.dir_name
+        path = f"{folder}/part.parquet"
+        old_file = lake_files(table).get(path)
         stored_cols = [c.name for c in s.stored_columns]
         part = part.select(stored_cols) if s.partition else part
-        if mode == "upsert" and path.exists():
-            old = pl.read_parquet(path)
+        if mode == "upsert" and old_file:
+            old = pl.read_parquet(old_file, hive_partitioning=False)
             if s.partition:
                 old = old.with_columns(pl.lit(value).alias(s.partition))
                 part = part.with_columns(pl.lit(value).alias(s.partition))
@@ -183,10 +206,36 @@ def write_table(table: str, df: pl.DataFrame, *, mode: str = "upsert", strict: b
         dupes = part.select(pl.struct([g for g in grain if g != s.partition]).is_duplicated().sum()).item()
         if dupes:
             raise ValueError(f"{table}[{value}]: {dupes} rows share the same grain {grain}")
-        part = part.sort([g for g in grain if g != s.partition], nulls_last=True)
-        folder.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        part.write_parquet(tmp, compression=COMPRESSION, statistics=True, row_group_size=262_144)
-        tmp.replace(path)
+        stage(path, part.sort([g for g in grain if g != s.partition], nulls_last=True))
         written.append((value, part.height))
+    if "market" not in s.names:
+        mark_collected(table, None)
+    else:
+        for m in df["market"].unique() if markets is None else markets:
+            mark_collected(table, m)
     return {"table": table, "rows": sum(n for _, n in written), "partitions": written}
+
+
+def stage(path: str, df: pl.DataFrame | None) -> None:
+    """Replace one file of the lake (None: remove it) when the open update is committed."""
+    unit = staging.current()
+    if unit is None:
+        raise RuntimeError("no update is open")
+    unit.before.setdefault(path, staging.signature(DATA_DIR / path))
+    target = unit.staged_path(path)
+    if df is None:
+        target.unlink(missing_ok=True)
+        unit.files[path] = None
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".tmp")
+    df.write_parquet(tmp, compression=COMPRESSION, statistics=True, row_group_size=262_144)
+    tmp.replace(target)
+    unit.files[path] = target
+
+
+def mark_collected(table: str, market: str | None) -> None:
+    """The open update asked the source for this market and has its answer, also when that answer was "nothing new"."""
+    unit = staging.current()
+    if unit:
+        unit.collected.add((table, market))

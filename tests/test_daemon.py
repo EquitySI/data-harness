@@ -17,7 +17,7 @@ import pytest
 
 from dth import cli, daemon, schema, store
 
-HEAVY = ("polars", "duckdb", "pyarrow", "yaml", "rich", "textual", "pandas")
+HEAVY = ("polars", "duckdb", "pyarrow", "yaml", "rich", "textual", "pandas", "sqlalchemy", "psycopg")
 
 
 @pytest.fixture(autouse=True)
@@ -69,7 +69,7 @@ def test_help_is_fast(tmp_path):
 
 # ---------------------------------------------------------------------------------------------- routing
 def test_only_read_commands_are_offered_to_the_daemon():
-    for cmd in ("list", "describe", "find", "sample", "get", "profile", "sql", "watch", "markets", "instruments", "macro", "api", "doctor", "stats"):
+    for cmd in ("list", "describe", "find", "sample", "get", "profile", "sql", "watch", "markets", "instruments", "macro", "api", "stats"):
         assert daemon.eligible([cmd, "x"]), cmd
     assert daemon.eligible([])                          # bare `dth` = overview
     for cmd in daemon.BYPASS_COMMANDS:

@@ -53,6 +53,30 @@ jobs:
       - run: uv sync --extra dev
       - run: uv run --no-sync pytest -q ${{ matrix.files }}
 
+  postgres:
+    name: tests of the register (PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_USER: lazyquant
+          POSTGRES_PASSWORD: only-for-this-job     # the server lives as long as the job and nothing outside reaches it
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U lazyquant" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      DATABASE_BACKEND: postgres
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PASSWORD: only-for-this-job
+    steps:
+      - *checkout
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --extra dev
+      - run: uv run --no-sync pytest -q tests/test_register.py tests/test_database_settings.py tests/test_dates_cli.py tests/test_commit_rules.py
+
   wheel:
     name: build the wheel
     runs-on: ubuntu-latest

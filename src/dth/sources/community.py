@@ -160,6 +160,8 @@ def fed_communications(since: str = "2016-01-01", have: set[str] | None = None, 
     """FOMC statements/minutes (monetary-policy press releases) and speeches/testimony. `have` = urls already stored (skipped)."""
     press = _fed_json("ne-press.json") or []
     speeches = _fed_json("ne-speeches.json") or []
+    if not press or not speeches:
+        log("    ! federal reserve: a list of its documents could not be read")
     items = [("press_release", p.get("d"), p.get("t"), None, None, p.get("l")) for p in press if p.get("pt") == "Monetary Policy"]
     items += [("speech", s.get("d"), s.get("t"), s.get("s"), s.get("lo"), s.get("l")) for s in speeches]
     parsed = []

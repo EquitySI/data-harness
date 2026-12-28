@@ -300,8 +300,13 @@ def acquire(job_id: str) -> dict | None:
 
 
 def release() -> None:
+    free(os.getpid())
+
+
+def free(pid: int) -> None:
+    """Take the lock away from this process, and from no other."""
     try:
-        if json.loads(LOCK_FILE.read_text()).get("pid") == os.getpid():
+        if json.loads(LOCK_FILE.read_text()).get("pid") == pid:
             LOCK_FILE.unlink(missing_ok=True)
     except (OSError, ValueError):
         pass

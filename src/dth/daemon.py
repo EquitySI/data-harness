@@ -32,13 +32,13 @@ from . import paths
 
 # Commands the daemon may run. Everything else is refused by the server and never offered to it by the client.
 READ_COMMANDS = frozenset({
-    "list", "describe", "find", "sample", "get", "profile", "sql", "watch", "markets", "instruments", "macro", "api", "doctor", "status", "stats",
+    "list", "describe", "find", "sample", "get", "profile", "sql", "watch", "markets", "instruments", "macro", "api", "stats",
     "overview", "plot",
 })
 # `dth api` endpoints that start or stop a process: run in-process like `dth update`.
 API_ACTIONS = frozenset({"update_start", "update_cancel"})
 # Long-running, interactive or writing commands: always in-process (documented list; anything not in READ_COMMANDS behaves this way).
-BYPASS_COMMANDS = ("tui", "web", "update", "refresh", "restore", "snapshot", "install", "uninstall", "pdf-prep", "pdf-check", "ingest-staged", "daemon")
+BYPASS_COMMANDS = ("tui", "web", "update", "refresh", "restore", "snapshot", "install", "uninstall", "pdf-prep", "pdf-check", "ingest-staged", "daemon", "doctor", "status", "dates")
 
 DEFAULT_IDLE_SECS = 1800
 SPAWN_BACKOFF_SECS = 30           # after starting a daemon, do not start another for this long (it may still be warming up, or may have failed)
@@ -276,7 +276,7 @@ def _data_fingerprint() -> tuple:
         out.append((str(f), st.st_mtime_ns, st.st_size))
     try:
         for dom in os.scandir(paths.DATA_DIR):
-            if dom.is_dir():
+            if dom.is_dir() and not dom.name.startswith("."):
                 out.append((dom.path, dom.stat().st_mtime_ns, 0))
                 for tbl in os.scandir(dom.path):
                     if tbl.is_dir():
@@ -322,16 +322,10 @@ class Server:
         if self._con is None:
             import duckdb
 
-            from . import schema, store
+            from . import store
 
             con = duckdb.connect()
-            self._nviews = 0
-            for t, s in schema.all_specs().items():
-                d = store.DATA_DIR / s.dir_name
-                if not any(d.rglob("*.parquet")):
-                    continue
-                con.execute(f"CREATE VIEW {t} AS SELECT * FROM read_parquet('{d}/**/*.parquet', hive_partitioning=true, union_by_name=true)")
-                self._nviews += 1
+            self._nviews = store.create_views(con)
             self._con = con
         return self._con
 

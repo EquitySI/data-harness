@@ -10,3 +10,5 @@ dist/
 .env
 # the data lake lives in ~/.lazyquant/dth (make install), never in the repository
 data/
+.hypothesis/
+states/

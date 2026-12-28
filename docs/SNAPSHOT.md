@@ -19,7 +19,7 @@ dth restore                # unpack it (refuses if the lake already has data)
 dth restore --force        # overwrite the lake with the snapshot
 dth update                 # then bring it from the snapshot date to today
 ```
-`dth restore` verifies every chunk checksum while reading and the sha256 of every restored file, writes to a temporary name and renames, and rebuilds `stats.json`.
+`dth restore` verifies every chunk checksum while reading and the sha256 of every restored file, puts them into the lake all together or not at all, and rebuilds `stats.json` and the [register](REGISTER.md).
 A corrupt or partial clone fails with the name of the bad chunk. The current snapshot restores byte-identical in about 7 seconds.
 
 ## Make a new snapshot (maintainers)

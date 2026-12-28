@@ -42,22 +42,22 @@ def _exists(table: str) -> bool:
     return bool(store.partition_files(table))
 
 
-def purge_incomplete() -> None:
-    """Remove bars dated today (UTC) or later from price tables: they may be partial (the vendor serves forming candles)."""
+PRICE_TABLES = ("equity_ohlcv_1d", "index_ohlcv_1d", "etf_ohlcv_1d", "fx_ohlcv_1d", "future_ohlcv_1d", "crypto_ohlcv_1d", "corporate_actions")
+
+
+def purge_incomplete(tables: list[str]) -> None:
+    """Remove bars dated today (UTC) or later from these price tables: they may be partial (the vendor serves forming candles)."""
     today = datetime.now(timezone.utc).date()
-    for t in ("equity_ohlcv_1d", "index_ohlcv_1d", "etf_ohlcv_1d", "fx_ohlcv_1d", "future_ohlcv_1d", "crypto_ohlcv_1d", "corporate_actions"):
-        for f in store.partition_files(t):
-            df = pl.read_parquet(f)
+    for t in tables:
+        if t not in PRICE_TABLES:
+            continue
+        for path, f in store.lake_files(t).items():
+            df = pl.read_parquet(f, hive_partitioning=False)
             mx = df["date"].max() if "date" in df.columns and df.height else None
             if mx is not None and mx >= today:
                 kept = df.filter(pl.col("date") < today)
-                if kept.is_empty():
-                    f.unlink()
-                    if not any(f.parent.iterdir()):
-                        f.parent.rmdir()
-                else:
-                    kept.write_parquet(f, compression="zstd", statistics=True, row_group_size=262_144)
-                log(f"  purged {df.height - kept.height} incomplete rows from {t}/{f.parent.name}")
+                store.stage(path, None if kept.is_empty() else kept)
+                log(f"  purged {df.height - kept.height} incomplete rows from {path.rsplit('/', 1)[0]}")
 
 
 # ----------------------------------------------------------------------------------------------- helpers
@@ -72,20 +72,36 @@ def _merge_instruments(new: pl.DataFrame) -> None:
     """Upsert instrument rows; new non-null fields win, old values are kept where new is null."""
     spec = store.spec_of("instruments")
     new = store.conform(new, spec, strict=False)
+    collected = new["market"].unique().to_list()
     if _exists("instruments"):
         old = store.load("instruments")
         both = pl.concat([new.with_columns(pl.lit(0).alias("_p")), old.with_columns(pl.lit(1).alias("_p"))]).sort("_p")
         keys = spec.grain
         both = both.group_by(keys, maintain_order=True).agg([pl.col(c).drop_nulls().first() for c in spec.names if c not in keys])
         new = both
-    store.write_table("instruments", new, mode="replace")
+    store.write_table("instruments", new, mode="replace", markets=collected)
 
 
 def _rebuild_gics() -> None:
     inst = store.load("instruments").filter((pl.col("asset_class") == "equity") & (pl.col("market") != "vn") & pl.col("sector").is_not_null())
     cls = inst.select("market", "symbol", pl.lit("gics").alias("scheme"), pl.lit(1, dtype=pl.Int32).alias("level"), pl.col("sector").alias("code"),
                       pl.col("sector").alias("name_en"), pl.lit(None, dtype=pl.String).alias("name_local"))
-    store.write_table("classification", cls, mode="upsert")
+    store.write_table("classification", cls, mode="upsert", markets=())      # derived from the instruments: no source was asked
+
+
+def _collect_new(table: str, market: str, fn) -> pl.DataFrame:
+    """Call a source that leaves out what the lake has. Nothing new, and no line that starts with `!` (how every source reports a failure): the market was collected."""
+    failures: list[str] = []
+
+    def watch(msg: str) -> None:
+        if msg.lstrip().startswith("!"):
+            failures.append(msg)
+        log(msg)
+
+    df = fn(watch)
+    if df.is_empty() and not failures:
+        store.mark_collected(table, market)
+    return df
 
 
 def _write_prices(table: str, bars: pl.DataFrame, market_of: dict[str, str]) -> None:
@@ -609,7 +625,7 @@ def prune_macro_meta() -> None:
     m = store.load("macro_series_meta")
     kept = macro.prettify_names(m.join(have, on="series_id", how="semi"))
     if kept.height != m.height or kept["name"].to_list() != m["name"].to_list():
-        store.write_table("macro_series_meta", kept, mode="replace")
+        store.write_table("macro_series_meta", kept, mode="replace", markets=())
         log(f"  pruned {m.height - kept.height} meta rows without observations")
 
 
@@ -628,7 +644,7 @@ def refresh_filings(full, only) -> None:
 def refresh_central_bank_comms(full, only) -> None:
     if _want(only, "us", "fed"):
         have = set(store.scan("central_bank_comms", market="us", columns=["url"]).collect()["url"]) if _exists("central_bank_comms") and not full else None
-        df = community.fed_communications(have=have, log=log)
+        df = _collect_new("central_bank_comms", "us", lambda watch: community.fed_communications(have=have, log=watch))
         if not df.is_empty():
             r = store.write_table("central_bank_comms", df, mode="upsert")
             log(f"  -> central_bank_comms (us): +{r['rows']:,} documents")
@@ -677,6 +693,7 @@ def refresh_policy_rate_decisions(full, only) -> None:
             res = store.write_table("policy_rate_decisions", pl.DataFrame(rows), mode="upsert")
             log(f"  -> policy_rate_decisions (us): +{res['rows']} new decisions")
         else:
+            store.mark_collected("policy_rate_decisions", "us")
             log("  policy_rate_decisions (us): up to date")
     if _want(only, "global", "bis", "eu", "gb", "jp", "cn", "vn", "ecb", "boe", "boj", "pboc", "sbv"):
         df_gl = global_ext.policy_rate_decisions_bis(log=log)
@@ -724,17 +741,24 @@ def refresh_commodity_fundamentals(full, only) -> None:
         if _exists("commodity_fundamentals"):
             have = set(store.scan("commodity_fundamentals", market="us").filter(pl.col("source") == "usda_wasde")
                        .select("available_at").unique().collect()["available_at"].to_list())
-        _write_job("commodity_fundamentals", derivatives_text.commodity_fundamentals_wasde(skip=None if full else have, log=log))
+        _write_job("commodity_fundamentals", _collect_new("commodity_fundamentals", "us", lambda watch: derivatives_text.commodity_fundamentals_wasde(skip=None if full else have, log=watch)))
+
+
 def refresh_options_summary(full, only): _write_job("options_summary_1d", derivatives_text.options_summary_1d(log=log))
 def refresh_crypto_derivatives(full, only): _write_job("crypto_derivatives_1d", derivatives_text.crypto_derivatives_1d(log=log))
 def refresh_filing_documents(full, only): _write_job("filing_documents", derivatives_text.filing_documents_sec(log=log))
 def refresh_news_articles(full, only): _write_job("news_articles", derivatives_text.news_articles(log=log))
+REPORT_MARKETS = {"fed": "us", "ecb": "eu", "boe": "gb", "boj": "jp"}      # the other sources write market `global`
+
+
 def refresh_research_reports(full, only) -> None:
     # reports already stored are not downloaded again (keeps rows verified through the vision loop); --full re-reads all
     have = None
     if _exists("research_reports") and not full:
         have = set(store.scan("research_reports", columns=["source", "report_id"]).collect().iter_rows())
-    _write_job("research_reports", derivatives_text.research_reports(log=log, only=only, skip=have))
+    for name, fn in derivatives_text.REPORT_SOURCES.items():
+        if _want(only, name):
+            _write_job("research_reports", _collect_new("research_reports", REPORT_MARKETS.get(name, "global"), lambda watch, fn=fn: fn(skip=have, log=watch)))
 
 
 # ------------------------------------------------------------------------------------------- registry
@@ -806,33 +830,45 @@ def resolve_jobs(tables: list[str] | tuple = (), *, all_: bool = False) -> list[
     return [j for j in JOBS if j in wanted]
 
 
+def fed_by(job: str) -> list[str]:
+    """The tables a job writes."""
+    return list(dict.fromkeys([job, *(t for t, jobs in ALIASES.items() if job in jobs)]))
+
+
 def run_jobs(todo: list[str], *, only: list[str] | None = None, full: bool = False) -> list[str]:
-    """Run the jobs one after the other (a failing job is reported and does not stop the rest), then rebuild the stats. -> names of the failed jobs."""
+    """Run the jobs one after the other, then rebuild the stats. -> names of the failed jobs.
+
+    Each job is one update: its tables change together when it is done, and not at all when it fails (a failing job does not stop the rest) or is stopped.
+    """
     import traceback
+
+    from . import commit
 
     tr = progress.active()
     t0 = datetime.now()
     failed: list[str] = []
-    purge_incomplete()
-    for j in todo:
+    with commit.session():
+        for j in todo:
+            if tr:
+                tr.job_start(j)
+            log(f"\n=== refresh {j} {'(full)' if full else '(incremental)'} ===")
+            ok = True
+            try:
+                with commit.unit(j):
+                    purge_incomplete(fed_by(j))
+                    JOBS[j](full, only)
+            except Exception as e:  # keep going: one broken source must not block the rest
+                ok = False
+                failed.append(j)
+                log(traceback.format_exc().rstrip())
+                log(f"!!! {j} failed: {type(e).__name__}: {e}")
+            if tr:
+                tr.job_end(j, ok)
         if tr:
-            tr.job_start(j)
-        log(f"\n=== refresh {j} {'(full)' if full else '(incremental)'} ===")
-        ok = True
-        try:
-            JOBS[j](full, only)
-        except Exception as e:  # keep going: one broken source must not block the rest
-            ok = False
-            failed.append(j)
-            log(traceback.format_exc().rstrip())
-            log(f"!!! {j} failed: {type(e).__name__}: {e}")
+            tr.job_start("stats")
+        build_stats()
         if tr:
-            tr.job_end(j, ok)
-    if tr:
-        tr.job_start("stats")
-    build_stats()
-    if tr:
-        tr.job_end("stats", True)
+            tr.job_end("stats", True)
     log(f"\ndone in {(datetime.now() - t0).seconds}s; catalog/stats.json updated. Next: dth validate")
     return failed
 

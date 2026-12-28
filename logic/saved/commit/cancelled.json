@@ -1,0 +1,1 @@
+[{"event":"begin","run":1},{"event":"close","run":1},{"event":"fail","run":1},{"event":"begin","run":2},{"event":"journal","run":2,"files":["a","b"]},{"event":"commit","run":2,"new":["a","b"]},{"event":"move","run":2,"file":"a"},{"event":"move","run":2,"file":"b"},{"event":"close","run":2}]

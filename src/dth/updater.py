@@ -22,8 +22,11 @@ import time
 from datetime import date
 
 from . import progress
+from .database import DatabaseError
 from .paths import ROOT
+from .staging import LakeBusy
 
+KILL_WAIT = 10                    # seconds a killed update may take to be gone
 NAME = re.compile(r"^[A-Za-z0-9_.\-]+$")
 
 
@@ -195,7 +198,7 @@ def status(job_id: str | None = None) -> dict | None:
 
 
 def cancel(job_id: str | None = None, force: bool = False) -> dict:
-    """Ask the running update to stop (SIGTERM; `force` = SIGKILL). Its files are written atomically, so stopping is safe: finished datasets stay updated."""
+    """Ask the running update to stop (SIGTERM; `force` = SIGKILL). Stopping is safe: finished datasets stay updated, the running one stays as it was."""
     import os
 
     job = progress.read(job_id) if job_id else progress.running()
@@ -206,11 +209,23 @@ def cancel(job_id: str | None = None, force: bool = False) -> dict:
     except (ProcessLookupError, TypeError, ValueError):
         pass
     if force:
+        _settle()
         path = progress.JOBS_DIR / f"{job['id']}.json"
         job.update(state="cancelled", error="killed", finished_at=progress.now_iso())
         path.write_text(json.dumps(job))
-        progress.LOCK_FILE.unlink(missing_ok=True)
+        progress.free(job["pid"])
     return {"cancelled": True, "job": progress.read(job["id"]) or job, "message": "stopping" if not force else "killed"}
+
+
+def _settle() -> None:
+    """Wait until the killed process has let go of the lake, then record its run as failed."""
+    from . import commit
+
+    try:
+        with commit.session(wait=KILL_WAIT):
+            pass
+    except (DatabaseError, LakeBusy, OSError):
+        pass                    # the next update or `dth dates` does it
 
 
 # ---------------------------------------------------------------------------------------------------- command line
@@ -360,3 +375,6 @@ def cli(args) -> int:
     except ValueError as e:
         print(f"dth update: {e}", file=sys.stderr)
         return 2
+    except (DatabaseError, LakeBusy) as e:
+        print(f"dth update: {e}", file=sys.stderr)
+        return 1

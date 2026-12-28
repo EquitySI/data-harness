@@ -1062,9 +1062,3 @@ REPORT_SOURCES = {
     "boe": research_reports_boe,
     "boj": research_reports_boj,
 }
-
-
-def research_reports(log=print, only=None, skip: set | None = None) -> pl.DataFrame:
-    frames = [fn(skip=skip, log=log) for name, fn in REPORT_SOURCES.items() if not only or name in only]
-    frames = [df for df in frames if not df.is_empty()]
-    return pl.concat(frames, how="diagonal_relaxed") if frames else pl.DataFrame()

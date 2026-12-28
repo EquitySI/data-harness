@@ -36,7 +36,7 @@ Everything is `dth <command> [options]`; `dth <command> --help` lists every opti
 | `dth api ENDPOINT ['{"k":"v"}']` | the JSON API (`{"ok": true, "data": ...}`); `update_start` / `update_cancel` run in-process | daemon |
 | `dth stats` | rebuild `stats.json` (row counts, coverage) | daemon |
 | `dth update [DATASET\|SKILL ...] [--only vn,yahoo] [--full] [--plan\|--list\|--detach\|--follow\|--status\|--cancel\|--json]` (`dth refresh` = same) | download the latest data with a progress bar ([UPDATING.md](UPDATING.md)) | in-process |
-| `dth source find WORDS` / `look URL` / `add URL --table NAME` / `list` / `show NAME` / `remove NAME [--data [--yes]]`, each with `[--json]` | find open data, look at an address, make it a table that `dth update NAME` updates ([SOURCES.md](SOURCES.md)) | in-process |
+| `dth source find WORDS` / `look URL` / `add URL --table NAME` / `list` / `show NAME` / `rename NAME NEW_NAME` / `remove NAME [--data [--yes]]`, each with `[--json]` | find open data, look at an address, make it a table that `dth update NAME` updates ([SOURCES.md](SOURCES.md)) | in-process |
 | `dth validate [TABLE...] [--strict]` | the quality gate (writes `validate.json`) | in-process |
 | `dth coverage [--write]` / `dth skills generate\|list` / `dth agents` | coverage report, regenerate skill files, supported harnesses | in-process |
 | `dth install [--agent a,b\|--detected\|--all] [--no-data] [--no-plugin] [--dry-run]` / `dth uninstall [--yes] [--keep-data]` | skills into every harness (+ data); idempotent | in-process |

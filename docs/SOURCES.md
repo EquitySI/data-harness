@@ -8,6 +8,7 @@ dth source find "unemployment rate"                       # World Bank, Eurostat
 dth source look "ADDRESS"                                 # format, columns, types, dates, proposed key and category, licence; stores nothing
 dth source add "ADDRESS" --table NAME [--category macro]  # stores the description and loads the rows
 dth source list | show NAME
+dth source rename NAME NEW_NAME                           # another name, with all its rows
 dth source remove NAME [--data [--yes]]                   # takes the source out; the rows stay unless --data, which asks first
 dth update NAME                                           # as for any other table
 ```
@@ -20,6 +21,15 @@ often. `dth snapshot`, `docs/COVERAGE.md` and the generated skill leave these ta
 The category is one of the domains of dth. dth proposes one from the words in names, title and address, and says why. When it is not sure, `add` wants `--category`.
 
 An address may hold `{start}` and `{end}`, or `{start:%Y%m%d}`. An update then asks from seven days before the last stored day; `--full` asks from `--start` again. Without them each update reads the whole address.
+
+## When an upgrade brings a table with your name
+A newer dth can have a table with the name that you gave to one of yours. Nothing of yours is changed or moved: the table of dth has the name, and yours is read as `user_<name>`. All other tables go on as before.
+`make install`, `dth doctor`, `dth dates`, `dth update` and `dth source list` name both. Until you decide:
+
+- yours is not updated;
+- the table of dth stays empty when both would be the very same file: the same category, and a table without partitions. Its job in `dth update` fails with the same message.
+
+`dth source rename NAME NEW_NAME` settles it and keeps your rows. `dth source remove NAME --data` settles it too, and deletes them.
 
 ## Rules
 | rule | in practice |

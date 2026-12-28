@@ -35,7 +35,7 @@ make install
 ```
 `make install` does three things, and running it again is safe:
 1. the command `dth` (and `dh`, its old name), which runs from this folder: keep the folder;
-2. the skill `dth` in every coding agent it finds. It takes skills from `skills/` only;
+2. the skill `dth` in every coding agent it finds. It takes skills from `skills/` only. Without an agent on the computer the rest is installed all the same; when you have one, `dth install --no-data` places the skill;
 3. the data in `~/.lazyquant/dth`, from the copy in the repository. Was it stopped, run it again: it goes on with what is missing. A lake with other data stays as it is, and so does a table that you added.
 
 | to | run |
@@ -82,6 +82,8 @@ make install
 dth update
 ```
 `make install` refreshes the command and the skill in every agent, and changes no data. `dth update` then loads what is new since the last update; `dth update --plan` first says how long that usually takes.
+
+A table that you added keeps its rows. When the newer version has a table of the same name, `make install` and `dth doctor` name both and the command that settles it ([docs/SOURCES.md](docs/SOURCES.md#when-an-upgrade-brings-a-table-with-your-name)).
 
 **From data-harness.** Run `git remote set-url origin https://github.com/lazyquant-org/dth` first, then the same three commands. The new skill replaces the old one, and only what an older version installed is removed. A lake in `~/.cache/equitysi-dh` is used where it is. `dh`, `import data_harness` and the `DH_*` variables still work.
 

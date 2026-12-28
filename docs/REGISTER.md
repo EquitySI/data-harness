@@ -57,7 +57,7 @@ dth shares these variables with the tools `hph` and `fsh`. Without any of them t
 - SQLite: the DSN, then `DATABASE_DIR`, then the default folder. dth makes the folder with mode 0700 and the file with 0600. It refuses a file with the tables of another tool.
 - PostgreSQL: the database must exist. dth makes the schema `dth` in it and uses no other schema.
 - **Docker:** `docker-compose.yml` passes these variables to the container when they are set in your shell or in `.env`, so that both use one register. `localhost` in a container is the container, not your
-  computer: for a PostgreSQL on the host use a name that both can reach, such as the address of the host in your network. A folder is read inside the container: write `DATABASE_DIR='~/.lazyquant/other'`, which is the
-  mounted folder on both sides. With nothing set, both use the SQLite file in `~/.lazyquant/db`.
+  computer: for a PostgreSQL on the host use a name that both can reach, such as the address of the host in your network. The container mounts the folder in `DATABASE_DIR`, or `~/.lazyquant/db`, so with SQLite
+  both use the same file. The folder has to be there. A SQLite file in `DATABASE_DSN` is not mounted: use `DATABASE_DIR`.
 - No command, log or error shows a password. `dth dates` and `dth doctor` run in your own process, never in the [daemon](CLI_AND_DAEMON.md).
 - `dth uninstall` keeps every database, also one inside the folder of the lake.

@@ -67,13 +67,14 @@ class FakeReply:
 class FakeNet:
     def __init__(self, names: dict[str, list[list[str]]], pages: dict[str, Page | Exception]):
         self.names, self.pages = {h: list(a) for h, a in names.items()}, pages
-        self.clock, self.taken, self.looked, self.asked, self.sent, self.delays = 0.0, 0, [], [], [], {}
+        self.clock, self.taken, self.looked, self.ports, self.asked, self.sent, self.delays = 0.0, 0, [], [], [], [], {}
 
     def lookup(self, host: str, port: int) -> list[str]:
         if host not in self.names:
             raise socket.gaierror
         answers = self.names[host]
         self.looked.append(answers.pop(0) if len(answers) > 1 else answers[0])
+        self.ports.append(port)
         return self.looked[-1]
 
     def get(self, ip, address, headers, seconds):
@@ -130,7 +131,8 @@ HOPS = st.lists(st.tuples(st.sampled_from(["http", "http", "http", "https", "ftp
 
 @every(st.tuples(HOPS, st.tuples(*(st.lists(ANSWERS, min_size=1, max_size=4) for _ in HOSTS)), st.booleans()),
        ([("http", "a.example"), ("http", "127.0.0.1")], ([[PUBLIC]],) * 3, False), ([("http", "a.example")], ([[PUBLIC], [INSIDE]], [[PUBLIC]], [[PUBLIC]]), False),
-       ([("http", "a.example")], ([[INSIDE]], [[PUBLIC]], [[PUBLIC]]), True), ([("https", "a.example"), ("http", "b.example")], ([[PUBLIC]],) * 3, False))
+       ([("http", "a.example")], ([[INSIDE]], [[PUBLIC]], [[PUBLIC]]), True), ([("https", "a.example"), ("http", "b.example")], ([[PUBLIC]],) * 3, False),
+       ([("http", "a.example"), ("https", "b.example")], ([[INSIDE]], [[PUBLIC]], [[PUBLIC]]), True), ([("https", "a.example")], ([[INSIDE]], [[PUBLIC]], [[PUBLIC]]), True))
 def test_src_1_every_request_goes_to_an_address_that_was_checked(hops, answers, test_setting):
     """A chain of redirects; every lookup of a name can have another answer than the one before."""
     urls = [f"{scheme}://{host}/{n}" for n, (scheme, host) in enumerate(hops)]
@@ -138,13 +140,14 @@ def test_src_1_every_request_goes_to_an_address_that_was_checked(hops, answers, 
     net = FakeNet({**dict(zip(HOSTS, answers)), "127.0.0.1": [["127.0.0.1"]], "::ffff:7f00:1": [["::ffff:7f00:1"]]}, pages)
     allowed = frozenset({f"{INSIDE}:80"}) if test_setting else frozenset()
     got, error = outcome(lambda: Visit(net, allowed=allowed).fetch(urls[0]))
-    fine = {PUBLIC, OTHER} | ({INSIDE} if test_setting else set())
+    def fine(ip: str, port: int) -> bool:                                  # the setting of a test opens one address at one port
+        return ip in (PUBLIC, OTHER) or (test_setting and (ip, port) == (INSIDE, 80))
+
     for ip, address, looked in net.asked:
         assert ip in looked and address.scheme in ("http", "https"), f"SRC-1: a request to {ip}, which was not the answer of the last lookup {looked}"
-        assert all(a in fine or (a == INSIDE and test_setting and address.port == 80) for a in looked), f"SRC-1: a request to {address.host}, which is {looked}"
+        assert all(fine(a, address.port) for a in looked), f"SRC-1: a request to {address.host}, which is {looked}"
     downgrade = any(a[0] == "https" and b[0] == "http" for a, b in zip(hops, hops[1:]))
-    bad = downgrade or any(s not in ("http", "https") or h not in HOSTS for s, h in hops) or any(not set(a) <= fine for a in net.looked)
-    bad = bad or (test_setting and any(INSIDE in a for a in net.looked) and any(s == "https" for s, _ in hops))
+    bad = downgrade or any(s not in ("http", "https") or h not in HOSTS for s, h in hops) or any(not fine(a, port) for found, port in zip(net.looked, net.ports) for a in found)
     if not bad:
         assert got and got.body == b"a\n1\n", f"SRC-1: only public addresses, expected an answer, got {error}"
     elif error is None:

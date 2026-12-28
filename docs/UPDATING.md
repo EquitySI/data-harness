@@ -39,6 +39,13 @@ Dataset names: `dth update --list` (24 jobs, in the order they run: prices first
 Exit codes: `0` finished, `1` finished with failed datasets (the others were updated) or failed, also when the register cannot be opened or another process writes to the lake, `2` bad arguments (unknown dataset), `3` another update is running, `130` cancelled.
 A failing source never stops the rest: it is reported (`✗ name`) and listed at the end.
 
+## Tables that you added
+A table from `dth source add` ([SOURCES.md](SOURCES.md)) is a dataset like the others: `dth update NAME`, `dth update` and the domain groups include it. For such a table the update also counts its rows: `12 new, 3 changed, 940 equal`,
+in `--json` as `"rows"` of its job, and a failed one says why in `"error"`. When the source has other columns or types than before, the update stops and the old rows stay.
+
+## Where it runs
+Linux and macOS, and Windows in WSL. Native Windows cannot write to a lake: the file lock that keeps two writers apart is missing there.
+
 ## Progress and percent
 The percent is **an estimate**: each dataset has a weight, its duration in the previous run (kept in `~/.lazyquant/dth/cache/update_timing.json`; built-in guesses the first time,
 roughly 15 minutes for equities), plus a fixed 15 s for the final coverage-stats rebuild. Inside the long downloads (Yahoo batches, exchange lists market by market, SEC company

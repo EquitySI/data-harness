@@ -33,7 +33,10 @@ Each dataset of a `dth update` is one unit: all of its files and its entries in 
 2. One database transaction records the run, the versions and the dates. This is the moment the update counts.
 3. The files move into the lake.
 
+A source that was added with `dth source add` is in the register too, as `user.<table>`. Its table and its address are described there for the lake that wrote last; the dates and versions are kept for each lake.
+
 An update that fails, is cancelled or is killed before step 2 changes no data, no date and no version; its run is recorded as failed, with the reason. After step 2 the next `dth dates` or update moves the remaining files. One process at a time writes to a lake.
+On Windows this needs WSL: the lock that keeps two writers apart does not exist on native Windows, so `dth update`, `dth source add` and `dth restore` do not run there. Reading Parquet files does.
 
 `dth doctor` names the database in use, the last failed runs, and the files that are not as the register knows them, for example after a copy of files by hand. `dth dates --rebuild` repairs that. Several lakes can be in one database: each has its own id in `data/.lake-id`. A copied lake has the same id, so give the copy its own database, or delete that file in the copy.
 
@@ -52,5 +55,8 @@ dth shares these variables with the tools `hph` and `fsh`. Without any of them t
 - `DATABASE_BACKEND` decides. A DSN of the other backend is not used, and `dth doctor` says so.
 - SQLite: the DSN, then `DATABASE_DIR`, then the default folder. dth makes the folder with mode 0700 and the file with 0600. It refuses a file with the tables of another tool.
 - PostgreSQL: the database must exist. dth makes the schema `dth` in it and uses no other schema.
+- **Docker:** `docker-compose.yml` passes these variables to the container when they are set in your shell or in `.env`, so that both use one register. `localhost` in a container is the container, not your
+  computer: for a PostgreSQL on the host use a name that both can reach, such as the address of the host in your network. A folder is read inside the container: write `DATABASE_DIR='~/.lazyquant/other'`, which is the
+  mounted folder on both sides. With nothing set, both use the SQLite file in `~/.lazyquant/db`.
 - No command, log or error shows a password. `dth dates` and `dth doctor` run in your own process, never in the [daemon](CLI_AND_DAEMON.md).
 - `dth uninstall` keeps every database, also one inside the folder of the lake.

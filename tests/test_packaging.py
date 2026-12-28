@@ -118,6 +118,41 @@ def test_dh_list_in_installed_venv(venv, outside):
     assert not (outside / "userhome" / ".lazyquant" / "dth").exists()
 
 
+@pytest.fixture(scope="module")
+def archive(tmp_path_factory):
+    """The source archive of the commit, unpacked, as GitHub gives it to another tool."""
+    top = tmp_path_factory.mktemp("archive")
+    if _run(["git", "-C", REPO, "rev-parse", "HEAD"]).returncode:
+        pytest.skip("not a git checkout")
+    _ok(["git", "-C", REPO, "archive", "--prefix=dth/", "-o", top / "dth.tar", "HEAD"])
+    with tarfile.open(top / "dth.tar") as t:
+        t.extractall(top, filter="data")
+    return top
+
+
+def test_the_source_archive_has_no_data(archive):
+    assert (archive / "dth.tar").stat().st_size < 20_000_000
+    there = {p.name for p in (archive / "dth").iterdir()}
+    assert {"src", "catalog", "skills", "pyproject.toml", "uv.lock"} <= there and "snapshot" not in there
+
+
+def test_the_source_archive_installs_in_an_empty_home(archive):
+    home = archive / "home"
+    home.mkdir()
+    cache = _ok([UV, "cache", "dir"]).stdout.strip()
+    env = {k: v for k, v in os.environ.items() if k in ("LANG", "TERM") or k.startswith("UV_")}
+    env |= {"HOME": str(home), "PATH": f"{home}/.local/bin:/usr/bin:/bin", "UV_CACHE_DIR": cache, "UV_TOOL_DIR": str(home / "tools"), "UV_TOOL_BIN_DIR": str(home / ".local" / "bin"), "DTH_NO_DAEMON": "1"}
+    env.pop("UV_LOCKED", None)
+    _ok([UV, "tool", "install", "--python", sys.executable, archive / "dth"], cwd=home, env=env)
+    shutil.rmtree(archive / "dth")                                    # nothing may be needed from it any more
+    doctor = _run(["dth", "doctor"], cwd=home, env=env)
+    assert doctor.returncode == 1 and "EMPTY" in doctor.stdout and "run `dth update`" in doctor.stdout and not doctor.stderr, doctor.stdout + doctor.stderr       # 1: there is no data yet
+    listed = _ok(["dth", "list"], cwd=home, env=env)
+    assert "equity_ohlcv_1d" in listed.stdout and "macro_series" in listed.stdout
+    code = "import dth, dth.catalog as c; assert 'site-packages' in dth.__file__; print(c.list_tables().height)"
+    assert int(_ok([home / "tools" / "dth" / "bin" / "python", "-I", "-c", code], cwd=home, env=env).stdout) >= 51
+
+
 def test_checkout_keeps_repo_catalog():
     from dth import paths
 

@@ -1,1 +1,3 @@
 snapshot/** binary -diff -merge
+# the source archive (git archive, and the one of GitHub) has the code, the catalog and the skills; only a clone has the data
+/snapshot export-ignore

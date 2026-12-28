@@ -29,7 +29,7 @@ import pyarrow.parquet as pq
 import pytest
 from hypothesis import strategies as st
 
-from dth import catalog, dates, schema, snapshot, staging, store
+from dth import catalog, dates, schema, skills, snapshot, staging, store  # noqa: F401  (skills keeps the catalog function that it finds: the real one, before a test changes it)
 from dth.register import SqlRegister
 from dth.schema import TableSpec
 from dth.user_sources import description, fetch, loading, robots, tables
@@ -532,7 +532,7 @@ PARTS = 4
 @contextlib.contextmanager
 def lake_of_two():
     """A lake with two added tables and one of dth, in the register at version 1. -> its folder, and a function that upgrades dth"""
-    old = {"yield_curve_1d": schema.catalog_specs()["yield_curve_1d"]}
+    old = schema.catalog_specs()
     with tempfile.TemporaryDirectory(dir="/dev/shm" if Path("/dev/shm").is_dir() else None) as tmp, contextlib.ExitStack() as patches:
         def upgrade(new: dict) -> None:
             patches.enter_context(mock.patch.object(schema, "catalog_specs", lambda: old | new))
@@ -541,7 +541,6 @@ def lake_of_two():
         lake.mkdir()
         for owner, name, value in ((store, "DATA_DIR", lake), (catalog, "STATS_FILE", Path(tmp) / "stats.json")):
             patches.enter_context(mock.patch.object(owner, name, value))
-        upgrade({})
         tables.add(replace(WHAT, table="jobs"), made({(0, "de"): 1.0, (1, "de"): None}))
         tables.add(replace(WHAT, table="user_jobs"), made({(0, "fr"): 5.0}))
         store.write_table("yield_curve_1d", pl.DataFrame({"market": ["us"], "date": [date(2026, 1, 2)], "tenor": ["1Y"], "yield_pct": [4.0]}))

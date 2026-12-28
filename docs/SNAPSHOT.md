@@ -9,18 +9,27 @@ The repository carries a copy of the lake in `snapshot/`, so a fresh `make insta
   `snapshot/<domain>/<table>/market=<m>/part.parquet.gz.000`, `.001`, ...
 - A file that did not change since the last snapshot produces identical bytes, so git stores its chunks once. A data update only adds the chunks of the partitions that changed.
 - `snapshot/MANIFEST.json` lists every file with its sha256 and every chunk with size and sha256, plus row count and the last data date.
-  `.gitattributes` marks `snapshot/**` as binary.
+  `.gitattributes` marks `snapshot/**` as binary, and keeps it out of the source archive (`git archive`, and the one of GitHub): only a clone has the data.
 
 ## Use it
 ```bash
 dth snapshot --info        # what the repository's snapshot contains (files, chunks, size, date)
-make install              # unpacks it when the lake is empty (downloads only if the repo has no snapshot)
-dth restore                # unpack it (refuses if the lake already has data)
-dth restore --force        # overwrite the lake with the snapshot
+make install              # unpacks what is missing when nothing would be replaced (downloads only if the repo has no snapshot)
+dth restore                # the same without the rest of the installation; refuses if a table of dth has other data
+dth restore --force        # replaces other data in the tables of dth with the snapshot
 dth update                 # then bring it from the snapshot date to today
 ```
-`dth restore` verifies every chunk checksum while reading and the sha256 of every restored file, puts them into the lake all together or not at all, and rebuilds `stats.json` and the [register](REGISTER.md).
-A corrupt or partial clone fails with the name of the bad chunk. The current snapshot restores byte-identical in about 7 seconds.
+`dth restore` verifies every chunk checksum while reading and the sha256 of every restored file, puts one table after the other into the lake, each together with its entry in the [register](REGISTER.md), and rebuilds `stats.json`.
+A corrupt or partial clone fails with the name of the bad chunk; the tables before it stay.
+
+| the lake has | `dth restore` | with `--force` |
+|---|---|---|
+| nothing, or only tables that you added | unpacks the snapshot | the same |
+| a part of the snapshot, after a stop | skips each file whose checksum is right, writes the others | the same |
+| other data in a table of dth: updated, or a market that the snapshot does not have | refuses and changes nothing | replaces the files that the snapshot has; the others stay |
+| a table that you added ([SOURCES.md](SOURCES.md)), or a folder that dth does not know | never touches it | never touches it |
+
+A table that you added under a name that the snapshot has too stays yours: that table of the snapshot is left out, and the command says so. The snapshot is taken as collected on the day it was made, which `dth dates` shows.
 
 ## Make a new snapshot (maintainers)
 ```bash

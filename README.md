@@ -14,10 +14,10 @@ the consuming project ([docs/USING_FROM_PROJECTS.md](docs/USING_FROM_PROJECTS.md
 ## Quick start
 ```bash
 git clone https://github.com/lazyquant-org/dth && cd dth
-make install        # needs uv: the dth command, the dth skill in every agent harness you have, data unpacked from snapshot/ into ~/.lazyquant/dth (re-running is safe)
+make install        # needs uv: the dth command, the dth skill in every agent harness you have, data unpacked from snapshot/ into ~/.lazyquant/dth (re-running is safe, and goes on after a stop)
 dth                  # what is in the lake and how fresh        dth update   # snapshot -> today, incremental
 ```
-[INSTALL.md](INSTALL.md) has every step, the upgrade, the removal and a text to give to your coding agent. Nothing to configure. Variables exist only for sources with an account (`DTH_FRED_API_KEY`, `DTH_SEC_CONTACT`), for `dth web` (`DTH_HOST`, `DTH_PORT`, `DTH_READONLY`) for the daemon (`DTH_NO_DAEMON`, `DTH_DAEMON_IDLE_SECS`) and for the database of the register (`DATABASE_*`, `POSTGRES_*`); [.env.example](.env.example) lists them.
+[INSTALL.md](INSTALL.md) has every step, the upgrade, the removal and a text to give to your coding agent. Nothing to configure. Variables exist only for sources with an account (`DTH_FRED_API_KEY`, `DTH_SEC_CONTACT`, and `DTH_KEY_*` for one that you add), for `dth web` (`DTH_HOST`, `DTH_PORT`, `DTH_READONLY`) for the daemon (`DTH_NO_DAEMON`, `DTH_DAEMON_IDLE_SECS`) and for the database of the register (`DATABASE_*`, `POSTGRES_*`); [.env.example](.env.example) lists them.
 
 **The old name.** This project was called data-harness. The command `dh`, `import data_harness` (with its submodules) and the `DH_*` variables still work and give the same result; a `DTH_*` variable wins over its
 `DH_*` twin. A data lake in `~/.cache/equitysi-dh` is used where it is; without one the data goes to `~/.lazyquant/dth` (`dth doctor` prints the folder). `dth install` replaces the skill and the plugin of the old name.

@@ -40,7 +40,7 @@ Everything is `dth <command> [options]`; `dth <command> --help` lists every opti
 | `dth validate [TABLE...] [--strict]` | the quality gate (writes `validate.json`) | in-process |
 | `dth coverage [--write]` / `dth skills generate\|list` / `dth agents` | coverage report, regenerate skill files, supported harnesses | in-process |
 | `dth install [--agent a,b\|--detected\|--all] [--no-data] [--no-plugin] [--dry-run]` / `dth uninstall [--yes] [--keep-data]` | skills into every harness (+ data); idempotent | in-process |
-| `dth snapshot [--info]` / `dth restore [--force]` | pack / unpack the lake in `snapshot/` ([SNAPSHOT.md](SNAPSHOT.md)) | in-process |
+| `dth snapshot [--info]` / `dth restore [--force]` | pack / unpack the lake in `snapshot/`; a restore goes on after a stop and keeps the tables you added ([SNAPSHOT.md](SNAPSHOT.md)) | in-process |
 | `dth ingest-staged TABLE FILE [--raw-unit U] [--tz TZ] [--dry-run]` | normalize and ingest staged JSONL / CSV / Parquet through the schema gate | in-process |
 | `dth pdf-prep FILE.pdf ...` / `dth pdf-check MD.jsonl VISION.jsonl ...` | PDF rotation + DPI + anymd Markdown; Markdown-vs-Vision cross-check ([SKILLS.md](SKILLS.md)) | in-process |
 | `dth web [--api] [--dev]` / `dth tui` | dashboard + API ([DASHBOARD.md](DASHBOARD.md)) / terminal UI ([TUI.md](TUI.md)) | in-process |
@@ -58,6 +58,7 @@ Bypass list (always in-process, the daemon refuses them too): `tui web update re
 | `DTH_HOST`, `DTH_PORT`, `DTH_READONLY` | `0.0.0.0`, `9876`, off | `dth web` ([DASHBOARD.md](DASHBOARD.md)) |
 | `DATABASE_BACKEND`, `DATABASE_DIR`, `DATABASE_DSN`, `POSTGRES_*` | SQLite in `~/.lazyquant/db` | the database of the register ([REGISTER.md](REGISTER.md)); the daemon does not use it |
 | `DTH_KEY_<NAME>` | unset | the key of a source that you add with `--key-env DTH_KEY_<NAME>` ([SOURCES.md](SOURCES.md)); not sent to the daemon, no old twin |
+| `DTH_OLD_LAKE` | unset | only for `docker compose up` without `make`: the folder of a lake in `~/.cache/equitysi-dh` ([DASHBOARD.md](DASHBOARD.md)); no old twin |
 | `DTH_TEST_SOURCE_HOSTS` | unset | for the tests of dth only: `ip:port` of a server that is not public. Do not set it |
 | `DTH_FRED_API_KEY`, `DTH_SEC_CONTACT` | optional | data sources that want an account / courtesy contact |
 

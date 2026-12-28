@@ -32,9 +32,10 @@ The command line wins over the environment, the environment over the defaults. A
 - **No login.** With `DTH_HOST=0.0.0.0` anyone who can reach the port can read the whole lake (the SQL page is read-only, but it reads everything). Use `127.0.0.1`
   on an untrusted network, or put a reverse proxy with authentication in front.
 - Docker: one image (Python 3.12 + the `dth` package + the Node 22 standalone Next.js build); the entrypoint is `dth web`, with `DTH_HOST=0.0.0.0` and `DTH_PORT` from the environment
-  (`DTH_PORT=9000 docker compose up -d` changes the published port too).
-- The lake is **never inside the image**. `docker-compose.yml` mounts `~/.lazyquant` and `~/.cache/equitysi-dh` (the place of earlier versions, used when it holds a lake) read-write and runs as your user
-  (`UID`/`GID`, default 1000) so files stay writable from the host. Run `make install` (or `dth restore`) on the host first, so there is data to show.
+  (`DTH_PORT=9000 make up` changes the published port too).
+- The lake is **never inside the image**. `docker-compose.yml` mounts `~/.lazyquant` read-write and runs as your user, so files stay writable from the host. `make up` makes that folder and passes your
+  `UID` and `GID`, and it mounts `~/.cache/equitysi-dh`, the place of earlier versions, when it is there. Plain `docker compose up` does none of the three: it stops when `~/.lazyquant` is missing, runs as 1000
+  unless `UID` and `GID` are exported, and needs `DTH_OLD_LAKE=<folder>` for an old lake. Run `make install` (or `dth restore`) on the host first, so there is data to show.
 
 ## Traefik: `http://dth.equitysi.local`
 `compose.traefik.yaml` is an override of `docker-compose.yml` that puts the container on the external Docker network `traefik-network` and gives Traefik its labels:

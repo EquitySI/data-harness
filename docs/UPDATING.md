@@ -67,8 +67,8 @@ and an estimate (`24 datasets, about 48m`). Start closes nothing: the dialog tur
 button in the sidebar shows `Updating 37%` while it runs, also after you close the dialog or reload the page. *Stop the update* asks for confirmation; *Force stop* appears if it does not stop.
 When it ends, **Reload the page with the new data** refreshes what you see.
 
-Who may start an update: the endpoints `update_start` and `update_cancel` accept only a same-origin `POST` (a page of another site cannot trigger them). The dashboard has no login, so on a shared network
-anyone who can reach the port can start a (legitimate, bounded) download. Set **`DTH_READONLY=1`** to disable starting and stopping on a server (the status and the plan stay visible): `DTH_READONLY=1 dth web`, or in docker-compose.
+Who may start an update: the endpoints `update_start` and `update_cancel` accept only a `POST` of a page of the dashboard itself. The dashboard has no login, so when it is open to a network (`DTH_HOST`, Traefik) both are off;
+**`DTH_WEB_UPDATES=1`** turns them on there. **`DTH_READONLY=1`** turns them off everywhere (the status and the plan stay visible). More: [DASHBOARD.md](DASHBOARD.md).
 The command line and the TUI are local and never affected.
 
 ## In the terminal UI
@@ -77,7 +77,7 @@ datasets and log; **Stop the update** stops it; **Close** (or Esc) leaves it run
 
 ## Docker
 The compose file mounts the lake read-write, so `docker compose exec dth dth update ...` and the dashboard button both write into `~/.lazyquant/dth` on the host. The container uses the Python of the image;
-nothing else is needed. Use `DTH_READONLY=1` in `environment:` for a read-only dashboard.
+nothing else is needed. `DTH_READONLY=1 make up` gives a read-only dashboard.
 
 ## Snapshot
 An update changes the lake in `~/.lazyquant/dth`, not the `snapshot/` of the repository. To publish a new snapshot: `dth update && dth validate && make snapshot` ([SNAPSHOT.md](SNAPSHOT.md)).

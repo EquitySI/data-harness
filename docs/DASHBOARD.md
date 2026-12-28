@@ -12,29 +12,34 @@ The terminal UI (`dth tui`, [TUI.md](TUI.md)) is another client of the same laye
 ```bash
 dth web                    # http://localhost:9876   - starts the API and the Next.js dashboard, Ctrl+C stops both
 make web                  # the same (uv run dth web);   make web-dev = Next.js dev server with hot reload
-make up                   # the same stack in Docker; docker compose exec dth dth watch / dth update for the CLI inside; make down
+make up                   # the same stack in Docker, also on this computer only; docker compose exec dth dth watch / dth update for the CLI inside; make down
 make up-traefik           # the same in Docker behind Traefik: http://dth.equitysi.local (below; host overridable with DTH_TRAEFIK_HOST); make down-traefik
 ```
 `dth web` needs node >= 22. On the first run (and when `web/` changed) it installs the dependencies and builds the dashboard, then starts it.
 
 | setting | default | meaning |
 |---|---|---|
-| `DTH_HOST` (or `--host`) | `0.0.0.0` | interface to listen on; `127.0.0.1` = this machine only |
+| `DTH_HOST` (or `--host`) | `127.0.0.1` | address to listen on: this computer only; `0.0.0.0` = every network of the computer. In Docker it is the address of the published port |
 | `DTH_PORT` (or `--port`) | `9876` | port of the dashboard |
+| `DTH_READONLY` | off | `1`: nobody can start or stop an update from the page |
+| `DTH_WEB_UPDATES` | off | `1`: updates can be started from the page also when the dashboard is open to a network |
+| `DTH_PUBLISHED_HOST` | the address it listens on | the name or address people use, when something stands before the dashboard: a proxy of your own. The compose files set it |
 
 ```bash
-export DTH_PORT=9876 DTH_HOST=0.0.0.0     # these are the defaults; set them only to change them
-dth web
-DTH_PORT=9000 DTH_HOST=127.0.0.1 dth web
+dth web                                 # http://localhost:9876, for this computer
+DTH_PORT=9000 dth web                   # another port
+DTH_HOST=0.0.0.0 dth web                # open to the network, see below; the same in Docker: DTH_HOST=0.0.0.0 make up
 dth web --api                           # only the JSON API (default 127.0.0.1:8787), no Node needed
 ```
 The command line wins over the environment, the environment over the defaults. A port that is already taken stops with a message.
-- **No login.** With `DTH_HOST=0.0.0.0` anyone who can reach the port can read the whole lake (the SQL page is read-only, but it reads everything). Use `127.0.0.1`
-  on an untrusted network, or put a reverse proxy with authentication in front.
-- Docker: one image (Python 3.12 + the `dth` package + the Node 22 standalone Next.js build); the entrypoint is `dth web`, with `DTH_HOST=0.0.0.0` and `DTH_PORT` from the environment
+- **Open it to a network** with `DTH_HOST=0.0.0.0` (or one address of the computer). There is **no login**: anyone who can reach the port can read the whole lake. Do it on a network you trust, or put a
+  reverse proxy with authentication in front, and give its name in `DTH_PUBLISHED_HOST`. Starting an update from the page is then off; `DTH_WEB_UPDATES=1` turns it on.
+- **It keeps to the lake.** The connection behind the dashboard, the terminal UI and `dth api` is limited to the folder of the lake by the settings of DuckDB (2.0 or later), and a query is one `SELECT` over its
+  tables. `dth sql` and `dth.sql(...)` are your own commands and have no such limit.
+- Docker: one image (Python 3.12 + the `dth` package + the Node 22 standalone Next.js build); the entrypoint is `dth web`, which listens on every address *inside* the container; the port is published on `127.0.0.1` unless `DTH_HOST` says otherwise, and `DTH_PORT` is its number
   (`DTH_PORT=9000 make up` changes the published port too).
-- The lake is **never inside the image**. `docker-compose.yml` mounts `~/.lazyquant` read-write and runs as your user, so files stay writable from the host. `make up` makes that folder and passes your
-  `UID` and `GID`, and it mounts `~/.cache/equitysi-dh`, the place of earlier versions, when it is there. Plain `docker compose up` does none of the three: it stops when `~/.lazyquant` is missing, runs as 1000
+- The lake is **never inside the image**. `docker-compose.yml` mounts the lake (`~/.lazyquant/dth`) and the folder of the register (`~/.lazyquant/db`, or `DATABASE_DIR`) read-write, nothing else of your home, and runs as your user, so files stay writable from the host. `make up` makes the two folders in `~/.lazyquant` and passes your
+  `UID` and `GID`, and it mounts `~/.cache/equitysi-dh`, the place of earlier versions, when it is there. Plain `docker compose up` does none of the three: it stops when one of the two folders is missing, runs as 1000
   unless `UID` and `GID` are exported, and needs `DTH_OLD_LAKE=<folder>` for an old lake. Run `make install` (or `dth restore`) on the host first, so there is data to show.
 
 ## Traefik: `http://dth.equitysi.local`
@@ -47,7 +52,7 @@ The command line wins over the environment, the environment over the defaults. A
 | `traefik.http.services.dth.loadbalancer.server.port` | `${DTH_PORT:-9876}` (the container port; the old `DH_*` names are read when the `DTH_*` one is not set) |
 | `traefik.docker.network` | `${DTH_TRAEFIK_NETWORK:-traefik-network}` |
 
-Three environment variables change those values without editing any file (`DTH_HOST` is unrelated: it stays the address the container binds to, `0.0.0.0`):
+Three environment variables change those values without editing any file (`DTH_HOST` is unrelated: it is the address of the published port):
 
 | variable | default | meaning |
 |---|---|---|
@@ -66,7 +71,7 @@ make down-traefik
 docker compose -f docker-compose.yml -f compose.traefik.yaml config   # what compose will run
 ```
 The compose healthcheck calls `http://127.0.0.1:$DTH_PORT/api/healthz` inside the container (every 15 s; 20 s start period). `/api/healthz` is the cheap liveness endpoint: the Next.js server is up and the JSON API it reads (`dth web`'s in-process `healthz`) answers; it reads no data, so it stays fast while the lake is busy. It returns `503` when the API is not reachable.
-The port is still published as in `docker-compose.yml`, so `http://localhost:9876` keeps working; there is still **no login** - put authentication middleware on the Traefik router if the name is reachable beyond a trusted network. Updates from the dashboard (`update_start`) accept only a same-origin POST; Traefik passes the original `Host`, so the check works behind it. `DTH_READONLY=1` switches them off.
+The port is still published as in `docker-compose.yml`, so `http://localhost:9876` keeps working; there is still **no login** - put authentication middleware on the Traefik router if the name is reachable beyond a trusted network. The dashboard counts as open to a network here, so starting an update from the page is off, also on `localhost`; `DTH_WEB_UPDATES=1 make up-traefik` turns it on. Traefik passes the original `Host`, so the check of the page works behind it.
 The image sets `DTH_NO_DAEMON=1`: `docker compose exec dth dth ...` runs in-process (the lake directory is shared with the host, and a daemon socket must not be). The host's `dth` daemon ([CLI_AND_DAEMON.md](CLI_AND_DAEMON.md)) is independent of the container.
 
 ## Update data from the dashboard
@@ -74,8 +79,8 @@ The sidebar button **Update data** (a **↻** on every dataset, and the link `/#
 sources, see the estimate, start. It then shows the progress bar with percent, current dataset, ETA and log, and the button shows `Updating NN%` until it ends; *Stop the update* cancels. The update runs
 in a separate process (`dth update --detach`), so closing the dialog or reloading the page does not stop it. Full description: [UPDATING.md](UPDATING.md).
 
-The two endpoints that change anything, `update_start` and `update_cancel`, accept only a same-origin `POST`, and are refused with `DTH_READONLY=1` (`DTH_READONLY=1 dth web`, or `environment:` in docker-compose).
-The dashboard has no login: without `DTH_READONLY`, whoever can reach the port can start an update. Reading the status and the plan stays open.
+The two endpoints that change anything, `update_start` and `update_cancel`, accept only a `POST` of a page of the dashboard itself, opened as `localhost`, by an address or by the name in `DTH_PUBLISHED_HOST`.
+They are on when the dashboard is for this computer only, and off when it is open to a network, unless `DTH_WEB_UPDATES=1`. `DTH_READONLY=1` turns them off everywhere. Set either in the shell or in `.env`; compose passes both. Reading the status and the plan stays open.
 
 ## Pages
 The dashboard and `dth tui` ([TUI.md](TUI.md)) show the same screens.
@@ -108,7 +113,7 @@ The dashboard and `dth tui` ([TUI.md](TUI.md)) show the same screens.
 | `relations` | `items` (2-30 objects as above), `max_lag`, `start` | correlation matrix and lead-lag pairs |
 | `watch` | | the watchlist with changes and sparklines |
 | `macro_list`, `macro` | `q`, `market`, `topic`, `limit`; `series_id`, `start` | search series; one series with metadata |
-| `sql` | `query`, `limit` | rows of a read-only query: one statement, starting with SELECT / WITH / FROM / DESCRIBE / SHOW / SUMMARIZE, no write keywords |
+| `sql` | `query`, `limit` | rows of one read-only query over the tables of the lake: SELECT / WITH / FROM / DESCRIBE / SHOW TABLES / SUMMARIZE. Besides them it may use `information_schema.tables` and `.columns`, `range`, `generate_series` and `unnest`; a `PIVOT` names its values (`ON column IN (...)`). It has no folder for temporary files: a query that needs more memory than there is ends with an error |
 | `skills`, `skill` | `name` | skill list; one skill with its references |
 | `quality` | | validation result and freshness |
 | `update_datasets` | | every refresh job with its last data date and usual duration, the data skills, the update running now |

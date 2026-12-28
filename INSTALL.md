@@ -55,7 +55,9 @@ uv tool install https://github.com/lazyquant-org/dth/archive/refs/heads/main.tar
 `dth restore` needs a clone. Without one, `dth update` downloads the data, or `DTH_HOME` names a folder that has it.
 
 ### The dashboard in Docker
-`make up` makes `~/.lazyquant` as you and starts the container ([docs/DASHBOARD.md](docs/DASHBOARD.md)). Plain `docker compose up` stops with an error when that folder is not there.
+`make up` makes `~/.lazyquant/dth` and `~/.lazyquant/db` as you and starts the container, which sees these two folders only ([docs/DASHBOARD.md](docs/DASHBOARD.md)). Plain `docker compose up` stops with an error when one of them is not there.
+
+The dashboard, in Docker and with `dth web`, answers on this computer only. **Upgrading from a version that was open to your network?** `DTH_HOST=0.0.0.0 make up` opens it again. It has no login, and starting an update from the page is then off unless you add `DTH_WEB_UPDATES=1`.
 
 ## Add a source
 Data that dth does not have, from a file or an address with a table in it, becomes a table like the others:

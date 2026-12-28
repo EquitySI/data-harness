@@ -29,7 +29,7 @@ dth                  # what is in the lake and how fresh        dth update   # s
 | **terminal** | `dth find "brent crude"`, `dth describe free_float`, `dth get future_ohlcv_1d --symbols CL=F --start 2024-01-01 --out wti.csv`, `dth sql "select ..."`, `dth plot CL=F`, `dth tui` |
 | **Python** | `import dth; dth.load("equity_ohlcv_1d", market=["us","jp"], symbols=["AAPL"], start="2020-01-01")`, `dth.fundamentals_asof(...)`, `dth.sql(...)` |
 | **Parquet** | DuckDB / Polars over `~/.lazyquant/dth/data/<domain>/<table>/**/*.parquet` (hive partitioned, see `skills/dth/references/loading-and-panels.md`) |
-| **browser** | `dth web` -> http://localhost:9876 (needs node >= 22); `make up` = Docker; `make up-traefik` = http://dth.equitysi.local, host overridable: `DTH_TRAEFIK_HOST=dth.example.local make up-traefik` ([docs/DASHBOARD.md](docs/DASHBOARD.md)) |
+| **browser** | `dth web` -> http://localhost:9876, on this computer only (needs node >= 22); `make up` = Docker; `make up-traefik` = http://dth.equitysi.local, host overridable: `DTH_TRAEFIK_HOST=dth.example.local make up-traefik` ([docs/DASHBOARD.md](docs/DASHBOARD.md)) |
 
 **Fast CLI.** `dth` imports only the standard library until a command needs data (`dth --help` 0.6-2.1 s -> ~0.07 s). The read commands (`list describe find sample get profile sql watch markets instruments macro api stats`)
 go to a warm local daemon that starts itself after the first one and exits after 30 idle minutes: `dth list` 0.6-2.5 s -> ~0.05 s. `DTH_NO_DAEMON=1` runs everything in-process; any failure falls back to that. Design and measurements: [docs/CLI_AND_DAEMON.md](docs/CLI_AND_DAEMON.md).

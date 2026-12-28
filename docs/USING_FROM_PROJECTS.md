@@ -66,7 +66,7 @@ dth.sql("select market, count(distinct symbol) from equity_ohlcv_1d group by 1")
 See [SNAPSHOT.md](SNAPSHOT.md).
 
 ## 5. Docker and Traefik
-`make up` serves the dashboard and the CLI from one container on http://localhost:9876, reading the host's `~/.lazyquant/dth`
+`make up` serves the dashboard and the CLI from one container on http://localhost:9876, for this computer only, reading the host's `~/.lazyquant/dth`
 (`docker compose exec dth dth update` downloads into it). `make up-traefik` serves the same behind Traefik at http://dth.equitysi.local (override the host with `DTH_TRAEFIK_HOST`, e.g. `DTH_TRAEFIK_HOST=dth.example.local make up-traefik`). See [DASHBOARD.md](DASHBOARD.md).
 
 ## 6. In scripts and CI

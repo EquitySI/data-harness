@@ -105,8 +105,8 @@ def objects(c) -> set[tuple[str, str]]:
 PLACES = ("dsn", "folder", "default")
 
 
-def subsets(names: tuple[str, ...]) -> list[set[str]]:
-    return [set(c) for n in range(len(names) + 1) for c in itertools.combinations(names, n)]
+def subsets(names: tuple[str, ...]) -> list[tuple[str, ...]]:
+    return [c for n in range(len(names) + 1) for c in itertools.combinations(names, n)]
 
 
 @pytest.mark.parametrize("wrong_dsn", [False, True])
@@ -114,6 +114,7 @@ def subsets(names: tuple[str, ...]) -> list[set[str]]:
 @pytest.mark.parametrize("there", subsets(PLACES), ids="+".join)
 def test_db_4_which_file(there, named, wrong_dsn):
     """`there`: which files exist; `named`: which variables are set; `wrong_dsn`: a PostgreSQL address while the backend is SQLite."""
+    there = set(there)
     with tempfile.TemporaryDirectory(dir="/dev/shm" if Path("/dev/shm").is_dir() else None) as tmp:
         at = {"dsn": Path(tmp) / "x" / "mine.sqlite", "folder": Path(tmp) / "dir" / "dth.db", "default": Path(tmp) / ".lazyquant" / "db" / "dth.db"}
         for place in there:

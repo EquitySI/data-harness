@@ -15,7 +15,7 @@ column_notes:
 freq: event
 time: {column: available_at, kind: publication, available: "available_at (SEC EDGAR acceptance time, UTC)", pit_safe: true}
 sources: [sec_edgar]
-refresh: {mode: live, command: "dh refresh insider_trades"}
+refresh: {mode: live, command: "dth refresh insider_trades"}
 nullable_ok: [date, cik, insider_title, price, transaction_value, shares_after, is_direct, source_url, doc_hash]
 checks:
   - {name: non_negative_shares, violation: "number_of_shares < 0", max_frac: 0.0}

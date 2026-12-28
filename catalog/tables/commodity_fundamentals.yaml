@@ -19,7 +19,7 @@ column_notes:
 freq: 1w
 time: {column: period_end, kind: reference_period_end, available: "available_at (EIA Wednesday/Thursday 10:30 America/New_York in UTC)", pit_safe: true}
 sources: [eia, usda_wasde]
-refresh: {mode: live, command: "dh refresh commodity_fundamentals"}
+refresh: {mode: live, command: "dth refresh commodity_fundamentals"}
 nullable_ok: [raw_unit, unit_multiplier, source_url, doc_hash]
 caveats:
   - "Join strictly on `available_at` (Wednesday/Thursday 10:30 ET release instant), NOT on `period_end` (the preceding Friday)."

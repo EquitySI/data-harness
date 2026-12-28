@@ -1,6 +1,6 @@
 [project]
-name = "data-harness"
-version = "0.1.0"
+name = "dth"
+version = "0.2.0"
 description = "A uniform, agent-friendly market data lake: catalog, loaders, point-in-time tools and ingestion for multi-market, multi-asset data."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,20 +25,26 @@ dependencies = [
 dev = ["pytest>=8"]
 
 [project.scripts]
-dh = "data_harness.cli:main"
+dth = "dth.cli:main"
+dh = "dth.cli:main"      # the command name of earlier versions
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/data_harness"]
+packages = ["src/dth", "src/data_harness"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"catalog" = "data_harness/_catalog"
+"catalog" = "dth/_catalog"
+".claude-plugin" = "dth/_plugin/.claude-plugin"
+".codex-plugin" = "dth/_plugin/.codex-plugin"
+".agents" = "dth/_plugin/.agents"
+".omp-plugin" = "dth/_plugin/.omp-plugin"
+"skills" = "dth/_plugin/skills"
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/catalog","/README.md", "/pyproject.toml"]
+include = ["/src", "/catalog", "/skills", "/.claude-plugin", "/.codex-plugin", "/.agents", "/.omp-plugin", "/README.md", "/pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

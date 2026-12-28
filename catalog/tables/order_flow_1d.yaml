@@ -8,7 +8,7 @@ columns: [market, symbol, date, exchange, bid_order, bid_vol, offer_order, offer
 freq: 1d
 time: {column: date, kind: session_date, available: "after the session close", pit_safe: true}
 sources: [vndirect]
-refresh: {mode: live, command: "dh refresh order_flow_1d"}
+refresh: {mode: live, command: "dth refresh order_flow_1d"}
 checks:
   - {name: imbalance_in_range, violation: "order_imbalance < -1 OR order_imbalance > 1", max_frac: 0.0}
 fks:

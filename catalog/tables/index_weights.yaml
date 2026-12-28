@@ -17,7 +17,7 @@ column_notes:
 freq: event
 time: {column: effective_date, kind: effective, available: "available_at (retrieval time, conservative)", pit_safe: true}
 sources: [jpx, nikkei, csindex, ssga, wiseindex]
-refresh: {mode: live, command: "dh update index_weights"}
+refresh: {mode: live, command: "dth update index_weights"}
 nullable_ok: [available_at, shares_held, index_shares, source_url, index_weight]
 checks:
   - {name: weight_in_unit_interval, violation: "index_weight < 0 OR index_weight > 1", max_frac: 0.0}

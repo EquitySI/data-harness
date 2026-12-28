@@ -15,12 +15,12 @@ column_notes:
 freq: 1d
 time: {column: date, kind: observation_day, available: "UTC day close (00:00 UTC next day)", pit_safe: true}
 sources: [binance, okx, bybit]
-refresh: {mode: live, command: "dh refresh crypto_derivatives_1d"}
+refresh: {mode: live, command: "dth refresh crypto_derivatives_1d"}
 nullable_ok: [open_interest, open_interest_value, long_short_ratio, top_trader_long_short_ratio, basis_pct, currency, source_url]
 checks:
   - {name: non_negative_oi, violation: "open_interest < 0 OR open_interest_value < 0", max_frac: 0.0}
 caveats:
-  - "Binance public futures statistics endpoints retain rolling ~30-day history; incremental `dh update crypto_derivatives_1d` accumulates longer history over time."
+  - "Binance public futures statistics endpoints retain rolling ~30-day history; incremental `dth update crypto_derivatives_1d` accumulates longer history over time."
   - "Per-exchange open interest uses venue-distinct symbols so Binance, OKX, and Bybit figures never collide on grain."
 skills: [fx-crypto]
 tags: [crypto, open interest, long short ratio, binance, okx, bybit, derivatives]

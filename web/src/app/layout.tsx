@@ -3,11 +3,11 @@ import "./globals.css";
 import { Nav } from "@/components/Nav";
 
 export const metadata: Metadata = {
-  title: "data-harness",
+  title: "dth",
   description: "Browse, filter, profile and query every dataset of the data lake; update the data",
 };
 
-const THEME_INIT = `try{var t=localStorage.getItem("dh-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}`;
+const THEME_INIT = `try{var t=localStorage.getItem("dth-theme")||localStorage.getItem("dh-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

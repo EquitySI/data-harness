@@ -14,7 +14,7 @@ column_notes:
 freq: 1d
 time: {column: date, kind: observation_day, available: "available_at (next-day for FINRA/TWSE; ~1-week reporting lag for HK SFC)", pit_safe: true}
 sources: [finra, sfc_hk, twse]
-refresh: {mode: live, command: "dh refresh short_interest"}
+refresh: {mode: live, command: "dth refresh short_interest"}
 nullable_ok: [available_at, short_volume, short_exempt_volume, total_volume, short_ratio, short_shares, short_value, currency, source_url]
 checks:
   - {name: short_ratio_bounds, violation: "short_ratio < 0 OR short_ratio > 1.0001", max_frac: 0.0}

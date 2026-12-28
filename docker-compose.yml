@@ -1,21 +1,23 @@
-# The dashboard and the dh CLI in one container, reading the data lake of the host.
+# The dashboard and the dth CLI in one container, reading the data lake of the host.
 #
-#   docker compose up -d --build         http://localhost:9876     (DH_PORT=<port> docker compose up -d to change it)
-#   docker compose exec dh dh watch      CLI inside the container
-#   docker compose exec dh dh update     download the latest data (the lake is mounted read-write)
+#   docker compose up -d --build         http://localhost:9876     (DTH_PORT=<port> docker compose up -d to change it)
+#   docker compose exec dth dth watch      CLI inside the container
+#   docker compose exec dth dth update     download the latest data (the lake is mounted read-write)
 services:
-  dh:
+  dth:
     build: .
-    image: data-harness:latest
-    container_name: data-harness
+    image: dth:latest
+    container_name: dth
     # run as the host user so the mounted lake stays writable from the host (export UID / GID if yours is not 1000)
     user: "${UID:-1000}:${GID:-1000}"
     ports:
-      - "${DH_PORT:-9876}:${DH_PORT:-9876}"
+      - "${DTH_PORT:-${DH_PORT:-9876}}:${DTH_PORT:-${DH_PORT:-9876}}"
     environment:
-      HOME: /home/dh
-      DH_HOST: 0.0.0.0
-      DH_PORT: ${DH_PORT:-9876}
+      HOME: /home/dth
+      DTH_HOST: 0.0.0.0
+      DTH_PORT: ${DTH_PORT:-${DH_PORT:-9876}}
     volumes:
-      - ${HOME}/.cache/equitysi-dh:/home/dh/.cache/equitysi-dh
+      # the lake and the register of the host; the second folder is where earlier versions kept the lake (used when it holds one, see src/dth/paths.py)
+      - ${HOME}/.lazyquant:/home/dth/.lazyquant
+      - ${HOME}/.cache/equitysi-dh:/home/dth/.cache/equitysi-dh
     restart: unless-stopped

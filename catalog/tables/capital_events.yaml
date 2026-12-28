@@ -10,7 +10,7 @@ column_notes:
 freq: event
 time: {column: effective_date, kind: effective, available: "available_at", pit_safe: true}
 sources: [vndirect]
-refresh: {mode: live, command: "dh refresh capital_events"}
+refresh: {mode: live, command: "dth refresh capital_events"}
 nullable_ok: [price, ratio, number_of_shares, effective_date, trading_start_date, actual_date, note]
 caveats:
   - "effective_date can be in the future (planned events) up to 2036; filter on actual_date IS NOT NULL for executed events."

@@ -15,7 +15,7 @@ column_notes:
 freq: event
 time: {column: effective_date, kind: effective, available: "available_at; null -> assume effective_date", pit_safe: true}
 sources: [hnx_vsd_notices, wikipedia, jpx, nikkei, csindex, szse, ssga, nasdaq, tpex, wiseindex]
-refresh: {mode: mixed, command: "dh update index_membership"}
+refresh: {mode: mixed, command: "dth update index_membership"}
 nullable_ok: [available_at, available_basis, quality]
 caveats:
   - "For us/gb/de/... only the CURRENT list exists: backtests that start earlier suffer survivorship bias."

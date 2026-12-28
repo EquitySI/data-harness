@@ -8,7 +8,7 @@ columns: [market, bank, doc_type, available_at, title, speaker, venue, url, text
 freq: event
 time: {column: available_at, kind: publication, available: "available_at", pit_safe: true}
 sources: [federalreserve.gov, ecb, boe, boj, sbv]
-refresh: {mode: live, command: "dh refresh central_bank_comms"}
+refresh: {mode: live, command: "dth refresh central_bank_comms"}
 nullable_ok: [speaker, venue]
 caveats:
   - "Minutes are published 3 weeks after the meeting; the meeting date is NOT available_at."

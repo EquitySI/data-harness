@@ -14,7 +14,7 @@ column_notes:
 freq: 1d
 time: {column: date, kind: observation_day, available: "published after local exchange close (use next session)", pit_safe: true}
 sources: [twse, hkex]
-refresh: {mode: live, command: "dh refresh investor_flow_1d"}
+refresh: {mode: live, command: "dth refresh investor_flow_1d"}
 nullable_ok: [buy_vol, sell_vol, net_vol, buy_val, sell_val, net_val, currency, source_url]
 caveats:
   - "TWSE T86 reports share volumes (buy_vol, sell_vol, net_vol); HKEX Stock Connect daily top-10 active tables report turnover values (buy_val, sell_val, net_val)."

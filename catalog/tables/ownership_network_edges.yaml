@@ -8,7 +8,7 @@ columns: [market, source_id, source_name, source_type, target_id, target_name, t
 freq: snap
 time: {column: effective_date, kind: effective, available: "snapshot", pit_safe: false}
 sources: [derived]
-refresh: {mode: derived, command: "dh refresh ownership_network_edges"}
+refresh: {mode: derived, command: "dth refresh ownership_network_edges"}
 nullable_ok: [capital_value_vnd, effective_date]
 caveats:
   - "Not PIT: use only for cross-sectional/graph features of the present, never in a historical backtest."

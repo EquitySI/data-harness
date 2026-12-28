@@ -3,10 +3,10 @@ from datetime import date, datetime
 import polars as pl
 import pytest
 
-from data_harness import normalize as norm
-from data_harness import store
-from data_harness.sources import derivatives_text, events, global_ext, positioning
-from data_harness.validate import validate
+from dth import normalize as norm
+from dth import store
+from dth.sources import derivatives_text, events, global_ext, positioning
+from dth.validate import validate
 
 
 def test_parse_form4_xml():
@@ -133,7 +133,7 @@ def test_validate_enforces_provenance_columns(lake):
         "value": 420000.0, "unit": "thousand_barrels", "raw_unit": "thousand_barrels",
         "unit_multiplier": 1.0, "agency": "EIA", "source": "eia",
         "source_url": "https://www.eia.gov/dnav/pet/hist_xls/WCRSTUS1w.xls",
-        "doc_hash": good_hash, "extraction_method": "xlsx_parser", "extractor_version": "data-harness/0.1",
+        "doc_hash": good_hash, "extraction_method": "xlsx_parser", "extractor_version": "dth/0.1",
     }])
     store.write_table("commodity_fundamentals", df_good)
     assert [i for i in validate(["commodity_fundamentals"]) if i.level == "ERROR"] == []
@@ -274,7 +274,7 @@ def test_bis_rdf_items_and_report_skip():
 
 
 def test_fed_feed_title_drops_revised_and_report_sources_are_partition_safe():
-    from data_harness.validate import MARKET_RE
+    from dth.validate import MARKET_RE
     assert derivatives_text.fed_feed_title("FEDS Paper: Where's The Bank? Banking Access(Revised)") == (
         "Where's The Bank? Banking Access", True)
     assert derivatives_text.fed_feed_title("How Did CECL Affect Bank Lending?") == ("How Did CECL Affect Bank Lending?", False)

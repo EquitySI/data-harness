@@ -12,8 +12,8 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader
 
-from data_harness import cli
-from data_harness import pdf_preprocess as pp
+from dth import cli
+from dth import pdf_preprocess as pp
 
 SCAN_DPI = 100
 TABLE_LINES = [
@@ -280,7 +280,7 @@ def test_pdf_prep_cli_end_to_end(tools, scan_pdf, tmp_path, capsys):
 
 
 def test_pdf_prep_help():
-    r = subprocess.run(["uv", "run", "dh", "pdf-prep", "--help"], capture_output=True, text=True, timeout=120)
+    r = subprocess.run(["uv", "run", "dth", "pdf-prep", "--help"], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0 and "--retry-dpi" in r.stdout
 
 
@@ -291,8 +291,8 @@ def test_pdf_bytes_to_markdown_for_sources(tools, scan_pdf):
 
 
 def test_research_reports_parser_uses_the_pipeline_and_falls_back_to_pypdf(tools, scan_pdf, monkeypatch, tmp_path):
-    from data_harness import normalize as norm
-    from data_harness.sources import derivatives_text as dt
+    from dth import normalize as norm
+    from dth.sources import derivatives_text as dt
 
     monkeypatch.setattr(pp, "PREP_DIR", tmp_path / "pdf_prep")
     text, n, prov = dt._extract_pdf_text(scan_pdf.read_bytes(), max_pages=1, log=lambda m: None)
@@ -305,7 +305,7 @@ def test_research_reports_parser_uses_the_pipeline_and_falls_back_to_pypdf(tools
     monkeypatch.setattr(pp, "tool_paths", lambda: {"pdftoppm": None, "tesseract": None, "anymd": None, "qpdf": None})
     logs = []
     text, n, prov = dt._extract_pdf_text(scan_pdf.read_bytes(), max_pages=1, log=logs.append)
-    assert n == 3 and prov == {"extraction_method": "pdf_parser", "extractor_version": "data-harness/0.1 pypdf"}
+    assert n == 3 and prov == {"extraction_method": "pdf_parser", "extractor_version": "dth/0.1 pypdf"}
     assert "falling back to pypdf" in logs[0]
 
 

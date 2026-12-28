@@ -1,8 +1,8 @@
 {
-  "name": "dh-skills",
+  "name": "dth-skills",
   "plugins": [
     {
-      "name": "dh",
+      "name": "dth",
       "source": {
         "source": "local",
         "path": "./"

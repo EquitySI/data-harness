@@ -1,0 +1,84 @@
+# The checks of a pull request and of main. Nothing here needs the data lake: tests that read it skip themselves, and snapshot/ (gigabytes) is not checked out.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_LOCKED: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  tests:
+    name: tests (${{ matrix.name }}, Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: core, python: "3.11", files: "--ignore=tests/test_pdf_preprocess.py --ignore=tests/test_packaging.py --ignore=tests/test_rename.py tests"}
+          - {name: core, python: "3.13", files: "--ignore=tests/test_pdf_preprocess.py --ignore=tests/test_packaging.py --ignore=tests/test_rename.py tests"}
+          - {name: pdf, python: "3.12", files: tests/test_pdf_preprocess.py}
+          - {name: wheel, python: "3.12", files: tests/test_packaging.py tests/test_rename.py}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/snapshot/
+      - &uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the PDF tools
+        if: matrix.name == 'pdf'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-osd
+          npm install --global --ignore-scripts --no-audit --no-fund @sylphx/anymd@8.5.5
+      - run: uv sync --extra dev
+      - run: uv run --no-sync pytest -q ${{ matrix.files }}
+
+  wheel:
+    name: build the wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv build
+      - run: python3 -m zipfile -l dist/*.whl | grep -E "dth/cli.py|dth/_catalog/columns.yaml|dth/_plugin/skills/dth/SKILL.md|data_harness/__init__.py" | wc -l | grep -qx 4
+
+  web:
+    name: web build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - *checkout
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build

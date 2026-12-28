@@ -129,7 +129,7 @@ fred:
   url: https://fred.stlouisfed.org/docs/api/fred/
   provides: Optional series listed in catalog/universes/fred.yaml (WTI, Brent, Henry Hub, gasoline, payrolls, CPI, credit spreads...).
   auth: key
-  env: [DH_FRED_API_KEY]
+  env: [DTH_FRED_API_KEY]
   terms: Free key, FRED terms of use; some series carry third-party copyright.
   cadence: daily-monthly
   notes: Skipped silently when the key is absent; the legacy FRED-derived series stay in the lake but cannot be refreshed without it.
@@ -147,8 +147,8 @@ sec_edgar:
   url: https://data.sec.gov/submissions
   provides: 8-K filing index (acceptance time, items).
   auth: none
-  env: [DH_SEC_CONTACT]
-  terms: SEC fair access - at most 10 requests/second; an optional contact string (DH_SEC_CONTACT) is added to the User-Agent.
+  env: [DTH_SEC_CONTACT]
+  terms: SEC fair access - at most 10 requests/second; an optional contact string (DTH_SEC_CONTACT) is added to the User-Agent.
   cadence: real time
 sec_xbrl:
   trust: official
@@ -156,7 +156,7 @@ sec_xbrl:
   url: https://data.sec.gov/api/xbrl/companyfacts
   provides: As-reported US-GAAP financial statement facts with filing dates, per company; cover-page shares outstanding and public float of every filer (dei frames).
   auth: none
-  env: [DH_SEC_CONTACT]
+  env: [DTH_SEC_CONTACT]
   terms: SEC fair access.
   cadence: when companies file
 federalreserve.gov:
@@ -233,7 +233,7 @@ vndirect_widata_snapshot:
   cadence: snapshot - not refreshed by this repo
 derived:
   trust: derived
-  name: Derived inside data-harness
+  name: Derived inside dth
   url: ""
   provides: Tables computed from other tables (ownership network from holders and subsidiaries).
   auth: none

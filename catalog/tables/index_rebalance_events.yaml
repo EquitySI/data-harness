@@ -14,7 +14,7 @@ column_notes:
 freq: event
 time: {column: effective_date, kind: effective, available: "available_at when published before effective_date; else effective_date", pit_safe: true}
 sources: [hnx_vsd_notices, wikipedia]
-refresh: {mode: live, command: "dh refresh index_rebalance_events"}
+refresh: {mode: live, command: "dth refresh index_rebalance_events"}
 nullable_ok: [available_at, free_float_factor, capping_factor, index_shares, reason, source_url]
 caveats:
   - "Vietnam events are derived from consecutive HOSE/HNX/VSDC basket and free-float notices; the first observed snapshot is excluded from ADD events to avoid false additions."

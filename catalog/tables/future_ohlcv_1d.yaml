@@ -11,7 +11,7 @@ columns: [market, symbol, date, open, high, low, close, adj_close, volume]
 freq: 1d
 time: {column: date, kind: session_date, available: "after settlement", pit_safe: true}
 sources: [yahoo, vndirect]
-refresh: {mode: live, command: "dh refresh future_ohlcv_1d"}
+refresh: {mode: live, command: "dth refresh future_ohlcv_1d"}
 caveats:
   - "Continuous front-month series are NOT roll-adjusted: close-to-close returns include roll gaps."
   - "WTI (CL=F) is genuinely negative on 2020-04-20/21; do not drop those rows as errors."

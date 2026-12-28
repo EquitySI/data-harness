@@ -8,7 +8,7 @@ columns: [market, symbol, cik, accession, form, items, report_date, available_at
 freq: event
 time: {column: available_at, kind: publication, available: "available_at (EDGAR acceptance time, UTC)", pit_safe: true}
 sources: [sec_edgar]
-refresh: {mode: live, command: "dh refresh filings"}
+refresh: {mode: live, command: "dth refresh filings"}
 nullable_ok: [items, document_description]
 caveats:
   - "Item 2.02 = earnings release; 5.02 = executive change; 1.01 = material agreement; 8.01 = other events."

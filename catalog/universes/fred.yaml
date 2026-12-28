@@ -1,4 +1,4 @@
-# Optional St. Louis Fed series (need the data-skill credential DH_FRED_API_KEY; skipped without it).
+# Optional St. Louis Fed series (need the data-skill credential DTH_FRED_API_KEY; skipped without it).
 # code: [market, topic, name, unit, frequency, publication lag in days]
 items:
   DCOILWTICO: [us, commodity, "WTI crude oil spot (Cushing)", "USD/bbl", 1d, 7]

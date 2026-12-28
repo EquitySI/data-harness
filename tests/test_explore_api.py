@@ -4,7 +4,7 @@ from datetime import date
 import polars as pl
 import pytest
 
-from data_harness import api, store
+from dth import api, store
 
 
 @pytest.fixture()

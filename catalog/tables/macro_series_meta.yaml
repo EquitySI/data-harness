@@ -1,7 +1,7 @@
 id: macro_series_meta
 title: Macro series dictionary
 domain: macro
-description: "One row per series_id: what it measures, unit, frequency, source and the typical publication lag. Search it with `dh find`."
+description: "One row per series_id: what it measures, unit, frequency, source and the typical publication lag. Search it with `dth find`."
 grain: [series_id]
 columns: [series_id, market, name, topic, frequency, unit, seasonal_adj, lag_days, source, source_code, description]
 freq: static

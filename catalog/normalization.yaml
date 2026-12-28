@@ -1,11 +1,11 @@
 # Machine-readable multimedia (PDF / HTML / XLSX) normalization and standardization contract.
-# Loaded directly by `src/data_harness/normalize.py` and enforced by `dh ingest-staged`.
+# Loaded directly by `src/dth/normalize.py` and enforced by `dth ingest-staged`.
 # See skills/extract/SKILL.md and catalog/columns.yaml for usage.
 
 version: 1
 
 raw_artifact_cache:
-  layout: "~/.cache/equitysi-dh/raw/<source>/<doc_hash>.<ext>"
+  layout: "~/.lazyquant/dth/raw/<source>/<doc_hash>.<ext>"
   hash_algorithm: sha256
   commit_to_git: false
   allowed_extensions: [html, htm, pdf, xlsx, xls, csv, xml, json, txt, rss, atom]
@@ -26,8 +26,8 @@ provenance:
   # pdf_parser     PDF text layer parsed without the preprocessor (pypdf fallback when pdftoppm / tesseract / anymd are missing)
   # anymd_pdf      PDF read through `pdf_preprocess` (Tesseract OSD upright pages, 300 DPI) + anymd Markdown, no vision pass
   # agent_pdf      legacy name of agent_pdf_vision (kept so older rows stay valid)
-  # agent_pdf_vision  rows that passed the full /dh:pdf-understand loop: pdf-prep -> anymd Markdown -> vision reading of the
-  #                upright page PNGs -> `dh pdf-check` agreement (cells still in dispute after 3 rounds are null with a page citation)
+  # agent_pdf_vision  rows that passed the full /dth:pdf-understand loop: pdf-prep -> anymd Markdown -> vision reading of the
+  #                upright page PNGs -> `dth pdf-check` agreement (cells still in dispute after 3 rounds are null with a page citation)
   extraction_methods:
     - api
     - html_parser

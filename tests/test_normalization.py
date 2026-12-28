@@ -3,7 +3,7 @@ from datetime import date, datetime
 import polars as pl
 import pytest
 
-from data_harness import normalize as norm
+from dth import normalize as norm
 
 
 def test_normalization_contract_loads():

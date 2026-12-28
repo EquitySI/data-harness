@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 import polars as pl
 
-import data_harness as dh
+import dth
 
 
 def d(y, m, dd):
@@ -12,8 +12,8 @@ def d(y, m, dd):
 def test_asof_join_close_vs_open():
     panel = pl.DataFrame({"symbol": ["A"] * 3, "date": [d(2024, 1, 1), d(2024, 1, 2), d(2024, 1, 3)]})
     right = pl.DataFrame({"symbol": ["A"], "available_at": [datetime(2024, 1, 2, 15, 0)], "v": [1.0]})
-    close = dh.asof_join(panel, right, by="symbol", decision="close")
-    opn = dh.asof_join(panel, right, by="symbol", decision="open")
+    close = dth.asof_join(panel, right, by="symbol", decision="close")
+    opn = dth.asof_join(panel, right, by="symbol", decision="open")
     assert close["v"].to_list() == [None, 1.0, 1.0]       # published on the 2nd: usable at the close of the 2nd
     assert opn["v"].to_list() == [None, None, 1.0]        # usable at the open of the 3rd
 
@@ -31,14 +31,14 @@ def test_free_float_membership_and_late_notice():
     ])
     dates = [d(2024, 1, 15), d(2024, 2, 5), d(2024, 2, 12)]
     panel = pl.DataFrame({"symbol": [s for s in ("AAA", "BBB", "CCC") for _ in dates], "date": dates * 3})
-    out = dh.free_float_asof(panel, ff, index="VN30", mode="applied").sort("symbol", "date")
+    out = dth.free_float_asof(panel, ff, index="VN30", mode="applied").sort("symbol", "date")
     got = {(r["symbol"], r["date"]): r["free_float_factor"] for r in out.iter_rows(named=True)}
     assert got[("AAA", d(2024, 1, 15))] == 0.5 and got[("BBB", d(2024, 1, 15))] == 0.4
     assert got[("AAA", d(2024, 2, 5))] == 0.5                      # late notice: old factor still applies on Feb 5
     assert got[("BBB", d(2024, 2, 5))] == 0.4
     assert got[("AAA", d(2024, 2, 12))] == 0.6 and got[("CCC", d(2024, 2, 12))] == 0.3
     assert got[("BBB", d(2024, 2, 12))] is None                    # left the index: no stale factor
-    known = dh.free_float_asof(panel, ff, index="VN30", mode="known").sort("symbol", "date")
+    known = dth.free_float_asof(panel, ff, index="VN30", mode="known").sort("symbol", "date")
     kg = {(r["symbol"], r["date"]): r["free_float_factor"] for r in known.iter_rows(named=True)}
     assert kg[("CCC", d(2024, 1, 15))] is None and kg[("AAA", d(2024, 2, 12))] == 0.6
 
@@ -56,10 +56,10 @@ def test_fundamentals_asof_lag_rule_restatement_and_comparatives():
         ("A", "ni", d(2024, 1, 1), d(2024, 3, 31), "10-Q", 12.0, datetime(2024, 7, 1)),     # restatement of Q1
     ])
     panel = pl.DataFrame({"symbol": ["A"] * 4, "date": [d(2024, 1, 15), d(2024, 5, 15), d(2024, 6, 15), d(2024, 7, 15)]})
-    out = dh.fundamentals_asof(panel, f, concepts=["ni"], duration="quarter").sort("date")
+    out = dth.fundamentals_asof(panel, f, concepts=["ni"], duration="quarter").sort("date")
     assert out["ni"].to_list() == [None, 11.0, 11.0, 12.0]          # comparative of Q4 must not regress the value; restatement wins from its publication
     # no publication time: quarterly lag rule of 45 days after period end
     g = facts([("B", "rev", d(2024, 1, 1), d(2024, 3, 31), "QUARTER", 5.0, None)]).with_columns(pl.col("available_at").cast(pl.Datetime("ms")))
     pb = pl.DataFrame({"symbol": ["B", "B"], "date": [d(2024, 5, 10), d(2024, 5, 20)]})
-    ob = dh.fundamentals_asof(pb, g, concepts=["rev"], basis="QUARTER").sort("date")
+    ob = dth.fundamentals_asof(pb, g, concepts=["rev"], basis="QUARTER").sort("date")
     assert ob["rev"].to_list() == [None, 5.0]

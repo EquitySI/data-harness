@@ -11,7 +11,7 @@ freq: 1d
 nullable_ok: [quote_volume, trades, taker_buy_volume, adj_close]
 time: {column: date, kind: session_date, available: "after 00:00 UTC of date+1 (the daily bar covers date 00:00-24:00 UTC)", pit_safe: true}
 sources: [yahoo, binance]
-refresh: {mode: live, command: "dh refresh crypto_ohlcv_1d"}
+refresh: {mode: live, command: "dth refresh crypto_ohlcv_1d"}
 caveats:
   - "24/7 market: date is the UTC day. Align to equity sessions by date with care (weekends exist)."
   - "quote_volume/trades/taker_buy_volume exist only for Binance symbols."

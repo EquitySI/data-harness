@@ -8,5 +8,5 @@ dist/
 .DS_Store
 *.log
 .env
-# the data lake lives in ~/.cache/equitysi-dh (make install), never in the repository
+# the data lake lives in ~/.lazyquant/dth (make install), never in the repository
 data/

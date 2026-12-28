@@ -1,5 +1,5 @@
 # asset_class: etf. symbol: [name, category]. market = listing market (us for US-listed funds).
-# Add a line here, run `dh refresh etf_ohlcv_1d --only us`, and it is in the lake (+ instruments).
+# Add a line here, run `dth refresh etf_ohlcv_1d --only us`, and it is in the lake (+ instruments).
 market: us
 currency: USD
 items:

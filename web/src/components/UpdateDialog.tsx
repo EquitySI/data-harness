@@ -6,7 +6,7 @@ import type { UpdateDatasets, UpdateJob, UpdatePlan, UpdateStatus } from "@/lib/
 
 /** Open the update dialog from anywhere (the sidebar button listens for this). */
 export function openUpdate(datasets?: string[]) {
-  window.dispatchEvent(new CustomEvent("dh-open-update", { detail: { datasets: datasets ?? [] } }));
+  window.dispatchEvent(new CustomEvent("dth-open-update", { detail: { datasets: datasets ?? [] } }));
 }
 
 const active = (j: UpdateJob | null | undefined): boolean => !!j && (j.state === "running" || j.state === "queued");
@@ -76,7 +76,7 @@ function RunView({ job, onNew, onClose }: { job: UpdateJob; onNew: () => void; o
       </div>
       <Progress percent={job.percent} state={job.state} />
       {job.error && job.state !== "cancelled" && <div className="alert" style={{ marginTop: 10 }}><strong>Error.</strong> <span className="muted">{job.error}</span></div>}
-      {job.failed_jobs.length > 0 && <div className="alert" style={{ marginTop: 10 }}><strong>{job.failed_jobs.length} dataset(s) failed:</strong> <span className="muted">{job.failed_jobs.join(", ")}. The others were updated; run <code>dh update -v</code> for the details.</span></div>}
+      {job.failed_jobs.length > 0 && <div className="alert" style={{ marginTop: 10 }}><strong>{job.failed_jobs.length} dataset(s) failed:</strong> <span className="muted">{job.failed_jobs.join(", ")}. The others were updated; run <code>dth update -v</code> for the details.</span></div>}
       <div className="upd-cols">
         <div>
           <h3>Datasets</h3>
@@ -179,7 +179,7 @@ function PickView({ last, onStarted, preset }: { last: UpdateJob | null; onStart
       {err && <div className="alert" role="alert" style={{ marginTop: 6 }}><strong>Could not start.</strong> <span className="muted">{err}</span></div>}
       <div className="row" style={{ marginTop: 12 }}>
         <button className="btn primary" disabled={busy || empty || !!planErr || !data} onClick={() => void start()}>{busy ? "Starting…" : "Start update"}</button>
-        <span className="faint" style={{ fontSize: 12 }}>Same as <code>dh update{scope === "skill" ? ` ${skill}` : scope === "pick" && picked.size ? ` ${Array.from(picked).join(" ")}` : ""}{full ? " --full" : ""}</code></span>
+        <span className="faint" style={{ fontSize: 12 }}>Same as <code>dth update{scope === "skill" ? ` ${skill}` : scope === "pick" && picked.size ? ` ${Array.from(picked).join(" ")}` : ""}{full ? " --full" : ""}</code></span>
       </div>
     </>
   );
@@ -196,8 +196,8 @@ export function UpdateButton() {
   const hide = () => { dlg.current?.close(); setOpen(false); };
   useEffect(() => {
     const h = (e: Event) => show((e as CustomEvent<{ datasets?: string[] }>).detail?.datasets ?? []);
-    window.addEventListener("dh-open-update", h);
-    return () => window.removeEventListener("dh-open-update", h);
+    window.addEventListener("dth-open-update", h);
+    return () => window.removeEventListener("dth-open-update", h);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => { if (open && job && active(job)) setWatching(job.id); }, [open, job]);

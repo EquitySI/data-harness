@@ -8,7 +8,7 @@ columns: [market, node_id, node_name, node_type, sector, in_degree, out_degree, 
 freq: snap
 time: {column: null, kind: snapshot}
 sources: [derived]
-refresh: {mode: derived, command: "dh refresh ownership_network_edges"}
+refresh: {mode: derived, command: "dth refresh ownership_network_edges"}
 nullable_ok: [sector]
 skills: [vietnam-market]
 tags: [network, centrality]

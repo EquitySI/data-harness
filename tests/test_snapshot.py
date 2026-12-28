@@ -6,7 +6,7 @@ import os
 import polars as pl
 import pytest
 
-from data_harness import snapshot
+from dth import snapshot
 
 
 @pytest.fixture()
@@ -16,7 +16,7 @@ def lake(tmp_path, monkeypatch):
     monkeypatch.setattr(snapshot, "SNAP_DIR", snap)
     monkeypatch.setattr(snapshot, "MANIFEST", snap / "MANIFEST.json")
     monkeypatch.setattr(snapshot, "CHUNK_BYTES", 40_000)  # force several chunks from small files
-    monkeypatch.setattr("data_harness.catalog.stats", lambda: {"tables": {"t": {"rows": 3, "partitions": {"a": {"max": "2026-11-06"}}}}})
+    monkeypatch.setattr("dth.catalog.stats", lambda: {"tables": {"t": {"rows": 3, "partitions": {"a": {"max": "2026-11-06"}}}}})
     for m, n in (("us", 20_000), ("vn", 50)):
         d = data / "prices" / "t" / f"market={m}"
         d.mkdir(parents=True)

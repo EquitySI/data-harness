@@ -1,41 +1,57 @@
-"""data-harness: one uniform format for market data, plus the tools to find, load, join and validate it.
+"""The old name of the package `dth`. `import data_harness` and `import data_harness.<module>` give the same objects as `dth`.
 
-The public names below load their module on first use (PEP 562), so `import data_harness` - and therefore the `dh` command's
-`--help`, `--version` and the thin daemon client - never imports polars, duckdb, pyarrow or yaml.
+`data_harness.store` IS `dth.store`, not a copy: state, caches and patches are shared. Nothing is printed: programs read the output of these calls.
+New code imports `dth`.
 """
 
-from __future__ import annotations
-
 import importlib
+import importlib.abc
+import importlib.util
+import sys
 
-__version__ = "0.1.0"
+import dth
 
-_LAZY = {
-    "catalog": ("describe", "find", "list_tables", "spec"),
-    "normalize": ("ingest_staged", "normalize_dataframe", "save_raw_artifact"),
-    "pdf_preprocess": ("compare_extractions", "convert_pdf_to_markdown", "cross_check_loop", "preprocess_pdf"),
-    "store": ("load", "scan", "sql", "write_table"),
-    "pit": ("asof_join", "available_asof", "free_float_asof", "fundamentals_asof"),
-}
-_HOME = {name: module for module, names in _LAZY.items() for name in names}
-
-__all__ = sorted(_HOME)
+_OLD, _NEW = __name__, dth.__name__
 
 
-def __getattr__(name: str):
-    module = _HOME.get(name)
-    if module is not None:
-        value = getattr(importlib.import_module(f".{module}", __name__), name)
-        globals()[name] = value
-        return value
-    if not name.startswith("_"):  # submodules used as attributes (`data_harness.store`), as they were when everything was imported here
-        try:
-            return importlib.import_module(f".{name}", __name__)
-        except ModuleNotFoundError as e:
-            if e.name != f"{__name__}.{name}":
-                raise
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+class _SameModule(importlib.abc.InspectLoader):
+    """Loads `data_harness.x` by handing out the module `dth.x`."""
+
+    def __init__(self, target: str):
+        self.target = target
+
+    def create_module(self, spec):
+        module = importlib.import_module(self.target)
+        self.own = (module.__spec__, module.__loader__, module.__package__)
+        return module
+
+    def exec_module(self, module):          # already executed as dth.x; the import system just wrote the old name into it
+        module.__spec__, module.__loader__, module.__package__ = self.own
+
+    def _found(self):
+        return importlib.util.find_spec(self.target)
+
+    def is_package(self, fullname):
+        return self._found().submodule_search_locations is not None
+
+    def get_source(self, fullname):
+        return self._found().loader.get_source(self.target)
+
+    def get_code(self, fullname):           # `python -m data_harness.cli`
+        return self._found().loader.get_code(self.target)
 
 
-def __dir__() -> list[str]:
-    return sorted([*globals(), *__all__])
+class _OldNames(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if not fullname.startswith(_OLD + "."):
+            return None
+        new = _NEW + fullname[len(_OLD):]
+        found = importlib.util.find_spec(new)
+        if found is None:
+            return None
+        spec = importlib.util.spec_from_loader(fullname, _SameModule(new), origin=found.origin)
+        return spec
+
+
+sys.meta_path.insert(0, _OldNames())
+sys.modules[__name__] = dth

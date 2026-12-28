@@ -1,11 +1,11 @@
-"""`dh web`: host and port come from the command line, then DH_HOST / DH_PORT, then the defaults; the private API server answers."""
+"""`dth web`: host and port come from the command line, then DTH_HOST / DTH_PORT, then the defaults; the private API server answers."""
 import json
 import threading
 import urllib.request
 
 import pytest
 
-from data_harness import api, webstack
+from dth import api, webstack
 
 
 def test_dashboard_defaults():
@@ -13,11 +13,11 @@ def test_dashboard_defaults():
 
 
 def test_environment_sets_host_and_port():
-    assert webstack.settings(None, None, env={"DH_HOST": "127.0.0.1", "DH_PORT": "9000"}) == ("127.0.0.1", 9000)
+    assert webstack.settings(None, None, env={"DTH_HOST": "127.0.0.1", "DTH_PORT": "9000"}) == ("127.0.0.1", 9000)
 
 
 def test_command_line_beats_environment():
-    assert webstack.settings("10.0.0.5", 7000, env={"DH_HOST": "127.0.0.1", "DH_PORT": "9000"}) == ("10.0.0.5", 7000)
+    assert webstack.settings("10.0.0.5", 7000, env={"DTH_HOST": "127.0.0.1", "DTH_PORT": "9000"}) == ("10.0.0.5", 7000)
 
 
 def test_api_only_keeps_loopback_defaults():
@@ -25,13 +25,13 @@ def test_api_only_keeps_loopback_defaults():
 
 
 def test_empty_port_variable_is_ignored():
-    assert webstack.settings(None, None, env={"DH_PORT": ""}) == ("0.0.0.0", 9876)
+    assert webstack.settings(None, None, env={"DTH_PORT": ""}) == ("0.0.0.0", 9876)
 
 
 @pytest.mark.parametrize("bad", ["abc", "0", "70000", "-1"])
 def test_bad_port_stops_with_a_message(bad):
     with pytest.raises(SystemExit):
-        webstack.settings(None, None, env={"DH_PORT": bad})
+        webstack.settings(None, None, env={"DTH_PORT": bad})
 
 
 def test_private_api_server_answers_on_a_free_loopback_port():
@@ -59,22 +59,22 @@ def test_port_in_use_is_detected():
         srv.shutdown()
 
 
-# ---- Traefik compose (dh.equitysi.local, overridable with DH_TRAEFIK_HOST)
+# ---- Traefik compose (dth.equitysi.local, overridable with DTH_TRAEFIK_HOST)
 def test_traefik_compose_routes_the_host_to_the_dashboard_port():
     import yaml
 
-    from data_harness.paths import ROOT
+    from dth.paths import ROOT
 
     doc = yaml.safe_load((ROOT / "compose.traefik.yaml").read_text())
-    dh = doc["services"]["dh"]
-    labels = dh["labels"]
+    dth = doc["services"]["dth"]
+    labels = dth["labels"]
     assert labels["traefik.enable"] == "true"
-    assert labels["traefik.http.routers.dh.rule"] == "Host(`${DH_TRAEFIK_HOST:-dh.equitysi.local}`)"
-    assert labels["traefik.http.routers.dh.entrypoints"] == "${DH_TRAEFIK_ENTRYPOINT:-web}"
-    assert labels["traefik.docker.network"] == "${DH_TRAEFIK_NETWORK:-traefik-network}"
-    assert labels["traefik.http.services.dh.loadbalancer.server.port"] == "${DH_PORT:-9876}"
-    assert "traefik-network" in dh["networks"] and doc["networks"]["traefik-network"] == {"name": "${DH_TRAEFIK_NETWORK:-traefik-network}", "external": True}
-    assert "/api/healthz" in " ".join(dh["healthcheck"]["test"])
+    assert labels["traefik.http.routers.dth.rule"] == "Host(`${DTH_TRAEFIK_HOST:-${DH_TRAEFIK_HOST:-dth.equitysi.local}}`)"
+    assert labels["traefik.http.routers.dth.entrypoints"] == "${DTH_TRAEFIK_ENTRYPOINT:-${DH_TRAEFIK_ENTRYPOINT:-web}}"
+    assert labels["traefik.docker.network"] == "${DTH_TRAEFIK_NETWORK:-${DH_TRAEFIK_NETWORK:-traefik-network}}"
+    assert labels["traefik.http.services.dth.loadbalancer.server.port"] == "${DTH_PORT:-${DH_PORT:-9876}}"
+    assert "traefik-network" in dth["networks"] and doc["networks"]["traefik-network"] == {"name": "${DTH_TRAEFIK_NETWORK:-${DH_TRAEFIK_NETWORK:-traefik-network}}", "external": True}
+    assert "/api/healthz" in " ".join(dth["healthcheck"]["test"])
 
 
 def _rendered_compose(**env):
@@ -84,11 +84,11 @@ def _rendered_compose(**env):
 
     import pytest
 
-    from data_harness.paths import ROOT
+    from dth.paths import ROOT
 
     if not shutil.which("docker"):
         pytest.skip("docker CLI not installed")
-    full = {k: v for k, v in os.environ.items() if not k.startswith("DH_TRAEFIK_")}
+    full = {k: v for k, v in os.environ.items() if not k.startswith(("DTH_", "DH_"))}
     full.update(env)
     cmd = ["docker", "compose", "-f", "docker-compose.yml", "-f", "compose.traefik.yaml", "config"]
     r = subprocess.run(cmd, cwd=ROOT, env=full, capture_output=True, text=True, timeout=60)
@@ -100,26 +100,26 @@ def _rendered_compose(**env):
 
 def test_traefik_compose_renders_the_default_host():
     out = _rendered_compose()
-    assert "Host(`dh.equitysi.local`)" in out
-    assert "traefik.http.routers.dh.entrypoints: web" in out
+    assert "Host(`dth.equitysi.local`)" in out
+    assert "traefik.http.routers.dth.entrypoints: web" in out
     assert "name: traefik-network" in out
 
 
 def test_traefik_compose_host_override_by_env():
-    out = _rendered_compose(DH_TRAEFIK_HOST="dh.custom.local")
-    assert "Host(`dh.custom.local`)" in out
-    assert "dh.equitysi.local" not in out
+    out = _rendered_compose(DTH_TRAEFIK_HOST="dth.custom.local")
+    assert "Host(`dth.custom.local`)" in out
+    assert "dth.equitysi.local" not in out
 
 
 def test_traefik_compose_network_and_entrypoint_override_by_env():
-    out = _rendered_compose(DH_TRAEFIK_NETWORK="edge-net", DH_TRAEFIK_ENTRYPOINT="websecure")
+    out = _rendered_compose(DTH_TRAEFIK_NETWORK="edge-net", DTH_TRAEFIK_ENTRYPOINT="websecure")
     assert "name: edge-net" in out
-    assert "traefik.http.routers.dh.entrypoints: websecure" in out
+    assert "traefik.http.routers.dth.entrypoints: websecure" in out
     assert "traefik.docker.network: edge-net" in out
 
 
 def test_makefile_has_traefik_targets():
-    from data_harness.paths import ROOT
+    from dth.paths import ROOT
 
     text = (ROOT / "Makefile").read_text()
     assert "up-traefik:" in text and "down-traefik:" in text

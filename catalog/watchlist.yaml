@@ -1,4 +1,4 @@
-# Headline series shown by `dh watch` and the dashboard home page. [label, table, market, symbol]
+# Headline series shown by `dth watch` and the dashboard home page. [label, table, market, symbol]
 groups:
   Equity indices:
     - [S&P 500, index_ohlcv_1d, us, ^GSPC]

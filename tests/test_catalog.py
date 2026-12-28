@@ -1,8 +1,8 @@
 import re
 
-from data_harness import skills
-from data_harness.paths import ROOT
-from data_harness.schema import all_specs, column_dictionary
+from dth import skills
+from dth.paths import ROOT
+from dth.schema import all_specs, column_dictionary
 
 
 def test_specs_are_consistent():
@@ -25,7 +25,7 @@ def test_specs_are_consistent():
             assert other in specs, f"{t}: see_also {other}"
         for sk in s.skills:
             ref = skills.reference_for(sk)
-            assert ref and (ROOT / "skills" / "data-harness" / ref).exists(), f"{t}: skills entry {sk} has no reference in skills/data-harness"
+            assert ref and (ROOT / "skills" / "dth" / ref).exists(), f"{t}: skills entry {sk} has no reference in skills/dth"
         assert s.caveats or s.freq in ("static", "snap") or s.domain != "prices" or True
     assert all(c.type in ("str", "f64", "i64", "i32", "bool", "date", "datetime") for c in dic.values())
 
@@ -37,15 +37,15 @@ def test_time_vocabulary_is_closed():
 
 
 def test_every_table_is_documented_in_catalog_skill():
-    text = (ROOT / "skills" / "data-harness" / "references" / "catalog-and-validation.md").read_text()
+    text = (ROOT / "skills" / "dth" / "references" / "catalog-and-validation.md").read_text()
     for t in all_specs():
-        assert f"`{t}`" in text, f"{t} missing from skills/data-harness/references/catalog-and-validation.md"
+        assert f"`{t}`" in text, f"{t} missing from skills/dth/references/catalog-and-validation.md"
 
 
 def test_extraction_methods_are_documented_and_pdf_specs_name_the_pipeline():
     import yaml
 
-    from data_harness.normalize import allowed_extraction_methods
+    from dth.normalize import allowed_extraction_methods
 
     methods = allowed_extraction_methods()
     assert {"anymd_pdf", "agent_pdf_vision", "agent_browser", "pdf_parser", "agent_pdf"} <= methods

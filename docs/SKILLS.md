@@ -1,24 +1,25 @@
 # Skills
 
-data-harness is used by agents through **one skill**, `data-harness`, in [`skills/data-harness/`](../skills/data-harness/SKILL.md). Everything an agent needs is in it:
+dth is used by agents through **one skill**, `dth`, in [`skills/dth/`](../skills/dth/SKILL.md). Everything an agent needs is in it:
 `SKILL.md` (look-ahead guardrails, quickstart, routing), `references/` (workflow guides and one reference per domain group, with every table and every column) and `scripts/`.
-Adding a dataset never adds a skill: a table spec in `catalog/tables/` names its domain group, and `dh skills generate` puts it in that group's reference, the point-in-time matrix and the summary.
-`make install` / `dh install` copies it into every agent harness it finds; `dh skills generate` rebuilds the generated parts from the catalog; `dh skills list` prints the skill, its references and scripts.
+Adding a dataset never adds a skill: a table spec in `catalog/tables/` names its domain group, and `dth skills generate` puts it in that group's reference, the point-in-time matrix and the summary.
+`make install` / `dth install` copies it into every agent harness it finds; `dth skills generate` rebuilds the generated parts from the catalog; `dth skills list` prints the skill, its references and scripts.
 
 ## Calling the skill from each harness
 | harness | entry | how it is installed |
 |---|---|---|
-| Claude Code | `/dh:data-harness` | plugin `dh@dh-skills` (marketplace `dh-skills` = this repository) |
-| Codex | `$dh:data-harness` | plugin `dh@dh-skills` |
-| oh-my-pi (omp) | `/skill:data-harness` | plugin `dh@dh-skills` |
-| Hermes, OpenCode, Gemini CLI, Cursor, Amp, Windsurf, Goose ... (any skills directory, 55 harnesses: `dh agents`) | `data-harness` | the directory `data-harness/` copied into the harness's skills directory (with a `.dh-install` marker; uninstall removes only marked directories) |
+| Claude Code | `/dth:dth` | plugin `dth@dth-skills` (marketplace `dth-skills` = this repository) |
+| Codex | `$dth:dth` | plugin `dth@dth-skills` |
+| oh-my-pi (omp) | `/skill:dth` | plugin `dth@dth-skills` |
+| Hermes, OpenCode, Gemini CLI, Cursor, Amp, Windsurf, Goose ... (any skills directory, 55 harnesses: `dth agents`) | `dth` | the directory `dth/` copied into the harness's skills directory (with a `.dth-install` marker; uninstall removes only directories with that marker, or the `.dh-install` of earlier versions) |
 
-Without `make`: Claude Code `/plugin marketplace add EquitySI/data-harness`, then `/plugin install dh@dh-skills`.
-`dh install` is **idempotent**: run it again and it exits 0 - a marketplace that is already registered is left alone, an already-installed plugin is **refreshed**
-(`claude plugin marketplace update dh-skills` + `claude plugin update dh@dh-skills`; Codex `codex plugin marketplace upgrade dh-skills` + `codex plugin add dh@dh-skills`; omp reinstalls with `--force`),
-so a harness that cached the 19 skills of version 0.2 serves the single skill of 0.3 (restart the harness after the refresh). Skill directories are replaced in place, and every
-`.dh-install`-marked directory that is not a current skill - the 19 `dh-<skill>` copies of earlier versions (`dh-manager`, `dh-equities`, `dh-commodities` ...) - is pruned in every harness's skills directory.
-`dh install --agent claude,codex | --detected | --all | --no-data | --no-plugin | --dry-run`; `dh uninstall [--yes] [--keep-data]` removes it again.
+Without `make`: Claude Code `/plugin marketplace add lazyquant-org/dth`, then `/plugin install dth@dth-skills`.
+`dth install` is **idempotent**: run it again and it exits 0 - a marketplace that is already registered is left alone, an already-installed plugin is **refreshed**
+(`claude plugin marketplace update dth-skills` + `claude plugin update dth@dth-skills`; Codex `codex plugin marketplace upgrade dth-skills` + `codex plugin add dth@dth-skills`; omp reinstalls with `--force`),
+so a harness that cached an older version serves the current skill (restart the harness after the refresh). A copied skill directory that is already up to date is left alone.
+**The old name goes**: once the new skill is in place, `dth install` removes the plugin `dh@dh-skills` with its marketplace, and every skill directory an earlier version installed (marker `.dh-install`: the skill of the old name and the 19 `dh-<skill>` copies).
+It touches nothing without such a marker file, and nothing at all when the new skill could not be installed.
+`dth install --agent claude,codex | --detected | --all | --no-data | --no-plugin | --dry-run`; `dth uninstall [--yes] [--keep-data]` removes it again.
 
 ## What is in the skill
 | file | what | made by |
@@ -26,18 +27,18 @@ so a harness that cached the 19 skills of version 0.2 serves the single skill of
 | `SKILL.md` | look-ahead & point-in-time guardrails, where things are, CLI + Python quickstart, the five format rules, reference routing, scripts, hard rules; generated summary of domain groups, table counts and credentials | hand + generated block |
 | `references/point-in-time.md` | the master look-ahead guide: four time words, decision timing, `asof_join` / `free_float_asof` / `fundamentals_asof`, recipes per data type, the leakage list; **a PIT & look-ahead matrix of every table** | hand + generated matrix |
 | `references/conventions.md` | format: layout, partitions, keys, column dictionary, codes, units (thousand VND, minor currencies, percent vs ratio), null policy, multimedia normalization | hand |
-| `references/loading-and-panels.md` | Polars, `dh get` / `dh sql`, DuckDB, Parquet globs, JavaScript, pushdown, big tables; model-ready (symbol x date) panels, labels, embargoed splits | hand |
-| `references/catalog-and-validation.md` | `dh list / describe / find`, domains and tables, naming grammar, series ids; `dh validate` checks and the data-quality problems already fixed | hand |
-| `references/ingest-and-extract.md` | `dh update` / `dh refresh`, tickers by YAML, new sources and tables, HTML / PDF / XLSX extraction, `catalog/normalization.yaml`, `dh ingest-staged` | hand |
+| `references/loading-and-panels.md` | Polars, `dth get` / `dth sql`, DuckDB, Parquet globs, JavaScript, pushdown, big tables; model-ready (symbol x date) panels, labels, embargoed splits | hand |
+| `references/catalog-and-validation.md` | `dth list / describe / find`, domains and tables, naming grammar, series ids; `dth validate` checks and the data-quality problems already fixed | hand |
+| `references/ingest-and-extract.md` | `dth update` / `dth refresh`, tickers by YAML, new sources and tables, HTML / PDF / XLSX extraction, `catalog/normalization.yaml`, `dth ingest-staged` | hand |
 | `references/pdf-understand.md` | the Tesseract -> anymd -> Vision loop below | hand |
 | `references/sources.md` | every source: trust tier, url, terms, cadence, credentials, tables | generated |
-| `references/domains/<group>.md` | domain guidance + **every table**: path, partition, frequency, grain, refresh, sources, a look-ahead block (time column, availability rule, `pit_safe`, LOOK-AHEAD WARNINGs) and a column dictionary (type, unit, nullable, meaning, PIT role), caveats, `dh validate` checks | hand + generated block |
-| `scripts/update.py` `retrieve.py` `describe.py` `validate.py` | standard-library wrappers of `dh update` (`--domain`, tables, `--all`, `--full`, `--dry-run`), `dh get`, `dh list / describe / find`, `dh validate` | generated |
+| `references/domains/<group>.md` | domain guidance + **every table**: path, partition, frequency, grain, refresh, sources, a look-ahead block (time column, availability rule, `pit_safe`, LOOK-AHEAD WARNINGs) and a column dictionary (type, unit, nullable, meaning, PIT role), caveats, `dth validate` checks | hand + generated block |
+| `scripts/update.py` `retrieve.py` `describe.py` `validate.py` | standard-library wrappers of `dth update` (`--domain`, tables, `--all`, `--full`, `--dry-run`), `dth get`, `dth list / describe / find`, `dth validate` | generated |
 
-`dh skills generate` is tested to leave no diff, and to document every catalog table in a domain reference and in the PIT matrix.
+`dth skills generate` is tested to leave no diff, and to document every catalog table in a domain reference and in the PIT matrix.
 
 ## Domain groups
-`dh update --domain <group>` (alias `--skill <group>`, the names of the old data skills) downloads the tables the group owns; `references/domains/<group>.md` explains them.
+`dth update --domain <group>` (alias `--skill <group>`, the names of the old data skills) downloads the tables the group owns; `references/domains/<group>.md` explains them.
 
 | group | tables |
 |---|---|
@@ -53,7 +54,7 @@ so a harness that cached the 19 skills of version 0.2 serves the single skill of
 | `instruments` | `instruments`, the instrument master (reference only: no `--domain`) |
 
 ## Rules the skill keeps
-Real data only (gaps are `null`); one format (`catalog/columns.yaml`, `dh validate` clean before and after any change); point-in-time (join slow facts on `effective_date` / `available_at`); no hand edits of the lake (change data through a source module + `dh update`);
+Real data only (gaps are `null`); one format (`catalog/columns.yaml`, `dth validate` clean before and after any change); point-in-time (join slow facts on `effective_date` / `available_at`); no hand edits of the lake (change data through a source module + `dth update`);
 document what you learn (table spec `caveats`); say how far to trust a source (`trust` tier in `catalog/sources.yaml`); research code does not live in this repository. Full text: [AGENTS.md](../AGENTS.md).
 
 ## PDF: Tesseract -> anymd -> Vision loop (`references/pdf-understand.md`)
@@ -61,16 +62,16 @@ A PDF is read in this order, for every table that goes into the lake - skipping 
 
 | step | what | tool |
 |---|---|---|
-| 1 | **Rotate + DPI**: render every page at 300 DPI; Tesseract OSD finds 0 / 90 / 180 / 270; pages are turned upright | `dh pdf-prep FILE.pdf` |
-| 2 | **Markdown**: `anymd upright.pdf --ocr auto --images refs` (local, OCR through Tesseract) -> `upright.md`, `markdown_records.jsonl` (one record per cell: `{page, row, column, value}`) | `dh pdf-prep` |
+| 1 | **Rotate + DPI**: render every page at 300 DPI; Tesseract OSD finds 0 / 90 / 180 / 270; pages are turned upright | `dth pdf-prep FILE.pdf` |
+| 2 | **Markdown**: `anymd upright.pdf --ocr auto --images refs` (local, OCR through Tesseract) -> `upright.md`, `markdown_records.jsonl` (one record per cell: `{page, row, column, value}`) | `dth pdf-prep` |
 | 3 | **Vision**: a strong vision model reads the upright `page-NNNN.png` files and writes the same records; a cell it cannot read is `null`, never a guess | the agent |
-| 4 | **Correction loop**: compare values, signs, units, dates and table structure; re-read mismatched pages at 400 DPI; at most 3 rounds; still different -> `null` with the page cited | `dh pdf-check`, `cross_check_loop()` |
+| 4 | **Correction loop**: compare values, signs, units, dates and table structure; re-read mismatched pages at 400 DPI; at most 3 rounds; still different -> `null` with the page cited | `dth pdf-check`, `cross_check_loop()` |
 | 5 | **Normalize** to the column's canonical unit | `references/ingest-and-extract.md` |
-| 6 | **Stage + validate**: `dh ingest-staged TABLE rows.jsonl --raw-unit .. --tz ..`, then `dh validate TABLE` | `dh ingest-staged` |
+| 6 | **Stage + validate**: `dth ingest-staged TABLE rows.jsonl --raw-unit .. --tz ..`, then `dth validate TABLE` | `dth ingest-staged` |
 
 ```bash
-dh pdf-prep report.pdf --pages 1-12,40 --retry 3,5 --retry-dpi 400      # steps 1-2 (+ retry renders)
-dh pdf-check work/markdown_records.jsonl vision.jsonl --key page,row,column --tolerance value=0.05   # step 4: exit 0 = match, 1 = discrepancies with page citations
+dth pdf-prep report.pdf --pages 1-12,40 --retry 3,5 --retry-dpi 400      # steps 1-2 (+ retry renders)
+dth pdf-check work/markdown_records.jsonl vision.jsonl --key page,row,column --tolerance value=0.05   # step 4: exit 0 = match, 1 = discrepancies with page citations
 ```
 Needs `pdftoppm` (poppler-utils), `tesseract` with `osd`, `anymd` (`PATH` or `~/.bun/bin/anymd`); `qpdf` is optional. The loop ends when both readings agree, never by choosing the preferred one; rows carry `extraction_method: agent_pdf`, `doc_hash`, `raw_unit` / `unit_multiplier`.
-The page images go only to the vision model the user's harness already uses. These commands run in-process, never through the daemon ([CLI_AND_DAEMON.md](CLI_AND_DAEMON.md)). Details: [pdf-understand.md](../skills/data-harness/references/pdf-understand.md), [ingest-and-extract.md](../skills/data-harness/references/ingest-and-extract.md).
+The page images go only to the vision model the user's harness already uses. These commands run in-process, never through the daemon ([CLI_AND_DAEMON.md](CLI_AND_DAEMON.md)). Details: [pdf-understand.md](../skills/dth/references/pdf-understand.md), [ingest-and-extract.md](../skills/dth/references/ingest-and-extract.md).

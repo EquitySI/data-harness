@@ -8,7 +8,7 @@ columns: [market, symbol, snapshot_date, market_cap, enterprise_value, pe_traili
 freq: snap
 time: {column: snapshot_date, kind: snapshot, available: "snapshot_date", pit_safe: "only from snapshot_date onwards"}
 sources: [yahoo]
-refresh: {mode: live, command: "dh refresh fundamental_snapshot"}
+refresh: {mode: live, command: "dth refresh fundamental_snapshot"}
 caveats:
   - "NOT usable for historical backtests: the metrics are as of snapshot_date."
   - "Rates are ratios (0.25 = 25%) except pe_*, ev_to_ebitda, beta which are multiples."

@@ -149,7 +149,7 @@ function SchemaTab({ t }: { t: TableDetail }) {
         </div>
         <div className="card">
           <h2>Use it from the terminal</h2>
-          <pre><code>{`dh describe ${t.id}\ndh get ${t.id} ${t.partition === "market" ? "--market us " : ""}${t.grain.includes("symbol") ? "--symbols AAPL " : ""}--limit 100 --out ${t.id}.csv\ndh sql "select * from ${t.id} limit 10"\ndh update ${t.id}`}</code></pre>
+          <pre><code>{`dth describe ${t.id}\ndh get ${t.id} ${t.partition === "market" ? "--market us " : ""}${t.grain.includes("symbol") ? "--symbols AAPL " : ""}--limit 100 --out ${t.id}.csv\ndh sql "select * from ${t.id} limit 10"\ndh update ${t.id}`}</code></pre>
           {t.caveats.length > 0 && <><h3>Caveats</h3><ul style={{ margin: 0, paddingLeft: 18 }}>{t.caveats.map((c, i) => <li key={i}>{c}</li>)}</ul></>}
           {t.see_also.length > 0 && <p className="muted" style={{ marginTop: 8 }}>See also: {t.see_also.map((s) => <Link key={s} href={`/d/${s}`} style={{ marginRight: 8 }}>{s}</Link>)}</p>}
         </div>

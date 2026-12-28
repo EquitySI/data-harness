@@ -8,7 +8,7 @@ columns: [market, bank, meeting_date, available_at, effective_date, action, chan
 freq: event
 time: {column: meeting_date, kind: event, available: "available_at (official release instant, UTC)", pit_safe: true}
 sources: [federalreserve.gov, fred, bis, boe]
-refresh: {mode: derived, command: "dh refresh policy_rate_decisions"}
+refresh: {mode: derived, command: "dth refresh policy_rate_decisions"}
 nullable_ok: [rate_low_after, title, url]
 checks:
   - {name: available_before_effective, violation: "available_at::DATE > effective_date", max_frac: 0.0}

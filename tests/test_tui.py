@@ -1,16 +1,16 @@
-"""`dh tui`: the chart renderer (no lake needed) and the terminal UI driven headless (needs the lake)."""
+"""`dth tui`: the chart renderer (no lake needed) and the terminal UI driven headless (needs the lake)."""
 import asyncio
 
 import pytest
 from textual.widgets import DataTable, Static, TabbedContent
 
-from data_harness import explore, tui
-from data_harness.paths import DATA_DIR
+from dth import explore, tui
+from dth.paths import DATA_DIR
 
 needs_lake = pytest.mark.skipif(not (DATA_DIR / "prices").exists(), reason="no data in this checkout")
 
 
-# ---- area chart (shared by `dh plot` and the TUI)
+# ---- area chart (shared by `dth plot` and the TUI)
 def test_area_rows_shape():
     rows = explore.area_rows([1, 2, 3, 4, 5], width=10, height=4)
     assert len(rows) == 4 and all(len(r) == 5 for r in rows)      # narrower than the width: one column per value
@@ -139,7 +139,7 @@ def test_helpers():
 # ---- the update window (a fake job file stands in for the downloader: nothing is downloaded)
 import json  # noqa: E402
 
-from data_harness import progress, updater  # noqa: E402
+from dth import progress, updater  # noqa: E402
 
 
 @pytest.fixture()

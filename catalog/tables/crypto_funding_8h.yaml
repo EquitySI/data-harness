@@ -10,7 +10,7 @@ column_notes:
 freq: 8h
 time: {column: available_at, kind: publication, available: "available_at", pit_safe: true}
 sources: [binance]
-refresh: {mode: live, command: "dh refresh crypto_funding_8h"}
+refresh: {mode: live, command: "dth refresh crypto_funding_8h"}
 nullable_ok: [mark_price]
 checks:
   - {name: funding_sane, violation: "abs(funding_rate) > 0.05", max_frac: 0.0}

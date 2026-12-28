@@ -8,7 +8,7 @@ columns: [market, curve, tenor, date, yield_pct]
 freq: 1d
 time: {column: date, kind: observation_day, available: "published after local sovereign market close (use next session)", pit_safe: true}
 sources: [treasury, mof_jgb, ecb, boe, boc]
-refresh: {mode: live, command: "dh refresh yield_curve_1d"}
+refresh: {mode: live, command: "dth refresh yield_curve_1d"}
 caveats:
   - "Tenors started at different dates (US 2M in 2018, 20Y gap 1987-1993; JGB 40Y in 2007). Check per market and tenor."
   - "Curve conventions vary by issuer: US Treasury and JGB are par yields; ECB AAA is Svensson spot/zero-coupon; BoE and BoC are benchmark par yields."

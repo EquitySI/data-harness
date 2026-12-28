@@ -1,20 +1,20 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "dh-skills",
+  "name": "dth-skills",
   "owner": {
     "name": "EquitySI"
   },
   "metadata": {
-    "description": "data-harness skills",
-    "version": "0.2.0"
+    "description": "the dth skill",
+    "version": "0.4.0"
   },
   "plugins": [
     {
-      "name": "dh",
+      "name": "dth",
       "source": "./",
-      "description": "Uniform multi-market data lake as agent skills: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows and text, with download/update scripts and point-in-time joins. Start with /dh. In omp: /skill:dh.",
+      "description": "Uniform multi-market data lake as one agent skill, dth: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows and text, with download/update scripts and point-in-time joins. Start with /skill:dth.",
       "category": "development",
-      "homepage": "https://github.com/EquitySI/data-harness"
+      "homepage": "https://github.com/lazyquant-org/dth"
     }
   ]
 }

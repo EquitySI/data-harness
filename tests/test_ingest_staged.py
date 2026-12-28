@@ -4,8 +4,8 @@ from datetime import date, datetime
 import polars as pl
 import pytest
 
-import data_harness as dh
-from data_harness import cli, store
+import dth
+from dth import cli, store
 
 
 def test_ingest_staged_jsonl_normalizes_and_writes(lake, tmp_path):
@@ -46,7 +46,7 @@ def test_ingest_staged_jsonl_normalizes_and_writes(lake, tmp_path):
     ]
     staged.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
 
-    res = dh.ingest_staged("fundamental_facts", staged, raw_unit="billion", tz="America/New_York")
+    res = dth.ingest_staged("fundamental_facts", staged, raw_unit="billion", tz="America/New_York")
     assert res["rows_written"] == 2
     assert res["errors"] == []
 
@@ -67,11 +67,11 @@ def test_ingest_staged_csv_and_parquet_and_dry_run(lake, tmp_path):
         "us,treasury_par,10Y,15/01/2026,4.25%\n"
         "us,treasury_par,2Y,15/01/2026,385 bps\n"
     )
-    dry = dh.ingest_staged("yield_curve_1d", csv_path, dayfirst=True, dry_run=True)
+    dry = dth.ingest_staged("yield_curve_1d", csv_path, dayfirst=True, dry_run=True)
     assert dry["dry_run"] is True and dry["rows_written"] == 0
     assert not store.partition_files("yield_curve_1d")
 
-    res = dh.ingest_staged("yield_curve_1d", csv_path, dayfirst=True)
+    res = dth.ingest_staged("yield_curve_1d", csv_path, dayfirst=True)
     assert res["rows_written"] == 2
     df = store.load("yield_curve_1d", market="us").sort("tenor")
     assert df["yield_pct"].to_list() == pytest.approx([4.25, 3.85])
@@ -80,7 +80,7 @@ def test_ingest_staged_csv_and_parquet_and_dry_run(lake, tmp_path):
     # Parquet upsert
     pq_path = tmp_path / "curves_add.parquet"
     pl.DataFrame([{"market": "us", "curve": "treasury_par", "tenor": "5Y", "date": date(2026, 1, 15), "yield_pct": 4.05}]).write_parquet(pq_path)
-    res2 = dh.ingest_staged("yield_curve_1d", pq_path)
+    res2 = dth.ingest_staged("yield_curve_1d", pq_path)
     assert res2["rows_written"] == 3
 
 
@@ -88,7 +88,7 @@ def test_ingest_staged_rejects_empty_and_rolls_back_on_validation_error(lake, tm
     empty_path = tmp_path / "empty.json"
     empty_path.write_text("[]")
     with pytest.raises(ValueError, match="0 rows"):
-        dh.ingest_staged("yield_curve_1d", empty_path)
+        dth.ingest_staged("yield_curve_1d", empty_path)
 
     # First write valid row
     good = pl.DataFrame([{"market": "us", "symbol": "AAA", "date": date(2025, 1, 2), "open": 10.0, "high": 11.0, "low": 9.0, "close": 10.5, "adj_close": 10.5, "volume": 100.0}])
@@ -98,7 +98,7 @@ def test_ingest_staged_rejects_empty_and_rolls_back_on_validation_error(lake, tm
     bad_path = tmp_path / "bad.jsonl"
     bad_path.write_text(json.dumps({"market": "us", "symbol": "BBB", "date": "2025-01-02", "open": 10.0, "high": 11.0, "low": 9.0, "close": -5.0, "adj_close": -5.0, "volume": 100.0}) + "\n")
     with pytest.raises(ValueError, match="validation failed"):
-        dh.ingest_staged("equity_ohlcv_1d", bad_path)
+        dth.ingest_staged("equity_ohlcv_1d", bad_path)
 
     # Rollback restored the original 1-row state
     after = store.load("equity_ohlcv_1d")

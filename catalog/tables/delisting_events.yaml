@@ -13,7 +13,7 @@ column_notes:
 freq: event
 time: {column: effective_date, kind: effective, available: "available_at (filing/notice date UTC)", pit_safe: true}
 sources: [sec_edgar, jpx, vndirect]
-refresh: {mode: live, command: "dh refresh delisting_events"}
+refresh: {mode: live, command: "dth refresh delisting_events"}
 nullable_ok: [available_at, name, exchange, form, filing_id, reason, source_url, doc_hash]
 caveats:
   - "SEC Form 25 delistings generally become effective 10 days after filing with the SEC; filing date is stored in available_at and effective_date reflects the Form 25 filing/effective date."

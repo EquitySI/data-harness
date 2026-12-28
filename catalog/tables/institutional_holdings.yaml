@@ -16,7 +16,7 @@ column_notes:
 freq: event
 time: {column: available_at, kind: publication, available: "available_at (SEC 13F acceptance time UTC, ~45 days after period_end)", pit_safe: true}
 sources: [sec_edgar, ssga]
-refresh: {mode: live, command: "dh refresh institutional_holdings"}
+refresh: {mode: live, command: "dth refresh institutional_holdings"}
 nullable_ok: [name, shares_held, market_value, put_call, accession, source_url, doc_hash, raw_unit, unit_multiplier]
 checks:
   - {name: non_negative_holdings, violation: "shares_held < 0 OR market_value < 0", max_frac: 0.0}

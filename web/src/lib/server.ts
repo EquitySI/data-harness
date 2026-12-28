@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { env } from "@/lib/env";
 
 const run = promisify(execFile);
 
-/** What every `dh api` call returns. */
+/** What every `dth api` call returns. */
 export type Envelope = { ok: true; data: unknown } | { ok: false; error: string };
 
 export const ENDPOINTS = [
@@ -13,10 +14,10 @@ export const ENDPOINTS = [
 /** The only endpoints that change anything (start / stop the downloader); see route.ts for who may call them. */
 export const ACTIONS = ["update_start", "update_cancel"] as const;
 
-// The dashboard reads through the CLI. `dh web` hosts the CLI's API in-process (Python and DuckDB stay warm: tens of ms per call); if that is not
-// reachable, every call spawns `dh api <endpoint>` instead (about a second). Either way no Parquet file is read here.
-const SERVE_URL = process.env.DH_SERVE_URL || "http://127.0.0.1:8787";
-const DH_BIN = process.env.DH_BIN || "dh";
+// The dashboard reads through the CLI. `dth web` hosts the CLI's API in-process (Python and DuckDB stay warm: tens of ms per call); if that is not
+// reachable, every call spawns `dth api <endpoint>` instead (about a second). Either way no Parquet file is read here.
+const SERVE_URL = env("SERVE_URL") || "http://127.0.0.1:8787";
+const DTH_BIN = env("BIN") || "dth";
 let serveDownUntil = 0;
 
 async function viaServe(endpoint: string, params: Record<string, unknown>): Promise<Envelope | null> {
@@ -37,19 +38,19 @@ async function viaServe(endpoint: string, params: Record<string, unknown>): Prom
   }
 }
 
-export async function callDh(endpoint: string, params: Record<string, unknown> = {}): Promise<Envelope> {
+export async function callDth(endpoint: string, params: Record<string, unknown> = {}): Promise<Envelope> {
   if (!(ENDPOINTS as readonly string[]).includes(endpoint) && !(ACTIONS as readonly string[]).includes(endpoint)) return { ok: false, error: `unknown endpoint '${endpoint}'` };
   const served = await viaServe(endpoint, params);
   if (served) return served;
   try {
-    const { stdout } = await run(DH_BIN, ["api", endpoint, JSON.stringify(params)], { maxBuffer: 256 * 1024 * 1024, timeout: 180_000 });
+    const { stdout } = await run(DTH_BIN, ["api", endpoint, JSON.stringify(params)], { maxBuffer: 256 * 1024 * 1024, timeout: 180_000 });
     return JSON.parse(stdout) as Envelope;
   } catch (e) {
     const err = e as { stdout?: string; code?: string; message: string };
     if (err.stdout) {
       try { return JSON.parse(err.stdout) as Envelope; } catch { /* fall through */ }
     }
-    if (err.code === "ENOENT") return { ok: false, error: `the 'dh' command was not found (set DH_BIN, or run 'make install' in the data-harness repository)` };
+    if (err.code === "ENOENT") return { ok: false, error: `the 'dth' command was not found (set DTH_BIN, or run 'make install' in the dth repository)` };
     return { ok: false, error: err.message.slice(0, 400) };
   }
 }

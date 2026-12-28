@@ -1,4 +1,4 @@
-"""`dh install` is idempotent: running it again exits 0, also when the Claude marketplace is already registered."""
+"""`dth install` is idempotent: running it again exits 0, also when the Claude marketplace is already registered."""
 import json
 import os
 import stat
@@ -6,30 +6,30 @@ import textwrap
 
 import pytest
 
-from data_harness import cli, install, skills
+from dth import cli, install, skills
 
 FAKE_CLAUDE = textwrap.dedent("""\
     #!/bin/sh
     # a stand-in for the `claude` CLI: remembers what was registered in $FAKE_STATE, complains like the real one when asked twice
     echo "$@" >> "$FAKE_STATE/calls"
     case "$*" in
-      "plugin marketplace list") [ -f "$FAKE_STATE/market" ] && echo "  > dh-skills"; exit 0 ;;
-      "plugin list") [ -f "$FAKE_STATE/plugin" ] && echo "  > dh@dh-skills"; exit 0 ;;
+      "plugin marketplace list") [ -f "$FAKE_STATE/market" ] && echo "  > dth-skills"; exit 0 ;;
+      "plugin list") [ -f "$FAKE_STATE/plugin" ] && echo "  > dth@dth-skills"; exit 0 ;;
       "plugin marketplace add"*)
         if [ -n "$FAKE_BROKEN" ]; then echo "network down" >&2; exit 1; fi
-        if [ -f "$FAKE_STATE/market" ]; then echo "Marketplace 'dh-skills' already exists" >&2; exit 1; fi
-        touch "$FAKE_STATE/market"; echo "Added marketplace dh-skills" ;;
+        if [ -f "$FAKE_STATE/market" ]; then echo "Marketplace 'dth-skills' already exists" >&2; exit 1; fi
+        touch "$FAKE_STATE/market"; echo "Added marketplace dth-skills" ;;
       "plugin install"*)
-        if [ -f "$FAKE_STATE/plugin" ]; then echo "dh@dh-skills is already installed" >&2; exit 1; fi
-        touch "$FAKE_STATE/plugin"; echo "Installed dh@dh-skills" ;;
+        if [ -f "$FAKE_STATE/plugin" ]; then echo "dth@dth-skills is already installed" >&2; exit 1; fi
+        touch "$FAKE_STATE/plugin"; echo "Installed dth@dth-skills" ;;
       "plugin marketplace update"*)
         if [ -n "$FAKE_REFRESH_BROKEN" ]; then echo "network down" >&2; exit 1; fi
-        if [ -f "$FAKE_STATE/fresh" ]; then echo "Marketplace dh-skills is already up to date" >&2; exit 1; fi
-        echo "Updated marketplace dh-skills" ;;
+        if [ -f "$FAKE_STATE/fresh" ]; then echo "Marketplace dth-skills is already up to date" >&2; exit 1; fi
+        echo "Updated marketplace dth-skills" ;;
       "plugin update"*)
         if [ -n "$FAKE_REFRESH_BROKEN" ]; then echo "network down" >&2; exit 1; fi
-        if [ -f "$FAKE_STATE/fresh" ]; then echo "dh@dh-skills is already at the latest version" >&2; exit 1; fi
-        touch "$FAKE_STATE/fresh"; echo "Updated dh@dh-skills to 0.3.0" ;;
+        if [ -f "$FAKE_STATE/fresh" ]; then echo "dth@dth-skills is already at the latest version" >&2; exit 1; fi
+        touch "$FAKE_STATE/fresh"; echo "Updated dth@dth-skills to 0.3.0" ;;
       *) exit 0 ;;
     esac
 """)
@@ -62,7 +62,7 @@ def test_second_install_exits_zero_and_registers_nothing_twice(fake_claude, caps
     assert install.install(["claude"], project_dir=str(fake_claude)) == 0
     assert len(_calls(fake_claude)) == 2, "marketplace and plugin were registered again"
     out = capsys.readouterr().out
-    assert "already registered" in out and "already installed" in out and "enabled as /dh:data-harness" in out
+    assert "already registered" in out and "already installed" in out and "enabled as /dth:dth" in out
 
 
 def test_already_registered_marketplace_is_success_even_when_the_listing_is_unreadable(fake_claude, monkeypatch, capsys):
@@ -99,15 +99,15 @@ def test_skill_directories_are_replaced_not_duplicated(tmp_path, monkeypatch):
     monkeypatch.setattr(install.shutil, "which", lambda name: None)    # no harness CLI: copy the skills into the harness's directory
     for _ in range(3):
         assert install.install(["hermes"], project_dir=str(tmp_path)) == 0
-    base = home / ".hermes" / "skills" / "dh"
+    base = home / ".hermes" / "skills" / "dth"
     names = sorted(p.name for p in base.iterdir())
-    assert names == ["data-harness"] == install.skill_names()
-    assert (base / "data-harness" / install.MARKER).exists()
-    assert (base / "data-harness" / "SKILL.md").read_text().startswith("---\nname: data-harness\n")
+    assert names == ["dth"] == install.skill_names()
+    assert (base / "dth" / install.MARKER).exists()
+    assert (base / "dth" / "SKILL.md").read_text().startswith("---\nname: dth\n")
 
 
 def test_already_pattern_matches_the_usual_messages():
-    for text in ("Marketplace 'dh-skills' already exists", "Plugin dh@dh-skills is already installed", "already registered", "Already added"):
+    for text in ("Marketplace 'dth-skills' already exists", "Plugin dth@dth-skills is already installed", "already registered", "Already added"):
         assert install.ALREADY.search(text), text
     assert not install.ALREADY.search("network down")
 
@@ -117,15 +117,15 @@ LEGACY = ["catalog", "commodities", "conventions", "equities", "events-text", "e
 
 
 def _legacy_dirs(base):
-    """The 19 `dh-<skill>` directories an earlier `dh install` left in a harness, plus one directory the user owns."""
+    """The 19 `dh-<skill>` directories an earlier version's install left in a harness, plus one directory the user owns."""
     base.mkdir(parents=True, exist_ok=True)
     for name in LEGACY:
         d = base / f"dh-{name}"
         d.mkdir()
         (d / "SKILL.md").write_text(f"---\nname: dh-{name}\ndescription: old\n---\n")
-        (d / install.MARKER).write_text(json.dumps({"source": "/old/checkout", "skill": name}) + "\n")
-    (base / "dh-mine").mkdir()                       # not installed by data-harness: no marker, never touched
-    (base / "dh-mine" / "SKILL.md").write_text("mine")
+        (d / install.OLD_MARKER).write_text(json.dumps({"source": "/old/checkout", "skill": name}) + "\n")
+    (base / "dth-mine").mkdir()                       # not installed by dth: no marker, never touched
+    (base / "dth-mine" / "SKILL.md").write_text("mine")
 
 
 def test_install_prunes_the_19_legacy_skill_dirs_in_every_harness(tmp_path, monkeypatch, capsys):
@@ -133,18 +133,18 @@ def test_install_prunes_the_19_legacy_skill_dirs_in_every_harness(tmp_path, monk
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(skills, "generate", lambda: [])
     monkeypatch.setattr(install.shutil, "which", lambda name: None)
-    bases = [home / ".hermes" / "skills" / "dh", home / ".config" / "opencode" / "skills", home / ".gemini" / "skills"]
+    bases = [home / ".hermes" / "skills" / "dth", home / ".config" / "opencode" / "skills", home / ".gemini" / "skills"]
     for b in bases:
         _legacy_dirs(b)
-    (bases[0] / "dh-data-harness").mkdir()           # a double-prefixed copy is stale too
-    (bases[0] / "dh-data-harness" / install.MARKER).write_text(json.dumps({"skill": "data-harness"}))
+    (bases[0] / "dth-dth").mkdir()           # a double-prefixed copy is stale too
+    (bases[0] / "dth-dth" / install.MARKER).write_text(json.dumps({"skill": "dth"}))
     assert install.install(["hermes", "opencode", "gemini-cli"], project_dir=str(tmp_path)) == 0
     for b in bases:
-        assert sorted(p.name for p in b.iterdir()) == ["data-harness", "dh-mine"], b
-        assert (b / "data-harness" / "references" / "domains" / "commodities.md").exists() and (b / "data-harness" / "scripts" / "update.py").exists()
+        assert sorted(p.name for p in b.iterdir()) == ["dth", "dth-mine"], b
+        assert (b / "dth" / "references" / "domains" / "commodities.md").exists() and (b / "dth" / "scripts" / "update.py").exists()
     assert "19 stale removed" in capsys.readouterr().out
     assert install.install(["hermes", "opencode", "gemini-cli"], project_dir=str(tmp_path)) == 0     # idempotent
-    assert sorted(p.name for p in bases[1].iterdir()) == ["data-harness", "dh-mine"]
+    assert sorted(p.name for p in bases[1].iterdir()) == ["dth", "dth-mine"]
 
 
 def test_dry_run_prune_only_reports(tmp_path):
@@ -159,7 +159,7 @@ def test_plugin_install_also_prunes_legacy_copies(fake_claude, capsys):
     base = fake_claude.parent / "home" / ".claude" / "skills"
     _legacy_dirs(base)
     assert install.install(["claude"], project_dir=str(fake_claude)) == 0
-    assert sorted(p.name for p in base.iterdir()) == ["dh-mine"]
+    assert sorted(p.name for p in base.iterdir()) == ["dth-mine"]
     assert "19 stale skill dir(s) removed" in capsys.readouterr().out
 
 
@@ -171,7 +171,7 @@ def test_installed_plugin_is_refreshed_and_install_stays_idempotent(fake_claude,
     assert install.install(["claude"], project_dir=str(fake_claude)) == 0
     assert _refresh_calls(fake_claude) == []                     # fresh install: nothing to refresh
     assert install.install(["claude"], project_dir=str(fake_claude)) == 0
-    assert _refresh_calls(fake_claude) == ["plugin marketplace update dh-skills", "plugin update dh@dh-skills --scope user"]
+    assert _refresh_calls(fake_claude) == ["plugin marketplace update dth-skills", "plugin update dth@dth-skills --scope user"]
     assert install.install(["claude"], project_dir=str(fake_claude)) == 0     # already up to date: still 0
     out = capsys.readouterr().out
     assert "refreshing it" in out and "already there: nothing to do" in out and "WARNING" not in out
@@ -183,10 +183,10 @@ def test_failed_refresh_warns_but_keeps_the_installed_plugin(fake_claude, monkey
     monkeypatch.setenv("FAKE_REFRESH_BROKEN", "1")
     assert install.install(["claude"], project_dir=str(fake_claude)) == 0
     out = capsys.readouterr().out
-    assert "WARNING: could not refresh the plugin" in out and "claude plugin update dh@dh-skills" in out
+    assert "WARNING: could not refresh the plugin" in out and "claude plugin update dth@dth-skills" in out
 
 
 def test_refresh_commands_per_harness():
-    assert install.refresh_commands(install.AGENTS["claude"], "project")[1] == ["claude", "plugin", "update", "dh@dh-skills", "--scope", "project"]
-    assert install.refresh_commands(install.AGENTS["codex"], "user")[0] == ["codex", "plugin", "marketplace", "upgrade", "dh-skills"]
+    assert install.refresh_commands(install.AGENTS["claude"], "project")[1] == ["claude", "plugin", "update", "dth@dth-skills", "--scope", "project"]
+    assert install.refresh_commands(install.AGENTS["codex"], "user")[0] == ["codex", "plugin", "marketplace", "upgrade", "dth-skills"]
     assert install.refresh_commands(install.AGENTS["omp"], "user") == []          # omp reinstalls with --force every time

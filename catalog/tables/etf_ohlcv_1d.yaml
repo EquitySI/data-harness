@@ -10,7 +10,7 @@ columns: [market, symbol, date, open, high, low, close, adj_close, volume]
 freq: 1d
 time: {column: date, kind: session_date, available: "after the local session close", pit_safe: true}
 sources: [yahoo, vndirect]
-refresh: {mode: live, command: "dh refresh etf_ohlcv_1d"}
+refresh: {mode: live, command: "dth refresh etf_ohlcv_1d"}
 caveats:
   - "Use adj_close for returns of distributing ETFs (bond/credit ETFs pay monthly dividends)."
   - "ETFs launched recently have short histories; check date range per symbol."

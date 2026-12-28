@@ -7,7 +7,7 @@ columns: [scheme, code, level, parent_code, name_en, name_local]
 freq: static
 time: {column: null, kind: static}
 sources: [vndirect]
-refresh: {mode: live, command: "dh refresh classification"}
+refresh: {mode: live, command: "dth refresh classification"}
 nullable_ok: [parent_code, name_local]
 skills: [equities, vietnam-market]
 tags: [icb, taxonomy]

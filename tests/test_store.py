@@ -3,7 +3,7 @@ from datetime import date
 import polars as pl
 import pytest
 
-import data_harness.store as store
+import dth.store as store
 
 
 def bars(symbol, days, market="us", base=100.0):
@@ -46,7 +46,7 @@ def test_writer_rejects_bad_input(lake):
 
 
 def test_validate_flags_problems(lake):
-    from data_harness.validate import validate
+    from dth.validate import validate
 
     store.write_table("equity_ohlcv_1d", bars("AAA", [2, 3]).with_columns(pl.when(pl.col("date") == date(2024, 1, 3)).then(-5.0).otherwise(pl.col("close")).alias("close")))
     issues = validate(["equity_ohlcv_1d"])

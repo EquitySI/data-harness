@@ -10,7 +10,7 @@ columns: [source, post_id, available_at, date, author, title, text, url, lang, t
 freq: event
 time: {column: date, kind: publication, available: "available_at (UTC)", pit_safe: true}
 sources: [truth_social_archive, hn_algolia, mastodon, stackexchange]
-refresh: {mode: live, command: "dh refresh text_posts"}
+refresh: {mode: live, command: "dth refresh text_posts"}
 nullable_ok: [author, title, text, url, lang, tags, matched_query, matched_query, score, n_replies, n_reposts, n_views, n_answers, has_media]
 caveats:
   - "Engagement counters (score, replies, reposts) are as of download time, not as of posting time: do not use them as features at post time."

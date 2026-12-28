@@ -1,8 +1,8 @@
 {
-  "name": "dh-web",
+  "name": "dth-web",
   "version": "0.2.0",
   "private": true,
-  "description": "Dashboard for data-harness: explore the data lake through the dh CLI",
+  "description": "Dashboard for dth: explore the data lake through the dth CLI",
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",

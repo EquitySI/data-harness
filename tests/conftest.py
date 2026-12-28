@@ -1,7 +1,7 @@
 import pytest
 
-import data_harness.store as store
-import data_harness.validate as validate
+import dth.store as store
+import dth.validate as validate
 
 
 @pytest.fixture()

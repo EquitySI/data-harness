@@ -1,12 +1,12 @@
-"""The JSON API (what the dashboard and `dh api` read): read-only guard, shapes, and the YAML-boolean trap."""
+"""The JSON API (what the dashboard and `dth api` read): read-only guard, shapes, and the YAML-boolean trap."""
 import json
 
 import polars as pl
 import pytest
 
-from data_harness import api
-from data_harness.paths import DATA_DIR
-from data_harness.sources import listings
+from dth import api
+from dth.paths import DATA_DIR
+from dth.sources import listings
 
 needs_lake = pytest.mark.skipif(not (DATA_DIR / "prices").exists(), reason="no data in this checkout")
 
@@ -53,13 +53,13 @@ def test_yaml_norway_is_a_string():
 
     assert yaml.safe_load("a: [x, no]")["a"][1] is False  # the trap
     assert api.__name__  # the guard that stops it reaching the lake lives in validate.YAML_BOOLEANS
-    from data_harness.validate import YAML_BOOLEANS
+    from dth.validate import YAML_BOOLEANS
 
     assert "false" in YAML_BOOLEANS
 
 
 def test_index_universe_quotes_norway():
-    from data_harness import universe
+    from dth import universe
 
     ix = universe.yaml_items("index")
     assert "false" not in set(ix["market"].cast(pl.String).str.to_lowercase())
@@ -119,7 +119,7 @@ def test_healthz_over_http_with_and_without_the_api_prefix():
 
 
 def test_web_app_exposes_healthz():
-    from data_harness.paths import ROOT
+    from dth.paths import ROOT
 
     route = (ROOT / "web" / "src" / "app" / "api" / "healthz" / "route.ts").read_text()
     assert "/healthz" in route and "503" in route

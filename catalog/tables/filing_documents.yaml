@@ -15,10 +15,10 @@ column_notes:
 freq: event
 time: {column: available_at, kind: publication, available: "available_at (SEC EDGAR acceptance time UTC)", pit_safe: true}
 sources: [sec_edgar]
-refresh: {mode: live, command: "dh refresh filing_documents"}
+refresh: {mode: live, command: "dth refresh filing_documents"}
 nullable_ok: [cik, report_date, title, source_url, doc_hash]
 caveats:
-  - "Raw HTML documents are cached locally under `~/.cache/equitysi-dh/raw/sec_edgar/<doc_hash>.html` (not committed to git) and linked via `doc_hash`."
+  - "Raw HTML documents are cached locally under `~/.lazyquant/dth/raw/sec_edgar/<doc_hash>.html` (not committed to git) and linked via `doc_hash`."
   - "Long sections are trimmed cleanly at 60,000 characters to keep Parquet partitions compact while preserving full narrative substance."
   - "Only raw extracted text is stored; sentiment or NLP embeddings belong in consuming research projects."
 skills: [events-text, fundamentals, point-in-time]

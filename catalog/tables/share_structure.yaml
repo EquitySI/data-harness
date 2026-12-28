@@ -12,7 +12,7 @@ columns: [market, symbol, snapshot_date, shares_outstanding, float_shares, free_
 freq: snap
 time: {column: snapshot_date, kind: snapshot, available: "snapshot_date", pit_safe: "only from snapshot_date onwards"}
 sources: [sec_xbrl, szse, twse, eastmoney, yahoo]
-refresh: {mode: live, command: "dh update share_structure"}
+refresh: {mode: live, command: "dth update share_structure"}
 nullable_ok: [shares_outstanding, float_shares, free_float_ratio, tradable_shares, market_cap, public_float_value, currency, foreign_shares, foreign_ownership_ratio, foreign_limit_ratio, insider_ratio, institution_ratio, shares_source, float_source]
 checks:
   - {name: float_not_above_outstanding, violation: "float_shares > shares_outstanding * 1.05", max_frac: 0.02}

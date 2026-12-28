@@ -21,7 +21,7 @@ checks:
   - {name: factor_in_unit_interval, violation: "free_float_factor <= 0 OR free_float_factor > 1", max_frac: 0.0}
   - {name: announced_not_after_effective, violation: "available_at IS NOT NULL AND available_at::DATE > effective_date", max_frac: 0.03}
 caveats:
-  - "About 2% of rows were published AFTER their effective_date (late notices, up to 91 days). dh.free_float_asof(mode='applied') therefore starts a factor at max(effective_date, publication date), never earlier."
+  - "About 2% of rows were published AFTER their effective_date (late notices, up to 91 days). dth.free_float_asof(mode='applied') therefore starts a factor at max(effective_date, publication date), never earlier."
   - "Duplicates in the legacy files (one row per source document) were collapsed: the earliest available_at wins."
   - "Index composition is time-varying: a symbol appears only for the indices it belonged to on that effective_date."
   - "Legacy `time` column was 'announced_at, else the 2026-10-12 retrieval time'. It is dropped here because joining on it puts old facts in the future."

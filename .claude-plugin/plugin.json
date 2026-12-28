@@ -1,12 +1,12 @@
 {
-  "name": "dh",
-  "version": "0.3.0",
-  "description": "Uniform multi-market data lake as ONE agent skill, data-harness: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows, market structure, Vietnam and text, with modular references (a point-in-time / look-ahead matrix and a column dictionary for every table), download/update scripts and point-in-time joins. Start with /dh:data-harness.",
+  "name": "dth",
+  "version": "0.4.0",
+  "description": "Uniform multi-market data lake as ONE agent skill, dth: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows, market structure, Vietnam and text, with modular references (a point-in-time / look-ahead matrix and a column dictionary for every table), download/update scripts and point-in-time joins. Start with /dth:dth.",
   "author": {
     "name": "EquitySI"
   },
-  "homepage": "https://github.com/EquitySI/data-harness",
-  "repository": "https://github.com/EquitySI/data-harness",
+  "homepage": "https://github.com/lazyquant-org/dth",
+  "repository": "https://github.com/lazyquant-org/dth",
   "license": "MIT",
   "keywords": [
     "data",

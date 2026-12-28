@@ -8,7 +8,7 @@ columns: [market, symbol, scheme, level, code, name_en, name_local]
 freq: snap
 time: {column: null, kind: snapshot}
 sources: [vndirect, wikipedia, yahoo, jpx, twse, tpex, szse, sse, exchange_listings, nasdaq, eastmoney, wiseindex]
-refresh: {mode: live, command: "dh refresh classification"}
+refresh: {mode: live, command: "dth refresh classification"}
 caveats:
   - "Schemes are not comparable: filter on `scheme` (jpx33, csrc, nasdaq ... have their own codes and depth). Names of csrc, krx_industry, twse_industry and eastmoney are in the local language; name_en is empty where the source gives none."
   - "Current classification only - companies change industry; no history. Do not use it to rebuild past sector weights without a caveat."

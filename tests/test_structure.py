@@ -7,8 +7,8 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from data_harness import store, structure
-from data_harness.sources import indices, shares, taxonomy
+from dth import store, structure
+from dth.sources import indices, shares, taxonomy
 
 
 class Resp:

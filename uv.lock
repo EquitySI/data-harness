@@ -336,8 +336,8 @@ wheels = [
 ]
 
 [[package]]
-name = "data-harness"
-version = "0.1.0"
+name = "dth"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },

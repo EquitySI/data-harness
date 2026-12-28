@@ -13,7 +13,7 @@ column_notes:
 freq: event
 time: {column: date, kind: effective, available: "announced days before the ex-date; announcement time not recorded, so only use date itself as the effective date", pit_safe: true}
 sources: [yahoo]
-refresh: {mode: live, command: "dh refresh corporate_actions"}
+refresh: {mode: live, command: "dth refresh corporate_actions"}
 caveats:
   - "amount is per share in the instrument currency; ratio is new/old shares for splits (2.0 = 2-for-1). One of them is null per row."
   - "Announcement dates are not in the vendor feed: do not assume investors knew the dividend before its ex-date unless you check the filing."

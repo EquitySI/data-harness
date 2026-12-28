@@ -11,7 +11,7 @@ columns: [market, symbol, date, open, high, low, close, adj_close, volume]
 freq: 1d
 time: {column: date, kind: session_date, available: "after the local session close", pit_safe: true}
 sources: [yahoo, vndirect]
-refresh: {mode: live, command: "dh refresh index_ohlcv_1d"}
+refresh: {mode: live, command: "dth refresh index_ohlcv_1d"}
 caveats:
   - "Price indices, not total-return (except where the instrument name says TR). Volume is often 0/null for Yahoo indices."
   - "Index levels are not tradable; use etf_ohlcv_1d / future_ohlcv_1d for tradable proxies."

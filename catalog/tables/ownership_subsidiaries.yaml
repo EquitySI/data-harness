@@ -8,7 +8,7 @@ columns: [market, symbol, relation_type, relation_name, relation_name_local, rel
 freq: event
 time: {column: effective_date, kind: effective, available: "no disclosure time; annual report season, assume effective_date + 90d", pit_safe: "approximately"}
 sources: [vndirect]
-refresh: {mode: live, command: "dh refresh ownership_subsidiaries"}
+refresh: {mode: live, command: "dth refresh ownership_subsidiaries"}
 nullable_ok: [relation_name_local, ownership_pct, investment_capital, relation_id, unit, fiscal_year, effective_date]
 skills: [vietnam-market]
 tags: [subsidiaries, affiliates, network]

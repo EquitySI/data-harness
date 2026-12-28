@@ -1,11 +1,11 @@
-"""`dh update`: planning, progress (percent, jobs, lock, cancel) and the command line. Jobs are fakes: no network, no lake."""
+"""`dth update`: planning, progress (percent, jobs, lock, cancel) and the command line. Jobs are fakes: no network, no lake."""
 import argparse
 import json
 import os
 
 import pytest
 
-from data_harness import progress, refresh, updater
+from dth import progress, refresh, updater
 
 
 @pytest.fixture()
@@ -203,7 +203,7 @@ def test_cli_busy_exit_code(fake, capsys):
 
 
 def test_dh_update_flags_parse():
-    from data_harness.cli import main
+    from dth.cli import main
 
     with pytest.raises(SystemExit) as e:
         main(["update", "--help"])
@@ -212,7 +212,7 @@ def test_dh_update_flags_parse():
 
 # ---- API: the two actions are separate from the read-only endpoints
 def test_actions_can_be_refused_and_errors_are_plain(fake):
-    from data_harness import api
+    from dth import api
 
     r = api.call("update_start", {}, actions=False)
     assert not r["ok"] and "read-only" in r["error"]
@@ -228,7 +228,7 @@ def test_http_actions_need_a_same_origin_post(fake, monkeypatch):
     import urllib.error
     import urllib.request
 
-    from data_harness import api
+    from dth import api
 
     started = []
     monkeypatch.setitem(api.ACTIONS, "update_start", lambda p: started.append(p) or {"started": True})
@@ -252,7 +252,7 @@ def test_http_actions_need_a_same_origin_post(fake, monkeypatch):
         with pytest.raises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(f"{base}/update_start", timeout=10)                       # GET never starts anything
         assert e.value.code == 403
-        monkeypatch.setenv("DH_READONLY", "1")
+        monkeypatch.setenv("DTH_READONLY", "1")
         assert post("update_start") == 400 and len(started) == 2                              # read-only server
         assert post("update_status") == 200                                                   # reading is still fine
     finally:

@@ -4,7 +4,7 @@ domain: macro
 description: |
   Every macroeconomic / rates / monetary / trade series of every country in ONE long table: (market, series_id, date, value).
   What a series is (name, unit, frequency, source code, publication lag) lives in `macro_series_meta`. Find series with
-  `dh find "<words>"`. Frequencies mix (daily rates, monthly CPI, annual World Bank); never join two series on `date`
+  `dth find "<words>"`. Frequencies mix (daily rates, monthly CPI, annual World Bank); never join two series on `date`
   without thinking about frequency and `available_at`.
 partition: market
 grain: [market, series_id, date]
@@ -15,7 +15,7 @@ column_notes:
 freq: mixed
 time: {column: date, kind: reference_period_end, available: "available_at; see macro_series_meta.lag_days", pit_safe: "approximately: values are the latest revised vintage, not first release"}
 sources: [fred, oecd, worldbank, worldbank_pinksheet, bis, ecb, eurostat, bls, nyfed, boc, boe, vndirect_widata_snapshot, treasury]
-refresh: {mode: live, command: "dh refresh macro_series"}
+refresh: {mode: live, command: "dth refresh macro_series"}
 caveats:
   - "FRED/World Bank/BIS/ECB serve REVISED data, not real-time vintages. GDP, payrolls and CPI can change after first release."
   - "available_at is an estimate (date + lag). For backtests that must be conservative, add margin."

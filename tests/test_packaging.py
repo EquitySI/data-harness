@@ -1,4 +1,4 @@
-"""Packaging: a real wheel installed in a fresh venv outside the checkout finds its catalog and honors DH_HOME."""
+"""Packaging: a real wheel installed in a fresh venv outside the checkout finds its catalog and honors DTH_HOME."""
 
 from __future__ import annotations
 
@@ -50,20 +50,20 @@ def outside(tmp_path_factory):
 
 
 def _env(home: Path | None, tmp: Path) -> dict:
-    env = {k: v for k, v in os.environ.items() if k not in ("DH_HOME", "PYTHONPATH", "VIRTUAL_ENV")}
-    env["DH_NO_DAEMON"] = "1"
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("DTH_", "DH_")) and k not in ("PYTHONPATH", "VIRTUAL_ENV")}
+    env["DTH_NO_DAEMON"] = "1"
     env["HOME"] = str(tmp / "userhome")
     if home is not None:
-        env["DH_HOME"] = str(home)
+        env["DTH_HOME"] = str(home)
     return env
 
 
 def test_wheel_and_sdist_contents(dist):
     with zipfile.ZipFile(dist["wheel"]) as z:
         names = z.namelist()
-    assert "data_harness/_catalog/columns.yaml" in names
-    assert "data_harness/_catalog/normalization.yaml" in names
-    assert any(n.startswith("data_harness/_catalog/tables/") and n.endswith(".yaml") for n in names)
+    assert "dth/_catalog/columns.yaml" in names
+    assert "dth/_catalog/normalization.yaml" in names
+    assert any(n.startswith("dth/_catalog/tables/") and n.endswith(".yaml") for n in names)
     assert not any(n.startswith("snapshot/") or "/snapshot/" in n for n in names)
     with tarfile.open(dist["sdist"]) as t:
         snames = t.getnames()
@@ -74,7 +74,7 @@ def test_wheel_and_sdist_contents(dist):
 
 def test_installed_wheel_finds_catalog(venv, outside):
     code = (
-        "import data_harness.paths as p, data_harness.catalog as c\n"
+        "import dth.paths as p, dth.catalog as c\n"
         "assert p.COLUMNS_FILE.is_file(), p.COLUMNS_FILE\n"
         "assert p.CATALOG_DIR.name == '_catalog', p.CATALOG_DIR\n"
         "assert 'site-packages' in str(p.CATALOG_DIR), p.CATALOG_DIR\n"
@@ -87,36 +87,36 @@ def test_installed_wheel_finds_catalog(venv, outside):
 def test_dh_home_env(venv, outside):
     home = outside / "dhhome"
     code = (
-        "import data_harness.paths as p\n"
+        "import dth.paths as p\n"
         "print(p.HOME); print(p.DATA_DIR); print(p.SOCKET_FILE)\n"
     )
     r = _ok([venv, "-I", "-c", code], cwd=outside, env=_env(home, outside))
     lines = r.stdout.split()
     assert lines[0] == str(home)
     assert lines[1] == str(home / "data")
-    assert lines[2] == str(home / "run" / "dh.sock")
+    assert lines[2] == str(home / "run" / "dth.sock")
 
 
 def test_dh_home_unset_or_empty_uses_default(venv, outside):
-    default = outside / "userhome" / ".cache" / "equitysi-dh"
+    default = outside / "userhome" / ".lazyquant" / "dth"
     for value in (None, ""):
         env = _env(None, outside)
         if value is not None:
-            env["DH_HOME"] = value
-        r = _ok([venv, "-I", "-c", "import data_harness.paths as p; print(p.HOME)"], cwd=outside, env=env)
+            env["DTH_HOME"] = value
+        r = _ok([venv, "-I", "-c", "import dth.paths as p; print(p.HOME)"], cwd=outside, env=env)
         assert r.stdout.strip() == str(default)
 
 
 def test_dh_list_in_installed_venv(venv, outside):
-    dh = venv.parent / "dh"
+    dth = venv.parent / "dth"
     home = outside / "dhhome-list"
-    r = _run([dh, "list"], cwd=outside, env=_env(home, outside))
+    r = _run([dth, "list"], cwd=outside, env=_env(home, outside))
     assert r.returncode == 0, f"{r.stdout}\n{r.stderr}"
-    assert not (outside / "userhome" / ".cache" / "equitysi-dh").exists()
+    assert not (outside / "userhome" / ".lazyquant" / "dth").exists()
 
 
 def test_checkout_keeps_repo_catalog():
-    from data_harness import paths
+    from dth import paths
 
     assert (paths.ROOT / "catalog" / "columns.yaml").is_file()
     assert paths.CATALOG_DIR == paths.ROOT / "catalog"

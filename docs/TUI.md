@@ -1,11 +1,11 @@
-# `dh tui`: the lake in a terminal window
+# `dth tui`: the lake in a terminal window
 
 ```bash
-dh tui            # nothing to configure, no environment variables; needs an interactive terminal (a 120x35 window or larger is comfortable)
-docker compose exec dh dh tui        # the same inside the Docker container (make up)
+dth tui            # nothing to configure, no environment variables; needs an interactive terminal (a 120x35 window or larger is comfortable)
+docker compose exec dth dth tui        # the same inside the Docker container (make up)
 ```
-Built with [Textual](https://textual.textualize.io): keyboard and mouse, works over SSH. It reads through the same read-only layer as `dh api`, the
-dashboard and the CLI views (`data_harness.api`), in the same process; it never writes.
+Built with [Textual](https://textual.textualize.io): keyboard and mouse, works over SSH. It reads through the same read-only layer as `dth api`, the
+dashboard and the CLI views (`dth.api`), in the same process; it never writes.
 
 ## Screens (the same as the web dashboard)
 | where | key | what |
@@ -31,9 +31,9 @@ dashboard and the CLI views (`data_harness.api`), in the same process; it never 
 ## Update the data (`u`)
 A window to download the latest data: *Everything* or *Choose datasets* (arrows move, Space ticks), *Re-download the full history*, an optional *only markets / sources* box (`us,jp`),
 and the plan with an estimate (`24 dataset(s), about 48m07s`). **Start update** switches to the progress view: percent bar, current dataset and step, elapsed and time left, one line per dataset
-and the last log lines; **Stop the update** cancels it; **Close** or `Esc` leaves it running in the background. While an update runs (started here, in the dashboard or with `dh update` in another terminal)
+and the last log lines; **Stop the update** cancels it; **Close** or `Esc` leaves it running in the background. While an update runs (started here, in the dashboard or with `dth update` in another terminal)
 the header shows `updating data NN%`, and when it ends a notice appears and every tab reloads. Details: [UPDATING.md](UPDATING.md).
 
 ## The same without the UI
-`dh list` (datasets), `dh get TABLE --market jp --where "close>=100" --sort=-date --limit 50` (the Data tab; prints the SQL it ran), `dh profile TABLE [--column C]` (the Statistics tab),
-`dh describe TABLE` (Schema), `dh sql "..."`, `dh update ...` print the same content as plain text for scripts and agents.
+`dth list` (datasets), `dth get TABLE --market jp --where "close>=100" --sort=-date --limit 50` (the Data tab; prints the SQL it ran), `dth profile TABLE [--column C]` (the Statistics tab),
+`dth describe TABLE` (Schema), `dth sql "..."`, `dth update ...` print the same content as plain text for scripts and agents.

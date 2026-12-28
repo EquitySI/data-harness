@@ -12,7 +12,7 @@ column_notes:
 freq: 1d
 time: {column: date, kind: session_date, available: "after the local session close; use date+1 session for signals executed at the open", pit_safe: true}
 sources: [exchange_listings, screener, yahoo, vndirect, wikipedia]
-refresh: {mode: live, command: "dh refresh equity_ohlcv_1d"}
+refresh: {mode: live, command: "dth refresh equity_ohlcv_1d"}
 caveats:
   - "Universes are today's constituents/listings: survivorship-biased (delisted names are absent). Never use them to estimate historical hit rates of 'what survived'."
   - "Sessions without a bar are ABSENT, not zero; vendor gaps stay null."

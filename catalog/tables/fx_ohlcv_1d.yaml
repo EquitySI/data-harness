@@ -10,7 +10,7 @@ columns: [market, symbol, date, open, high, low, close, adj_close, volume]
 freq: 1d
 time: {column: date, kind: session_date, available: "end of the London/NY day (24h market; Yahoo day boundary ~ 00:00 London)", pit_safe: true}
 sources: [yahoo]
-refresh: {mode: live, command: "dh refresh fx_ohlcv_1d"}
+refresh: {mode: live, command: "dth refresh fx_ohlcv_1d"}
 caveats:
   - "Yahoo FX bars can have close outside [low, high]; volume is 0/null. Use close only for daily signals."
   - "Exact timestamp of 'close' is ambiguous across vendors; do not trade intraday on it."

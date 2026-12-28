@@ -6,11 +6,11 @@ import stat
 import subprocess
 import sys
 
-from data_harness import install, skills
-from data_harness.paths import ROOT
-from data_harness.schema import all_specs
+from dth import install, skills
+from dth.paths import ROOT
+from dth.schema import all_specs
 
-SKILL = ROOT / "skills" / "data-harness"
+SKILL = ROOT / "skills" / "dth"
 REFS = SKILL / "references"
 
 
@@ -22,17 +22,17 @@ def _section(text: str, table: str) -> str:
 
 
 # ---- one skill
-def test_skills_dir_holds_only_the_data_harness_skill():
-    assert sorted(p.name for p in (ROOT / "skills").iterdir()) == ["data-harness"]
-    assert [p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md")] == ["data-harness"]
+def test_skills_dir_holds_only_the_dth_skill():
+    assert sorted(p.name for p in (ROOT / "skills").iterdir()) == ["dth"]
+    assert [p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md")] == ["dth"]
     assert skills.legacy_skills() == [] and skills.missing_skills() == []
-    assert install.skill_names() == ["data-harness"]
+    assert install.skill_names() == ["dth"]
 
 
 def test_frontmatter_and_size():
     text = (SKILL / "SKILL.md").read_text()
     m = re.match(r"---\nname: ([a-z0-9-]+)\ndescription: (.+)\n---\n", text)
-    assert m and m.group(1) == "data-harness"
+    assert m and m.group(1) == "dth"
     desc = m.group(2).lower()
     for word in ("stocks", "commodities", "macro", "statements", "flows", "market structure", "vietnam", "text", "point-in-time", "pdf", "ingestion"):
         assert word in desc, word
@@ -44,10 +44,10 @@ def test_guardrails_come_first_and_name_the_helpers():
     guard = text.index("## Look-ahead & point-in-time guardrails")
     assert guard < text.index("## Quickstart") < text.index("## Reference routing")
     block = text[guard:text.index("## Where things are")]
-    for needle in ("available_at", "effective_date", "dh.asof_join", "dh.fundamentals_asof", "dh.free_float_asof", "fundamental_snapshot", "instruments",
+    for needle in ("available_at", "effective_date", "dth.asof_join", "dth.fundamentals_asof", "dth.free_float_asof", "fundamental_snapshot", "instruments",
                    "45d", "90d", "max(effective_date, available_at)", "revised vintage", "Tuesday", "Friday", "PIT block"):
         assert needle in block, needle
-    for cmd in ("dh list", "dh describe", "dh find", "dh get", "dh update", "dh validate", "dh.load("):
+    for cmd in ("dth list", "dth describe", "dth find", "dth get", "dth update", "dth validate", "dth.load("):
         assert cmd in text, cmd
 
 
@@ -78,13 +78,13 @@ def test_links_inside_the_skill_resolve():
 
 def test_no_plugin_references_to_old_skills():
     for p in SKILL.rglob("*.md"):
-        for ref in re.findall(r"/dh:([a-z][a-z-]*)", p.read_text()):
-            assert ref == "data-harness", f"{p.relative_to(ROOT)} references the removed skill /dh:{ref}"
+        for ref in re.findall(r"/dth:([a-z][a-z-]*)", p.read_text()):
+            assert ref == "dth", f"{p.relative_to(ROOT)} references the removed skill /dth:{ref}"
 
 
 # ---- generated parts
 def test_generated_skill_files_are_current():
-    assert skills.stale() == [], "run: dh skills generate"
+    assert skills.stale() == [], "run: dth skills generate"
 
 
 def test_every_table_is_documented_with_pit_and_every_column():
@@ -136,10 +136,10 @@ def test_critical_caveats_survived_the_consolidation():
         ("domains", "fx-crypto.md"): ["no true close time", "UTC day", "known at settlement"],
         ("conventions.md",): ["thousand VND", "GBp", "unit: ratio", "Rates are percent", "Missing is `null`"],
         ("loading-and-panels.md",): ["Vietnam has no `adj_close`", "embargo", "rolling_median(60)", "vn prices are in thousand VND"],
-        ("catalog-and-validation.md",): ["Problems found in the original lake", "795 free-float notices", "dh validate"],
-        ("ingest-and-extract.md",): ["Never store scrape time as data time", "**NEVER write a scrape timestamp into `available_at` or `date`.**", "dh ingest-staged",
+        ("catalog-and-validation.md",): ["Problems found in the original lake", "795 free-float notices", "dth validate"],
+        ("ingest-and-extract.md",): ["Never store scrape time as data time", "**NEVER write a scrape timestamp into `available_at` or `date`.**", "dth ingest-staged",
                                      "never `0.0`"],
-        ("pdf-understand.md",): ["dh pdf-prep", "anymd", "dh pdf-check", "400 DPI", "dh ingest-staged", "dh validate", "agent_pdf"],
+        ("pdf-understand.md",): ["dth pdf-prep", "anymd", "dth pdf-check", "400 DPI", "dth ingest-staged", "dth validate", "agent_pdf"],
     }
     for path, needles in must.items():
         text = read(*path)
@@ -169,7 +169,7 @@ def test_every_source_is_described():
 def test_domain_groups_keep_working_for_dh_update():
     assert skills.DATA_SKILLS is skills.DOMAIN_GROUPS and len(skills.DOMAIN_GROUPS) == 9
     for g in skills.DOMAIN_GROUPS:
-        assert skills.update_tables(g), f"`dh update --domain {g}` would have no tables (and fall back to everything)"
+        assert skills.update_tables(g), f"`dth update --domain {g}` would have no tables (and fall back to everything)"
     assert "future_ohlcv_1d" in skills.update_tables("commodities")
 
 
@@ -187,7 +187,7 @@ def test_scripts_are_stdlib_only_and_executable():
 def _fake_dh(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    exe = bin_dir / "dh"
+    exe = bin_dir / "dth"
     exe.write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/calls"\n')
     exe.chmod(0o755)
     return {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
@@ -210,7 +210,7 @@ def test_scripts_pass_their_arguments_to_dh(tmp_path):
 
 
 def test_dh_update_accepts_domain_and_skill_with_dry_run(capsys):
-    from data_harness import cli
+    from dth import cli
 
     for flag in ("--domain", "--skill"):
         assert cli.run(["update", flag, "commodities", "--dry-run"]) == 0
@@ -223,12 +223,12 @@ def test_dh_update_accepts_domain_and_skill_with_dry_run(capsys):
 def test_copy_for_harnesses_without_plugins(tmp_path):
     agent = install.Agent("t", str(tmp_path), "x")
     assert install.install_skills(agent, "user", tmp_path, install.skill_names(), dry=False) == 1
-    dest = tmp_path / "data-harness"
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["data-harness"]
+    dest = tmp_path / "dth"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["dth"]
     text = (dest / "SKILL.md").read_text()
-    assert text.startswith("---\nname: data-harness\n") and "/dh:" not in text
+    assert text.startswith("---\nname: dth\n") and "/dth:" not in text
     assert (dest / "references" / "point-in-time.md").exists() and (dest / "references" / "domains" / "commodities.md").exists()
-    assert (dest / "scripts" / "update.py").exists() and json.loads((dest / install.MARKER).read_text())["skill"] == "data-harness"
+    assert (dest / "scripts" / "update.py").exists() and json.loads((dest / install.MARKER).read_text())["skill"] == "dth"
     assert install.uninstall_skills(agent, "user", tmp_path, dry=False) == 1
     assert not list(tmp_path.iterdir())
 
@@ -236,11 +236,11 @@ def test_copy_for_harnesses_without_plugins(tmp_path):
 def test_plugin_manifests_describe_the_single_skill():
     for f in (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".codex-plugin/plugin.json", ".agents/plugins/marketplace.json", ".omp-plugin/marketplace.json"):
         d = json.loads((ROOT / f).read_text())
-        assert "dh" in json.dumps(d)
+        assert "dth" in json.dumps(d)
     plugin = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
-    assert plugin["name"] == "dh" and plugin["version"] == "0.3.0" and "/dh:data-harness" in plugin["description"]
+    assert plugin["name"] == "dth" and plugin["version"] == "0.4.0" and "/dth:dth" in plugin["description"]
     market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
-    assert "/dh:data-harness" in market["plugins"][0]["description"] and "/dh:<skill>" not in json.dumps(market)
+    assert "/dth:dth" in market["plugins"][0]["description"] and "/dth:<skill>" not in json.dumps(market)
 
 
 def test_no_project_specific_names_or_env_in_repo():
@@ -260,38 +260,38 @@ def test_readme_is_short_and_lists_all_datasets_by_domain():
         n = sum(1 for s in specs.values() if s.domain == domain)
         assert f"### {domain} ({n})" in text, domain
     assert f"The {len(specs)} datasets" in text
-    for needle in ("hypo-harness", "docs/SKILLS.md", "docs/CLI_AND_DAEMON.md", "docs/DASHBOARD.md", "docs/USING_FROM_PROJECTS.md", "make up-traefik", "DH_NO_DAEMON",
-                   "/dh:data-harness"):
+    for needle in ("hypo-harness", "docs/SKILLS.md", "docs/CLI_AND_DAEMON.md", "docs/DASHBOARD.md", "docs/USING_FROM_PROJECTS.md", "make up-traefik", "DTH_NO_DAEMON",
+                   "/dth:dth"):
         assert needle in text, needle
-    assert "/dh:manager" not in text and "/dh:<skill>" not in text
+    assert "/dth:manager" not in text and "/dth:<skill>" not in text
 
 
 def test_skills_doc_covers_the_skill_harnesses_and_the_pdf_loop():
     text = (ROOT / "docs" / "SKILLS.md").read_text()
-    for entry in ("/dh:data-harness", "$dh:data-harness", "/skill:data-harness", "`data-harness`", "dh update --domain"):
+    for entry in ("/dth:dth", "$dth:dth", "/skill:dth", "`dth`", "dth update --domain"):
         assert entry in text, entry
     for p in list(REFS.rglob("*.md")) + list((SKILL / "scripts").glob("*.py")):
         assert p.name.replace(".md", "") in text, p.name
-    for step in ("Tesseract", "anymd", "Vision", "dh pdf-prep", "dh pdf-check", "dh ingest-staged"):
+    for step in ("Tesseract", "anymd", "Vision", "dth pdf-prep", "dth pdf-check", "dth ingest-staged"):
         assert step in text, step
     for t in all_specs():
         assert f"`{t}`" in text, f"docs/SKILLS.md does not mention {t}"
-    for old in ("/dh:manager", "$dh:manager", "/dh:<skill>", "skills/pdf-understand"):
+    for old in ("/dth:manager", "$dth:manager", "/dth:<skill>", "skills/pdf-understand"):
         assert old not in text, old
 
 
 def test_agents_and_docs_point_to_the_single_skill():
     for name in ("AGENTS.md", "docs/USING_FROM_PROJECTS.md"):
         text = (ROOT / name).read_text()
-        assert "/dh:data-harness" in text, name
-        refs = set(re.findall(r"/dh:([a-z][a-z-]*)", text))
-        assert refs == {"data-harness"}, (name, refs)
+        assert "/dth:dth" in text, name
+        refs = set(re.findall(r"/dth:([a-z][a-z-]*)", text))
+        assert refs == {"dth"}, (name, refs)
 
 
 def test_cli_doc_covers_every_command_and_variable():
     import argparse
 
-    from data_harness import cli, daemon
+    from dth import cli, daemon
 
     text = (ROOT / "docs" / "CLI_AND_DAEMON.md").read_text()
     parser_cmds = set()
@@ -312,8 +312,8 @@ def test_cli_doc_covers_every_command_and_variable():
         argparse.ArgumentParser.parse_args = orig
     assert {"list", "daemon", "sql", "pdf-prep"} <= parser_cmds
     for c in parser_cmds:
-        assert f"dh {c}" in text, f"docs/CLI_AND_DAEMON.md does not document `dh {c}`"
-    for var in ("DH_NO_DAEMON", "DH_DAEMON_IDLE_SECS", "1800", "dh.sock", "0600", "0700"):
+        assert f"dth {c}" in text, f"docs/CLI_AND_DAEMON.md does not document `dth {c}`"
+    for var in ("DTH_NO_DAEMON", "DTH_DAEMON_IDLE_SECS", "1800", "dth.sock", "0600", "0700"):
         assert var in text, var
     for c in daemon.BYPASS_COMMANDS:
         assert c in text, c
@@ -331,5 +331,5 @@ def test_relative_links_in_docs_resolve():
 
 def test_agents_md_documents_daemon_and_traefik():
     text = (ROOT / "AGENTS.md").read_text()
-    for needle in ("dh daemon", "DH_NO_DAEMON", "DH_DAEMON_IDLE_SECS", "make up-traefik", "compose.traefik.yaml", "/api/healthz", "docs/CLI_AND_DAEMON.md", "docs/SKILLS.md"):
+    for needle in ("dth daemon", "DTH_NO_DAEMON", "DTH_DAEMON_IDLE_SECS", "make up-traefik", "compose.traefik.yaml", "/api/healthz", "docs/CLI_AND_DAEMON.md", "docs/SKILLS.md"):
         assert needle in text, needle

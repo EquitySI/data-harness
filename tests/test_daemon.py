@@ -1,6 +1,6 @@
-"""The lazy `dh` client and the warm daemon: no heavy imports on the thin path, warm round trips equal cold runs, every failure falls back to a cold run.
+"""The lazy `dth` client and the warm daemon: no heavy imports on the thin path, warm round trips equal cold runs, every failure falls back to a cold run.
 
-Every daemon here lives in a temporary run directory and is stopped in a `finally`; nothing touches ~/.cache/equitysi-dh/run.
+Every daemon here lives in a temporary run directory and is stopped in a `finally`; nothing touches ~/.lazyquant/dth/run.
 """
 import contextlib
 import io
@@ -15,14 +15,14 @@ import time
 
 import pytest
 
-from data_harness import cli, daemon, schema, store
+from dth import cli, daemon, schema, store
 
 HEAVY = ("polars", "duckdb", "pyarrow", "yaml", "rich", "textual", "pandas")
 
 
 @pytest.fixture(autouse=True)
 def _daemon_enabled(monkeypatch):
-    monkeypatch.delenv("DH_NO_DAEMON", raising=False)
+    monkeypatch.delenv("DTH_NO_DAEMON", raising=False)
 
 
 def _py(code: str, env=None, **kw):
@@ -32,46 +32,46 @@ def _py(code: str, env=None, **kw):
 # ---------------------------------------------------------------------------------------------- layer 1: lazy imports
 def test_help_version_and_client_import_no_heavy_module(tmp_path):
     code = ("import sys, json\n"
-            "from data_harness import cli, daemon\n"
+            "from dth import cli, daemon\n"
             "for argv in (['--help'], ['--version'], ['list', '--help']):\n"
             "    try:\n        cli.run(argv)\n    except SystemExit:\n        pass\n"
             "daemon.try_client(['api', 'healthz'], run_dir=sys.argv[1])\n"
             f"print(json.dumps([m for m in {HEAVY!r} if m in sys.modules]))\n")
-    out = subprocess.run([sys.executable, "-c", code, str(tmp_path / "run")], capture_output=True, text=True, env={**os.environ, "DH_NO_DAEMON": "1"}, timeout=120)
+    out = subprocess.run([sys.executable, "-c", code, str(tmp_path / "run")], capture_output=True, text=True, env={**os.environ, "DTH_NO_DAEMON": "1"}, timeout=120)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout.strip().splitlines()[-1]) == []
 
 
 def test_package_attributes_load_lazily_and_keep_working():
-    code = ("import sys, data_harness as dh\n"
+    code = ("import sys, dth\n"
             "assert 'polars' not in sys.modules\n"
-            "assert callable(dh.load) and callable(dh.find) and dh.store.sql\n"
+            "assert callable(dth.load) and callable(dth.find) and dth.store.sql\n"
             "print('polars' in sys.modules)\n")
     out = _py(code)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == "True"
-    import data_harness
+    import dth
 
-    assert set(data_harness.__all__) >= {"load", "scan", "sql", "describe", "asof_join", "preprocess_pdf"}
+    assert set(dth.__all__) >= {"load", "scan", "sql", "describe", "asof_join", "preprocess_pdf"}
     with pytest.raises(AttributeError):
-        data_harness.no_such_name
+        dth.no_such_name
 
 
 def test_help_is_fast(tmp_path):
-    env = {**os.environ, "DH_NO_DAEMON": "1"}
-    code = "import sys; from data_harness.cli import main; sys.exit(main())"
+    env = {**os.environ, "DTH_NO_DAEMON": "1"}
+    code = "import sys; from dth.cli import main; sys.exit(main())"
     t0 = time.perf_counter()
     out = subprocess.run([sys.executable, "-c", code, "--help"], capture_output=True, text=True, env=env, timeout=60)
     took = time.perf_counter() - t0
-    assert out.returncode == 0 and "dh daemon" in out.stdout
-    assert took < 1.0, f"dh --help took {took:.2f}s (was 2.1s before lazy imports)"
+    assert out.returncode == 0 and "dth daemon" in out.stdout
+    assert took < 1.0, f"dth --help took {took:.2f}s (was 2.1s before lazy imports)"
 
 
 # ---------------------------------------------------------------------------------------------- routing
 def test_only_read_commands_are_offered_to_the_daemon():
     for cmd in ("list", "describe", "find", "sample", "get", "profile", "sql", "watch", "markets", "instruments", "macro", "api", "doctor", "stats"):
         assert daemon.eligible([cmd, "x"]), cmd
-    assert daemon.eligible([])                          # bare `dh` = overview
+    assert daemon.eligible([])                          # bare `dth` = overview
     for cmd in daemon.BYPASS_COMMANDS:
         assert not daemon.eligible([cmd]), cmd
     for cmd in ("validate", "coverage", "skills", "agents"):
@@ -82,15 +82,15 @@ def test_only_read_commands_are_offered_to_the_daemon():
 
 
 def test_switches(monkeypatch):
-    assert not daemon.disabled({}) and not daemon.disabled({"DH_NO_DAEMON": "0"}) and daemon.disabled({"DH_NO_DAEMON": "1"})
-    assert daemon.idle_secs({}) == 1800 and daemon.idle_secs({"DH_DAEMON_IDLE_SECS": "45"}) == 45
-    assert daemon.idle_secs({"DH_DAEMON_IDLE_SECS": "abc"}) == 1800 and daemon.idle_secs({"DH_DAEMON_IDLE_SECS": "0"}) == 1800
+    assert not daemon.disabled({}) and not daemon.disabled({"DTH_NO_DAEMON": "0"}) and daemon.disabled({"DTH_NO_DAEMON": "1"})
+    assert daemon.idle_secs({}) == 1800 and daemon.idle_secs({"DTH_DAEMON_IDLE_SECS": "45"}) == 45
+    assert daemon.idle_secs({"DTH_DAEMON_IDLE_SECS": "abc"}) == 1800 and daemon.idle_secs({"DTH_DAEMON_IDLE_SECS": "0"}) == 1800
 
 
 def test_no_daemon_variable_skips_everything(tmp_path, monkeypatch):
     spawned = []
     monkeypatch.setattr(daemon, "spawn", lambda run: spawned.append(run) or True)
-    monkeypatch.setenv("DH_NO_DAEMON", "1")
+    monkeypatch.setenv("DTH_NO_DAEMON", "1")
     assert daemon.try_client(["api", "healthz"], run_dir=tmp_path / "run") is None
     assert spawned == [] and not (tmp_path / "run").exists()
 
@@ -136,13 +136,13 @@ def _cold(argv):
             code = cli.run(argv)
         except SystemExit as e:
             code = e.code if isinstance(e.code, int) else 1
-        except Exception:                               # uncaught in a cold `dh`: traceback on stderr, exit code 1
+        except Exception:                               # uncaught in a cold `dth`: traceback on stderr, exit code 1
             code = 1
     return code, out.getvalue(), err.getvalue()
 
 
 def _warm(srv, argv, **extra):
-    # the PATH of the cold call: the doctor page (shown when there is no data) prints where `dh` is
+    # the PATH of the cold call: the doctor page (shown when there is no data) prints where `dth` is
     return daemon._talk(srv.run, {"op": "run", "argv": argv, "cwd": os.getcwd(), "env": {"PATH": os.environ["PATH"]}, "tty": False, **extra})
 
 
@@ -287,11 +287,11 @@ def test_dead_socket_file_falls_back(tmp_path, monkeypatch):
     run_dir = tmp_path / "run"
     run_dir.mkdir(mode=0o700)
     s = socket.socket(socket.AF_UNIX)
-    s.bind(str(run_dir / "dh.sock"))                      # bound, never listening: connect is refused
+    s.bind(str(run_dir / "dth.sock"))                      # bound, never listening: connect is refused
     s.close()
     assert daemon.try_client(["api", "healthz"], run_dir=run_dir) is None
-    (run_dir / "dh.sock").unlink()
-    (run_dir / "dh.sock").write_text("not a socket")
+    (run_dir / "dth.sock").unlink()
+    (run_dir / "dth.sock").write_text("not a socket")
     assert daemon.try_client(["api", "healthz"], run_dir=run_dir) is None
 
 
@@ -300,7 +300,7 @@ def test_daemon_that_hangs_up_falls_back(tmp_path, monkeypatch):
     run_dir = tmp_path / "run"
     run_dir.mkdir(mode=0o700)
     srv = socket.socket(socket.AF_UNIX)
-    srv.bind(str(run_dir / "dh.sock"))
+    srv.bind(str(run_dir / "dth.sock"))
     srv.listen(1)
 
     def hang_up():
@@ -322,7 +322,7 @@ def test_directory_open_to_others_is_not_trusted(tmp_path, monkeypatch):
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     s = socket.socket(socket.AF_UNIX)
-    s.bind(str(run_dir / "dh.sock"))
+    s.bind(str(run_dir / "dth.sock"))
     s.listen(1)
     try:
         os.chmod(run_dir, 0o777)
@@ -337,30 +337,30 @@ def test_directory_open_to_others_is_not_trusted(tmp_path, monkeypatch):
 def test_command_line_starts_a_daemon_and_the_next_call_uses_it(tmp_path):
     home = tmp_path / "h"
     home.mkdir()
-    env = {**os.environ, "HOME": str(home), "DH_DAEMON_IDLE_SECS": "120"}
-    env.pop("DH_NO_DAEMON", None)
-    code = "import sys; from data_harness.cli import main; sys.exit(main())"
+    env = {**os.environ, "HOME": str(home), "DTH_DAEMON_IDLE_SECS": "120"}
+    env.pop("DTH_NO_DAEMON", None)
+    code = "import sys; from dth.cli import main; sys.exit(main())"
 
-    def dh(*args, **extra):
+    def dth(*args, **extra):
         return subprocess.run([sys.executable, "-c", code, *args], capture_output=True, text=True, env={**env, **extra}, timeout=120)
 
     try:
-        assert dh("daemon", "status").returncode == 1                                   # nothing running yet
-        first = dh("api", "healthz")                                                    # cold, and it starts the daemon in the background
+        assert dth("daemon", "status").returncode == 1                                   # nothing running yet
+        first = dth("api", "healthz")                                                    # cold, and it starts the daemon in the background
         assert first.returncode == 0 and '"status":"ok"' in first.stdout
-        assert _wait(lambda: dh("daemon", "status").returncode == 0, 120), "the daemon did not start"
-        second = dh("api", "healthz")
+        assert _wait(lambda: dth("daemon", "status").returncode == 0, 120), "the daemon did not start"
+        second = dth("api", "healthz")
         assert second.stdout == first.stdout and second.returncode == 0
-        assert "1 request(s)" in dh("daemon", "status").stdout                          # the second call went through the daemon
-        off = dh("api", "healthz", DH_NO_DAEMON="1")
+        assert "1 request(s)" in dth("daemon", "status").stdout                          # the second call went through the daemon
+        off = dth("api", "healthz", DTH_NO_DAEMON="1")
         assert off.stdout == first.stdout
-        assert "1 request(s)" in dh("daemon", "status").stdout                          # DH_NO_DAEMON=1 did not
+        assert "1 request(s)" in dth("daemon", "status").stdout                          # DTH_NO_DAEMON=1 did not
     finally:
-        run_dir = home / ".cache" / "equitysi-dh" / "run"
-        if (run_dir / "dh.spawn").exists():                                             # a daemon was launched: wait until it listens, then stop it
-            _wait(lambda: (run_dir / "dh.sock").exists(), 120)
-        stopped = dh("daemon", "stop")
+        run_dir = home / ".lazyquant" / "dth" / "run"
+        if (run_dir / "dth.spawn").exists():                                             # a daemon was launched: wait until it listens, then stop it
+            _wait(lambda: (run_dir / "dth.sock").exists(), 120)
+        stopped = dth("daemon", "stop")
         assert stopped.returncode == 0
-        assert _wait(lambda: not (run_dir / "dh.sock").exists(), 20)
-        assert _wait(lambda: not (run_dir / "dh.pid").exists(), 20)
-    assert dh("daemon", "status").returncode == 1
+        assert _wait(lambda: not (run_dir / "dth.sock").exists(), 20)
+        assert _wait(lambda: not (run_dir / "dth.pid").exists(), 20)
+    assert dth("daemon", "status").returncode == 1

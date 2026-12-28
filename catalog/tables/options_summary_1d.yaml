@@ -14,7 +14,7 @@ column_notes:
 freq: 1d
 time: {column: date, kind: observation_day, available: "after daily close (UTC for crypto, local exchange close for us/vn)", pit_safe: true}
 sources: [cboe, deribit, vndirect]
-refresh: {mode: live, command: "dh refresh options_summary_1d"}
+refresh: {mode: live, command: "dth refresh options_summary_1d"}
 nullable_ok: [iv_open, iv_high, iv_low, iv_close, put_volume, call_volume, total_volume, put_call_ratio, open_interest, basis_pct, source_url]
 checks:
   - {name: non_negative_iv_and_pcr, violation: "iv_close < 0 OR put_call_ratio < 0", max_frac: 0.0}

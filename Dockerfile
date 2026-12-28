@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 #
-# One image: the `dh` CLI (Python) + the web dashboard (Next.js). `dh web` starts both: the JSON API and the prebuilt dashboard.
-# The data lake is never part of the image: it is mounted from the host (~/.cache/equitysi-dh).
+# One image: the `dth` CLI (Python) + the web dashboard (Next.js). `dth web` starts both: the JSON API and the prebuilt dashboard.
+# The data lake is never part of the image: it is mounted from the host (~/.lazyquant, see docker-compose.yml).
 #
-#   docker compose up -d --build           dashboard on http://localhost:9876   (DH_PORT=<port> to change it)
-#   docker compose exec dh dh watch        the CLI inside the container
-#   docker compose exec dh dh update       download the latest data into the mounted lake
+#   docker compose up -d --build           dashboard on http://localhost:9876   (DTH_PORT=<port> to change it)
+#   docker compose exec dth dth watch        the CLI inside the container
+#   docker compose exec dth dth update       download the latest data into the mounted lake
 
 # ---- Python environment (locked) ------------------------------------------------------------------
 FROM python:3.12-slim-bookworm AS py
@@ -23,11 +23,11 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
-RUN DH_STANDALONE=1 npm run build
+RUN DTH_STANDALONE=1 npm run build
 
 # ---- Runtime --------------------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm AS run
-ENV PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" NODE_ENV=production DH_HOST=0.0.0.0 DH_PORT=9876 HOME=/home/dh DH_NO_DAEMON=1
+ENV PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" NODE_ENV=production HOME=/home/dth DTH_NO_DAEMON=1
 COPY --from=web /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 COPY --from=py /app/.venv ./.venv
@@ -38,10 +38,10 @@ COPY skills/ ./skills/
 COPY --from=web /web/.next/standalone ./web
 COPY --from=web /web/.next/static ./web/.next/static
 COPY --chmod=0755 docker-entrypoint.sh /app/docker-entrypoint.sh
-# DH_NO_DAEMON=1: `docker compose exec dh dh ...` runs in-process; a daemon socket would land in the lake directory that the host shares with the container
+# DTH_NO_DAEMON=1: `docker compose exec dth dth ...` runs in-process; a daemon socket would land in the lake directory that the host shares with the container
 # runs as the host user (compose `user:`); everything must be readable by anyone, HOME writable
-RUN mkdir -p /home/dh/.cache && chmod -R a+rwX /home/dh && chmod -R a+rX /app
+RUN mkdir -p /home/dth/.cache /home/dth/.lazyquant && chmod -R a+rwX /home/dth && chmod -R a+rX /app
 EXPOSE 9876
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD node -e "fetch('http://127.0.0.1:'+(process.env.DH_PORT||9876)+'/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+    CMD node -e "fetch('http://127.0.0.1:'+(process.env.DTH_PORT||process.env.DH_PORT||9876)+'/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

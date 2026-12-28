@@ -92,6 +92,31 @@ def check_shelf(agent: str, shelf: dict[str, str]) -> None:
         assert theirs() == before and not (base.is_dir() and any(install.owner(e) for e in base.iterdir())), f"REN-3: {shelf}: uninstall removed too much or too little"
 
 
+def test_ins_1_no_harness_is_no_error_and_an_unknown_name_is():
+    """Every choice of agents, with and without --detected, in a home without a harness and in one with Hermes."""
+    for words, detect, there in itertools.product(itertools.chain.from_iterable(itertools.combinations(("hermes", "claud", "gemini-cli", "", " "), n) for n in range(4)), (False, True), (False, True)):
+        with home("hermes", {}) as base:
+            top = base.parent.parent.parent
+            if not there:
+                shutil.rmtree(top / ".hermes")
+            before, said = tree(top), io.StringIO()
+            named = {w for w in words if w.strip()}
+            with contextlib.redirect_stdout(said):
+                try:
+                    code = install.install([",".join(words)] if words else None, detect=detect)
+                except SystemExit as e:
+                    code = str(e)
+            case = f"INS-R1: --agent {words}, --detected {detect}, Hermes is {'there' if there else 'not there'}"
+            if "claud" in named:
+                assert "claud" in str(code) and tree(top) == before, f"{case}: expected an error and no change, got {code!r}"
+                continue
+            want = named | ({"hermes"} if there and (detect or not named) else set())
+            placed = {a for a in ("hermes", "gemini-cli") if (install.target_dir(install.AGENTS[a], "user", top) / "dth").is_dir()}
+            assert code == 0 and placed == want, f"{case}: expected exit code 0 and {want}, got {code!r} and {placed}"
+            assert ("dth install --no-data" in said.getvalue()) == (not want), f"{case}: {said.getvalue()}"
+            assert want or tree(top) == before, f"{case}: something was changed"
+
+
 def test_ren_4_nothing_goes_without_a_yes_and_never_a_database():
     for case in [(None, False, False, "beside"), ("y", False, False, "inside"), *some(UNINSTALLS)]:
         uninstall_once(*case)

@@ -175,27 +175,36 @@ def restore(force: bool = False, log=print, rebuild_stats: bool = True) -> int:
         raise SystemExit(f"no snapshot in {SNAP_DIR} (run `dth update` to download the data instead)")
     if any(DATA_DIR.rglob("*.parquet")) and not force:
         raise SystemExit(f"{DATA_DIR} already has data; use `dth restore --force` to overwrite it with the snapshot of {m['created_at']}")
+    from . import commit
+
+    taken = datetime.fromisoformat(m["created_at"]).timestamp()
     written = 0
-    for n, (rel, meta) in enumerate(sorted(m["files"].items()), 1):
-        base = (SNAP_DIR / rel).parent
-        chain = _ChainReader([base / p["name"] for p in meta["parts"]], [p["sha256"] for p in meta["parts"]])
-        dest = DATA_DIR / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + ".restoring")
-        h = hashlib.sha256()
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with commit.session() as s:
         try:
-            with gzip.GzipFile(fileobj=io.BufferedReader(chain, IO_BLOCK), mode="rb") as gz, open(tmp, "wb") as out:
-                while block := gz.read(IO_BLOCK):
-                    h.update(block)
-                    out.write(block)
-            if h.hexdigest() != meta["sha256"]:
-                raise ValueError(f"{rel}: restored content does not match the manifest")
-            os.replace(tmp, dest)
+            for n, (rel, meta) in enumerate(sorted(m["files"].items()), 1):
+                base = (SNAP_DIR / rel).parent
+                chain = _ChainReader([base / p["name"] for p in meta["parts"]], [p["sha256"] for p in meta["parts"]])
+                dest = DATA_DIR / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                tmp = dest.with_name(dest.name + ".restoring")
+                h = hashlib.sha256()
+                try:
+                    with gzip.GzipFile(fileobj=io.BufferedReader(chain, IO_BLOCK), mode="rb") as gz, open(tmp, "wb") as out:
+                        while block := gz.read(IO_BLOCK):
+                            h.update(block)
+                            out.write(block)
+                    if h.hexdigest() != meta["sha256"]:
+                        raise ValueError(f"{rel}: restored content does not match the manifest")
+                    os.utime(tmp, (taken, taken))                  # the register then says when this data was collected
+                    os.replace(tmp, dest)
+                finally:
+                    tmp.unlink(missing_ok=True)
+                written += 1
+                if n % 50 == 0 or n == len(m["files"]):
+                    log(f"  restored {n}/{len(m['files'])} files")
         finally:
-            tmp.unlink(missing_ok=True)
-        written += 1
-        if n % 50 == 0 or n == len(m["files"]):
-            log(f"  restored {n}/{len(m['files'])} files")
+            s.rebuild()                                    # also after a chunk that is damaged: the register follows the lake
     if rebuild_stats:
         from . import catalog
 

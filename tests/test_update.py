@@ -9,14 +9,14 @@ from dth import progress, refresh, updater
 
 
 @pytest.fixture()
-def fake(tmp_path, monkeypatch):
+def fake(lake, tmp_path, monkeypatch):
     jobs = tmp_path / "jobs"
     monkeypatch.setattr(progress, "JOBS_DIR", jobs)
     monkeypatch.setattr(progress, "LOCK_FILE", jobs / "update.lock")
     monkeypatch.setattr(progress, "TIMING_FILE", tmp_path / "timing.json")
     monkeypatch.setattr(progress, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(progress, "FLUSH_EVERY", 0)
-    monkeypatch.setattr(refresh, "purge_incomplete", lambda: None)
+    monkeypatch.setattr(refresh, "purge_incomplete", lambda tables: None)
     monkeypatch.setattr(refresh, "build_stats", lambda: None)
     seen = []
 

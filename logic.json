@@ -1,0 +1,42 @@
+{
+  "covered": ["src/dth/commit.py", "src/dth/versions.py", "src/dth/staging.py", "src/dth/register.py", "src/dth/database.py", "src/dth/install.py", "src/dth/cli.py", "logic/**"],
+  "prepare": [
+    {"command": ["uv", "sync", "--frozen", "--extra", "dev"], "inputs": ["uv.lock", "pyproject.toml"]}
+  ],
+  "compile": [["uv", "run", "--no-project", "--with", "ruff==0.17.8", "ruff", "check", "--isolated", "--no-cache", "--select", "F821,F822,F823", "src/dth", "logic"]],
+  "tests": [
+    {"command": ["uv", "run", "--frozen", "--extra", "dev", "--with", "pytest-xdist==3.9.0", "python", "-m", "pytest", "-p", "no:cacheprovider", "-q", "-rA", "-n", "4", "tests/test_commit_rules.py"], "results": "pytest", "only": ["-k", "{test}"], "files": ["tests/test_commit_rules.py"], "timeout": 900},
+    {"command": ["uv", "run", "--frozen", "--extra", "dev", "--with", "pytest-xdist==3.9.0", "python", "-m", "pytest", "-p", "no:cacheprovider", "-q", "-rA", "-n", "4", "tests/test_install_rules.py", "tests/test_database_settings.py", "tests/test_register.py"], "results": "pytest", "only": ["-k", "{test}"], "files": ["tests/test_install_rules.py", "tests/test_database_settings.py", "tests/test_register.py"], "timeout": 900}
+  ],
+  "tla": [
+    {"name": "commit", "dir": "logic/tla", "module": "CommitRules", "statements": ["logic/tla/CommitRules.tla"], "small": "small.cfg", "full": "full.cfg", "runs": {"record": ["uv", "run", "--frozen", "--extra", "dev", "python", "-m", "logic.commit_record", "{out}"], "module": "CommitRun", "config": "run.cfg", "damage": [{"run": "dies_after_the_commit", "do": "drop", "at": {"event": "move", "file": "a"}}, {"run": "calm", "do": "swap", "at": {"event": "commit", "run": 1}}, {"run": "calm", "do": "change", "at": {"event": "commit", "run": 3}, "set": {"new": ["a"]}}, {"run": "dies_before_the_commit", "do": "double", "at": {"event": "journal"}}], "saved": {"dir": "logic/saved/commit", "test": "test_saved_commit_runs"}}}
+  ],
+  "rules": [
+    {"id": "DAT-R1", "rule": "The version goes up by one for a table and market exactly when an update changed its stored data. An update that brings nothing new changes the time of collection only.", "source": "issue 20, DAT-1", "allowed": "version 3, the update brings one new day: version 4", "refused": "version 3, the update brings the same rows: version 4", "tests": ["test_dat_1_the_version_grows_exactly_with_the_data", "test_dat_1_the_rule_alone"], "tla": {"model": "commit", "properties": ["DAT_R1"], "off": {"OnlyNew": "FALSE"}}},
+    {"id": "DAT-R2", "rule": "A failed or cancelled update changes neither the data nor its last day, time of collection or version; the run is recorded as failed with its reason.", "source": "issue 20, DAT-2", "allowed": "killed with 2 of 2 files loaded: 0 files changed, version 3 stays, the run is failed", "refused": "the same story: 1 file changed, or version 4", "tests": ["test_dat_2_an_update_that_failed_changed_nothing"], "tla": {"model": "commit", "properties": ["DAT_R2"], "off": {"CommitFirst": "FALSE"}}},
+    {"id": "DAT-R3", "rule": "The register follows the lake: after a crash between the two writes, or for an older lake, it is brought back to what the files hold.", "source": "issue 20, DAT-3", "allowed": "killed after 1 of 2 moves: the next command moves the other one, both are at version 2", "refused": "the same story: file 2 is old and its version is 2", "tests": ["test_dat_3_the_register_follows_the_lake"], "tla": {"model": "commit", "properties": ["DAT_R3", "DAT_R3_SOON"], "off": {"Finish": "FALSE"}}},
+    {"id": "DB-R4", "rule": "Which SQLite file, first match wins: a sqlite DATABASE_DSN, DATABASE_DIR, the default folder. Choosing moves, copies, overwrites and deletes nothing, and a second file that exists is named.", "source": "issue 20, DB-4 (dth has no older variable and no older place)", "allowed": "DATABASE_DIR set, 2 files exist: the one in DATABASE_DIR, and 1 note about the other", "refused": "the same: the file in the default folder", "tests": ["test_db_4_which_file"]},
+    {"id": "DB-R5", "rule": "A SQLite file or schema that holds the tables of another tool is refused.", "source": "issue 20, DB-5", "allowed": "10 tables of dth and nothing else: used", "refused": "the same and 1 table `study`: used", "tests": ["test_db_5_only_our_own_tables"]},
+    {"id": "DB-R7", "rule": "No error text shows a password.", "source": "issue 20, DB-7", "allowed": "password p@ss in an address: 0 times in the text, as p@ss or p%40ss", "refused": "the same: 1 time", "tests": ["test_db_7_an_error_text_is_redacted"]},
+    {"id": "REN-R3", "rule": "An install leaves one skill of dth, removes only what a version of dth installed, and a second run changes nothing.", "source": "issue 19, REN-3", "allowed": "2 old skills and 1 of the user: 1 new skill and the 1 of the user", "refused": "the same: 0 of the user, or 2 of dth", "tests": ["test_ren_3_one_skill_and_only_ours_is_removed"]},
+    {"id": "REN-R4", "rule": "An uninstall deletes the lake only after a yes, and never a database.", "source": "issue 19, REN-4", "allowed": "answer `y`: the lake goes, 3 of 3 databases stay", "refused": "answer `yes please` or no answer: the lake goes", "tests": ["test_ren_4_nothing_goes_without_a_yes_and_never_a_database"]}
+  ],
+  "faults": [
+    {"id": "DAT-F1", "file": "src/dth/versions.py", "find": "old.version + 1", "replace": "old.version", "noticed_by": ["DAT-R1", "runs:commit"]},
+    {"id": "DAT-F2", "file": "src/dth/versions.py", "find": "at if collected else old.collected_at", "replace": "at", "noticed_by": ["DAT-R1"]},
+    {"id": "DAT-F3", "file": "src/dth/commit.py", "find": "            self.register.finish(self.lake, unit.id, at, changed, facts)\n", "replace": "            for m in moves:\n                self.files.move(unit.id, m)\n            self.register.finish(self.lake, unit.id, at, changed, facts)\n", "noticed_by": ["DAT-R2", "runs:commit"]},
+    {"id": "DAT-F4", "file": "src/dth/commit.py", "find": "if moves is not None and (self.register.state(run) == DONE or self.files.begun(run, moves)):", "replace": "if moves is None:", "noticed_by": ["DAT-R3"]},
+    {"id": "DAT-F5", "file": "src/dth/commit.py", "find": "            if self.register.state(unit.id) != DONE:                       # the answer to a commit can get lost: ask\n                raise\n", "replace": "            raise\n", "noticed_by": ["DAT-R3"]},
+    {"id": "DB-F4", "file": "src/dth/database.py", "find": "        path = _expand(folder, env) / FILE_NAME\n", "replace": "        path = default if default.exists() else _expand(folder, env) / FILE_NAME\n", "noticed_by": ["DB-R4"]},
+    {"id": "DB-F5", "file": "src/dth/register.py", "find": " or not found <= {t.name for t in META.tables.values()}", "replace": "", "noticed_by": ["DB-R5"]},
+    {"id": "DB-F7", "file": "src/dth/database.py", "find": "for form in (p, unquote(p), quote(p, safe=\"\"), quote(unquote(p), safe=\"\"))", "replace": "for form in (p,)", "noticed_by": ["DB-R7"]},
+    {"id": "REN-F3", "file": "src/dth/install.py", "find": "if there and not owner(dest):", "replace": "if there and dest.is_symlink():", "noticed_by": ["REN-R3"]},
+    {"id": "REN-F4", "file": "src/dth/cli.py", "find": ".strip().lower() == \"y\"", "replace": ".strip().lower() != \"n\"", "noticed_by": ["REN-R4"]},
+    {"id": "REN-F5", "file": "src/dth/cli.py", "find": "        elif entry.resolve() not in keep:\n", "replace": "        else:\n", "noticed_by": ["REN-R4"]}
+  ],
+  "assumptions": [
+    {"text": "the files, the register and the measure of the crash tests answer like the real ones", "guard": {"test": "test_the_real_ports_answer_like_the_fakes"}},
+    {"text": "the system lets one process at a time hold the lock of a lake, and frees it when that process dies", "guard": {"test": "test_dat_2_one_writer_at_a_time"}},
+    {"text": "a killed process leaves a rename and a database commit whole", "guard": {"test": "test_dat_2_a_killed_process"}}
+  ]
+}

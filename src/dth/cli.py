@@ -14,6 +14,8 @@
     dth update [DATASET|DOMAIN ...] [--domain G] [--only us,jp] [--full]   download the latest data with a progress bar (percent, ETA): everything, or some datasets / domain groups
     dth update --plan (--dry-run) | --list | --detach | --follow | --status | --cancel | --json      what would run | datasets | background | watch | state | stop | machine output
     dth refresh ...                  the same command (older name)
+    dth dates [TABLE ...] [--market M] [--json]   up to which day each table and market is covered, when it was collected, and a version that grows when its data changes
+    dth dates --rebuild              make that register again from the files of the lake (dth doctor says when it is needed)
     dth validate [TABLE...]          does the data match the catalog?
     dth stats | coverage [--write]   row counts / coverage report
     dth skills generate|list         regenerate the dth skill's references and scripts from the catalog | list the skill and its references
@@ -138,13 +140,19 @@ def _data_missing() -> bool:
     return not DATA_DIR.exists() or not any(DATA_DIR.rglob("*.parquet"))
 
 
-def _doctor() -> int:
+def _doctor(register: bool = False) -> int:
     from . import install
     from .paths import DATA_DIR, HOME
 
     from . import snapshot
 
     install.status()
+    ok = True
+    if register:
+        from . import dates
+
+        lines, ok = dates.report()
+        print("\n".join(lines))
     snap = snapshot.info()
     if snap:
         print(f"snapshot  : {snap['files']} files in {snap['parts']} chunks, {snap['bytes'] / 1e6:,.0f} MB, taken {snap['created_at'][:10]}, data up to {snap['last_data_date']}")
@@ -158,7 +166,7 @@ def _doctor() -> int:
     t = catalog.list_tables()
     print(f"data      : {DATA_DIR}  {t['rows'].sum():,} rows in {t.filter(pl.col('rows') > 0).height}/{t.height} tables, "
           f"{sum(f.stat().st_size for f in DATA_DIR.rglob('*.parquet')) / 1e6:,.0f} MB")
-    return 0
+    return 0 if ok else 1
 
 
 def _pdf_prep(args) -> int:
@@ -223,23 +231,39 @@ def _confirmed(question: str) -> bool:
         return False
 
 
+def _remove_except(folder, keep: set) -> bool:
+    """Delete a folder but for the files in `keep` (resolved paths). -> is it gone?"""
+    import shutil
+
+    if not any(folder.resolve() in k.parents for k in keep):
+        shutil.rmtree(folder)
+        return True
+    for entry in folder.iterdir():
+        if entry.is_dir() and not entry.is_symlink():
+            _remove_except(entry, keep)
+        elif entry.resolve() not in keep:
+            entry.unlink()
+    return False
+
+
 def _uninstall(args) -> int:
     import shutil
     import subprocess
 
-    from . import install
+    from . import database, install
     from .paths import HOME, ROOT
 
     print("This removes: skills and plugins from every agent harness, the `dth` command, and the data lake:")
     print(f"  data lake : {HOME}" + (" (kept: --keep-data)" if args.keep_data else ""))
+    print("  databases : kept, all of them (dth doctor names the one in use)")
     print(f"  repository: {ROOT} (kept - delete the folder yourself if you want it gone)")
     if not args.yes and not _confirmed("Continue? [y/N] "):
         print("aborted")
         return 1
     install.uninstall_everywhere(scope="user", plugin=not args.no_plugin)
     if not args.keep_data and HOME.exists():
-        shutil.rmtree(HOME)
-        print(f"removed {HOME}")
+        gone = _remove_except(HOME, {p.resolve() for p in database.files()})
+        print(f"removed {HOME}" + ("" if gone else " but for the databases in it"))
     if shutil.which("uv"):
         for name in ("dth", "data-harness"):          # the second is the name of earlier versions
             subprocess.run(["uv", "tool", "uninstall", name], capture_output=True)
@@ -265,6 +289,19 @@ def program() -> str:
 
 def run(argv: list[str] | None = None, prog: str | None = None) -> int:
     """Run one command in this process (what the daemon calls, and the cold path)."""
+    try:
+        return _run(argv, prog)
+    except Exception as e:
+        from .database import DatabaseError
+        from .staging import LakeBusy
+
+        if not isinstance(e, (DatabaseError, LakeBusy)):
+            raise
+        print(f"{prog or program()}: {e}", file=sys.stderr)
+        return 1
+
+
+def _run(argv: list[str] | None, prog: str | None) -> int:
     from . import __version__
 
     prog = prog or program()
@@ -324,6 +361,9 @@ def run(argv: list[str] | None = None, prog: str | None = None) -> int:
     a.add_argument("--tolerance", action="append", help="field=absolute tolerance, e.g. value=0.05 (repeatable)")
     a.add_argument("--json", action="store_true", help="print the report as JSON")
     sub.add_parser("stats")
+    a = sub.add_parser("dates", help="up to which day each table and market is covered, and a version that grows when its data changes")
+    a.add_argument("tables", nargs="*", metavar="TABLE"); a.add_argument("--market"); a.add_argument("--json", action="store_true", help="a JSON list, for programs")
+    a.add_argument("--rebuild", action="store_true", help="first make the register again from the files of the lake")
     for name, pos in (("update", "datasets"), ("refresh", "tables")):
         a = sub.add_parser(name, help="download the latest data: all, some datasets / domain groups, with progress")
         a.add_argument(pos, nargs="*", help="dataset (table or job name) or domain group; none = everything")
@@ -359,7 +399,7 @@ def run(argv: list[str] | None = None, prog: str | None = None) -> int:
         explore.overview()
         return 0
     if args.cmd in ("doctor", "status"):
-        return _doctor()
+        return _doctor(register=True)
     if args.cmd in ("overview", "markets", "watch", "instruments", "macro", "plot"):
         from . import explore
 
@@ -416,6 +456,10 @@ def run(argv: list[str] | None = None, prog: str | None = None) -> int:
         from . import webstack
 
         return webstack.run(args.host, args.port, dev=args.dev, api_only=args.api)
+    if args.cmd == "dates":
+        from . import dates
+
+        return dates.cli(args)
     if args.cmd in ("list", "describe", "find", "sample", "sql", "stats", "coverage"):
         from . import catalog, store
     if args.cmd == "agents":
@@ -525,7 +569,7 @@ def run(argv: list[str] | None = None, prog: str | None = None) -> int:
                     snapshot.restore()
                     print("data: restored. `dth update` brings it to today (incremental, minutes instead of hours).")
                 else:
-                    print(f"\ndata: {DATA_DIR} is empty and the repository has no snapshot -> downloading everything (hours; resumable: re-run `dth update`; skip with --no-data)")
+                    print(f"\ndata: {DATA_DIR} is empty and the repository has no snapshot -> downloading everything (hours; finished datasets stay: re-run `dth update`; skip with --no-data)")
                     from .refresh import refresh
 
                     refresh([], all_=True)

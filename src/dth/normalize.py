@@ -16,8 +16,6 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-import shutil
-import tempfile
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
@@ -734,8 +732,9 @@ def ingest_staged(
 ) -> dict[str, Any]:
     """Normalize a staged JSONL/CSV/Parquet file (or DataFrame), write via `store.write_table`, and run `dth validate <table>`.
 
-    Rolls back the table directory if post-write validation reports any ERROR so bad data never persists in the lake.
+    The table stays as it was if the validation reports any ERROR, so bad data never reaches the lake.
     """
+    from . import commit
     from .validate import validate
 
     df_in = input_path if isinstance(input_path, pl.DataFrame) else _read_staged_file(Path(input_path))
@@ -754,39 +753,22 @@ def ingest_staged(
     if dry_run:
         return {"table": table, "dry_run": True, "rows_in": df_in.height, "rows_written": 0, "partitions": [], "errors": [], "warnings": []}
 
-    tdir = store.table_dir(table)
-    backup_dir: Path | None = None
-    tmp_ctx: tempfile.TemporaryDirectory | None = None
-    if validate_after:
-        tmp_ctx = tempfile.TemporaryDirectory(prefix="dth_staged_bak_")
-        if tdir.exists():
-            backup_dir = Path(tmp_ctx.name) / "backup"
-            shutil.copytree(tdir, backup_dir)
-
-    try:
+    errors: list[str] = []
+    warnings: list[str] = []
+    with commit.unit(table):        # what does not pass never becomes part of the lake
         res = store.write_table(table, df, mode=mode, strict=strict)
-        errors: list[str] = []
-        warnings: list[str] = []
         if validate_after:
             issues = validate([table])
             errors = [str(i) for i in issues if i.level == "ERROR"]
             warnings = [str(i) for i in issues if i.level == "WARN"]
             if errors:
-                # roll back to pre-ingest state
-                if tdir.exists():
-                    shutil.rmtree(tdir)
-                if backup_dir is not None and backup_dir.exists():
-                    shutil.copytree(backup_dir, tdir)
                 raise ValueError(f"staged ingest validation failed for {table}:\n" + "\n".join(errors))
-        return {
-            "table": table,
-            "dry_run": False,
-            "rows_in": df_in.height,
-            "rows_written": res["rows"],
-            "partitions": res["partitions"],
-            "errors": errors,
-            "warnings": warnings,
-        }
-    finally:
-        if tmp_ctx is not None:
-            tmp_ctx.cleanup()
+    return {
+        "table": table,
+        "dry_run": False,
+        "rows_in": df_in.height,
+        "rows_written": res["rows"],
+        "partitions": res["partitions"],
+        "errors": errors,
+        "warnings": warnings,
+    }

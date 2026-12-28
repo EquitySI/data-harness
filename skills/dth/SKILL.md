@@ -45,6 +45,7 @@ Not installed yet: clone the repository, run `make install` (the command, this s
 dth doctor                         # is the lake there? how big? where is the skill installed?
 dth                                # overview: size, coverage by asset class, trust of sources, stale tables
 dth list [--domain prices]         # every table with rows and date range
+dth dates --json                   # per table and market: last day covered (data_to), when collected, and a version that changes when the data does
 dth describe fundamental_facts     # purpose, unique key, time semantics (which column to join on), columns, caveats
 dth find brent crude               # tables, macro series, instruments, sectors matching ALL words
 dth get future_ohlcv_1d --symbols CL=F,GC=F,NG=F --start 2024-01-01 --out oil_gas_gold.csv   # filtered rows -> csv / parquet
@@ -80,7 +81,7 @@ f = dth.fundamentals_asof(px.select("symbol", "date", "close"), dth.load("fundam
 | understand naming, units (thousand VND, minor currencies, percent vs ratio), dtypes, partitions, null policy | [references/conventions.md](references/conventions.md) |
 | load / query (Polars, DuckDB, CLI, plain Parquet, JavaScript), big tables, build a (symbol x date) panel with labels and embargoed splits | [references/loading-and-panels.md](references/loading-and-panels.md) |
 | know what exists / which table / which series; run `dth validate`; data-quality lessons | [references/catalog-and-validation.md](references/catalog-and-validation.md) |
-| refresh data, add a ticker / market / source / table, extract HTML / PDF / XLSX, `dth ingest-staged` | [references/ingest-and-extract.md](references/ingest-and-extract.md) |
+| refresh data, add a ticker, extract HTML / PDF / XLSX, `dth ingest-staged` | [references/ingest-and-extract.md](references/ingest-and-extract.md) |
 | read a PDF exactly: rotate + 300 DPI (`dth pdf-prep`), anymd Markdown, vision cross-check loop (`dth pdf-check`) | [references/pdf-understand.md](references/pdf-understand.md) |
 | where each source comes from: trust tier, terms, cadence, credentials, tables | [references/sources.md](references/sources.md) |
 | **datasets** - each file: hand-written guidance + every table (PIT block, every column with type / unit / nullable / meaning, caveats, checks): | |
@@ -131,7 +132,7 @@ Stock universes come from **official exchange listings** (US, JP, TW, AU, KR, CN
 - Before using a table for a backtest read its PIT block and `caveats` (`dth describe <table>`): survivorship, restatements, snapshots and unit quirks are listed there.
 - Do not edit the lake by hand. Change data through `dth update` / `dth refresh` / a source module, then `dth validate`.
 - Universe tables are today's membership: results from "stocks that exist now" are survivorship-biased unless you build the universe point-in-time.
-- Credentials (environment variables) exist only for data sources that need an account, e.g. `DTH_FRED_API_KEY` (and `DTH_HOST` / `DTH_PORT` choose where `dth web` listens); they are listed in [references/sources.md](references/sources.md).
+- Credentials (environment variables) exist only for data sources that need an account, e.g. `DTH_FRED_API_KEY` (`DTH_HOST` / `DTH_PORT` choose where `dth web` listens, `DATABASE_*` / `POSTGRES_*` which database holds the register behind `dth dates`); they are listed in [references/sources.md](references/sources.md).
 - Adding a dataset never adds a skill: a table spec in `catalog/tables/` + `dth skills generate` puts it in its domain reference, the PIT matrix and the summary below.
 
 (Claude Code: `/dth:dth`; Codex: `$dth:dth`; oh-my-pi: `/skill:dth`; every other harness: `dth`.)

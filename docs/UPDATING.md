@@ -11,7 +11,7 @@ One downloader, three front ends. They start the same code (`src/dth/updater.py`
 ## What an update does
 It downloads the latest data from the sources again and **merges it into the lake**: new rows are added, and rows the source now reports differently (restated
 macro values, adjusted prices) replace the stored ones. Incremental by default: each symbol starts from its last stored date minus 7 days; symbols not stored yet get their full
-history. `--full` re-downloads the whole history. Files are written atomically (temporary file, then rename), so stopping an update at any moment leaves every file either old or new, never half written.
+history. `--full` re-downloads the whole history. Each dataset is all or nothing: stop an update at any moment, and the datasets that were finished stay updated while the running one stays as it was and starts again from its beginning the next time ([REGISTER.md](REGISTER.md)). `dth dates` says up to which day each table and market is covered now.
 Data older than the source keeps (a delisted symbol the vendor no longer serves) is never deleted.
 
 ## Command line
@@ -36,7 +36,7 @@ dth refresh ...                             # the same command under its old nam
 Dataset names: `dth update --list` (24 jobs, in the order they run: prices first, because later jobs read the instruments they create). A skill name expands to the tables that skill owns.
 `--only` takes market codes (`us`, `jp`, `vn` ...) or source ids (`yahoo`, `worldbank`, `bis`, `sec` ...); what a job accepts is in its table's page of `dth describe`.
 
-Exit codes: `0` finished, `1` finished with failed datasets (the others were updated) or failed, `2` bad arguments (unknown dataset), `3` another update is running, `130` cancelled.
+Exit codes: `0` finished, `1` finished with failed datasets (the others were updated) or failed, also when the register cannot be opened or another process writes to the lake, `2` bad arguments (unknown dataset), `3` another update is running, `130` cancelled.
 A failing source never stops the rest: it is reported (`✗ name`) and listed at the end.
 
 ## Progress and percent

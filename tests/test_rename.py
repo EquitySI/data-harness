@@ -256,6 +256,18 @@ def test_ren4_nothing_is_deleted_without_a_yes(lake_home, monkeypatch, answer):
     assert tree(lake) | tree(db) == before
 
 
+def test_ren4_a_database_inside_the_lake_folder_stays(lake_home, monkeypatch):
+    lake, db = lake_home
+    db.rename(lake / "db")
+    monkeypatch.setenv("DATABASE_DIR", str(lake / "db"))
+    monkeypatch.setenv("DATABASE_DSN", f"sqlite:///{lake / 'cache' / 'mine.sqlite'}")
+    (lake / "cache").mkdir()
+    for name in ("mine.sqlite", "mine.sqlite-journal", "page.html"):
+        (lake / "cache" / name).write_text("x")
+    assert cli.run(["uninstall", "--yes"]) == 0
+    assert sorted(tree(lake)) == ["cache/mine.sqlite", "cache/mine.sqlite-journal", "db/dth.db", "db/fsh.db", "db/hph.db"]
+
+
 def test_ren4_a_confirmed_uninstall_removes_the_lake_and_never_a_database(lake_home, monkeypatch):
     lake, db = lake_home
     before = tree(db)

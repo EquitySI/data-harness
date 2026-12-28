@@ -19,10 +19,12 @@ dependencies = [
   "xlrd>=2.0.2",
   "pypdf>=7.4.0",
   "pillow>=11",
+  "sqlalchemy>=2.0.40,<3",
+  "psycopg[binary]>=3.2",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "hypothesis>=6.130"]
 
 [project.scripts]
 dth = "dth.cli:main"
@@ -39,12 +41,13 @@ packages = ["src/dth", "src/data_harness"]
 "catalog" = "dth/_catalog"
 ".claude-plugin" = "dth/_plugin/.claude-plugin"
 ".codex-plugin" = "dth/_plugin/.codex-plugin"
-".agents" = "dth/_plugin/.agents"
+".agents/plugins" = "dth/_plugin/.agents/plugins"     # not .agents/skills: those are for work on this repository
 ".omp-plugin" = "dth/_plugin/.omp-plugin"
 "skills" = "dth/_plugin/skills"
 
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/catalog", "/skills", "/.claude-plugin", "/.codex-plugin", "/.agents", "/.omp-plugin", "/README.md", "/pyproject.toml"]
+include = ["/src", "/catalog", "/skills", "/.claude-plugin", "/.codex-plugin", "/.agents/plugins", "/.omp-plugin", "/README.md", "/pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src", "."]        # "." is for logic/

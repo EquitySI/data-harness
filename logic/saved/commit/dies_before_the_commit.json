@@ -1,0 +1,1 @@
+[{"event":"begin","run":1},{"event":"journal","run":1,"files":["a","b"]},{"event":"crash"},{"event":"close","run":1},{"event":"fail","run":1}]

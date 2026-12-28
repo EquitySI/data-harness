@@ -11,7 +11,7 @@ import polars as pl
 
 from .paths import DATA_DIR
 from .schema import all_specs
-from .store import partition_files, table_dir
+from .store import create_views, partition_files, table_dir
 
 MARKET_RE = re.compile(r"^[a-z][a-z0-9_]{1,24}$")
 # YAML 1.1 reads an unquoted `no` (Norway) as False; such values must never become partition names
@@ -29,12 +29,9 @@ class Issue:
         return f"[{self.level}] {self.table}: {self.check} - {self.detail}"
 
 
-def _connect(only: set[str] | None = None) -> duckdb.DuckDBPyConnection:
+def _connect() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
-    for t, s in all_specs().items():
-        d = DATA_DIR / s.dir_name
-        if any(d.rglob("*.parquet")):
-            con.execute(f"CREATE VIEW {t} AS SELECT * FROM read_parquet('{d}/**/*.parquet', hive_partitioning=true, union_by_name=true)")
+    create_views(con)
     return con
 
 
@@ -128,7 +125,7 @@ def validate(tables: list[str] | None = None, *, freshness_days: int = 10) -> li
                 issues.append(Issue(tid, "WARN", ck["name"], f"{v:,} rows ({frac:.3%}) violate: {ck['violation']}"))
         # --- 7. foreign keys
         for fk in s.fks:
-            if fk["ref"] not in {t for t in specs if any((DATA_DIR / specs[t].dir_name).rglob("*.parquet"))}:
+            if fk["ref"] not in {t for t in specs if partition_files(t)}:
                 issues.append(Issue(tid, "WARN", "fk", f"referenced table {fk['ref']} has no data"))
                 continue
             lc, rc = fk["cols"], fk["ref_cols"]

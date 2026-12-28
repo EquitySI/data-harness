@@ -145,7 +145,7 @@ def _unzip(archive: zipfile.ZipFile, member: str, room: Meter) -> bytes:
             while block := f.read(min(BLOCK, room.left + 1)):
                 room.take(len(block))
                 blocks.append(block)
-    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, OSError):
+    except (zipfile.BadZipFile, zlib.error, EOFError, ValueError, NotImplementedError, OSError):
         raise SourceError(f"{quoted(member)} in the ZIP is damaged or packed in a way dth does not know") from None
     except RuntimeError:                                                   # zipfile's word for a password
         raise Refused(f"{quoted(member)} in the ZIP needs a password: dth does not get round it") from None
@@ -453,25 +453,52 @@ def _cell(v: Any) -> Any:
 
 # ---------------------------------------------------------------------------------------------------- Parquet
 def _parquet(body: bytes, reading: Reading, limits: Limits) -> Raw:
+    """With pyarrow, not with polars: for a damaged file polars can ask for all the memory there is and take the whole process down. A batch of one column at a
+    time, checked and counted before it is unfolded, because a small file can name one long text a million times."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
     import pyarrow.parquet as pq
 
-    broken = SourceError("the Parquet file is damaged or not complete")
+    is_, broken = pa.types, SourceError("the Parquet file is damaged or not complete")
+
+    def is_text(t: pa.DataType) -> bool:
+        return is_text(t.value_type) if is_.is_dictionary(t) else is_.is_string(t) or is_.is_large_string(t)
+
     try:
-        about = pq.ParquetFile(io.BytesIO(body)).metadata
+        about = pq.read_metadata(io.BytesIO(body))
         rows, columns, size = about.num_rows, about.num_columns, sum(about.row_group(n).total_byte_size for n in range(about.num_row_groups))
+        types = {f.name: f.type for f in about.schema.to_arrow_schema()}
     except Exception:
         raise broken from None
-    Meter(limits.unpacked, "bytes when unpacked").take(size)
     if rows > limits.rows or columns > limits.columns:
         raise Refused(f"the table has {rows:,} rows and {columns:,} columns; the limits are {limits.rows:,} and {limits.columns:,}: nothing was stored")
+    Meter(limits.unpacked, "bytes when unpacked").take(max(size, rows * columns, 0))
+    texts = [c for c, t in types.items() if is_text(t)]
+    usable = [c for c, t in types.items() if is_text(t) or any(f(t) for f in (is_.is_integer, is_.is_floating, is_.is_boolean, is_.is_date, is_.is_timestamp, is_.is_decimal128, is_.is_null))]
+    odd = [c for c in types if c not in usable]
+    room = Meter(limits.unpacked, "bytes of text")
     try:
-        frame = pl.read_parquet(io.BytesIO(body), hive_partitioning=False)
-    except Exception:
+        file, series = pq.ParquetFile(io.BytesIO(body), read_dictionary=texts), []
+        for c in usable:
+            parts = []
+            for batch in file.iter_batches(columns=[c], use_threads=False):
+                part = batch.column(batch.schema.get_field_index(c))       # a column "a" brings "a.b" with it
+                part.validate(full=True)
+                if c in texts:
+                    room.take(pc.sum(pc.take(pc.binary_length(part.dictionary), part.indices)).as_py() or 0)
+                    part = part.dictionary_decode()
+                parts.append(part)
+            series.append(pl.Series(c, pl.from_arrow(pa.chunked_array(parts, None if parts else types[c]))))
+        frame = pl.DataFrame(series)
+    except Refused:
+        raise
+    except (Exception, pl.exceptions.PanicException):                      # a panic of polars is no Exception
         raise broken from None
-    odd = [c for c, t in frame.schema.items() if t.base_type() not in FLAT and t.base_type() != pl.Datetime]
+    if usable and frame.height != rows:
+        raise broken
     notes = [f"left out, because they are no plain values: {several(odd)}"] if odd else []
     plain = []
-    for c, t in frame.drop(odd).schema.items():
+    for c, t in frame.schema.items():
         e = pl.col(c)
         if t.base_type() == pl.Datetime:
             e = (e.dt.convert_time_zone("UTC").dt.replace_time_zone(None) if t.time_zone else e).cast(pl.Datetime("ms"))

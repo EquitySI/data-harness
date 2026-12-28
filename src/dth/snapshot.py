@@ -184,6 +184,7 @@ class Plan:
     """What a restore may do with a lake. Paths are those in the lake."""
 
     write: tuple[str, ...]        # files of the snapshot that the lake does not have, or has with another content
+    right: tuple[str, ...]        # files of the snapshot that the lake has already
     other: tuple[str, ...]        # files of dth's tables that are not as in the snapshot: without --force nothing is written
     kept: tuple[str, ...]         # tables that a user added under a name that the snapshot has too: they stay
 
@@ -199,14 +200,15 @@ def _table(path: str) -> str:
 def choose(snapshot: Iterable[str], lake: set[str], folders: set[str], added: set[str], right: Callable[[str], bool]) -> Plan:
     """`folders`: <domain>/<table> of every table of the catalog. `added`: the tables that a user added. `right`: does the lake's file have the checksum of the snapshot?
 
-    Only files in `folders` count, and never those of a table in `added`: whatever else is in the lake belongs to the user.
+    Only files in `folders` count, and never those of a table in `added`: whatever else is in the lake belongs to the user, and nothing can read
+    a table of the snapshot that the catalog does not have.
     """
     def ours(path: str) -> bool:
         return _folder(path) in folders and _table(path) not in added
 
     files = {p for p in snapshot if ours(p)}
     write = {p for p in files if p not in lake or not right(p)}
-    return Plan(tuple(sorted(write)), tuple(sorted(p for p in lake if ours(p) and (p in write or p not in files))),
+    return Plan(tuple(sorted(write)), tuple(sorted(files - write)), tuple(sorted(p for p in lake if ours(p) and (p in write or p not in files))),
                 tuple(sorted({_table(p) for p in snapshot} & added)))
 
 
@@ -302,8 +304,8 @@ def restore(force: bool = False, log=print, rebuild_stats: bool = True) -> int:
         p = allowed()                                      # again: now no other process writes
         for table in p.kept:
             log(f"  {table}: left as you added it; the snapshot has a table of this name too")
-        if there := len(m["files"]) - len(p.write) - sum(_table(f) in p.kept for f in m["files"]):
-            log(f"  {there} of {len(m['files'])} files are in the lake already")
+        if p.right:
+            log(f"  {len(p.right)} of {len(m['files'])} files are in the lake already")
         s.files, s.register = _Files(s.files.root), _Register(s.register, taken)
         written = 0
         try:

@@ -52,6 +52,7 @@ def test_rst_the_rule_alone(shipped, lake, added, right):
         users = table in added or folder not in folders
         same = path in lake and path in shipped and path in right
         assert (path in got.write) == (path in shipped and not users and not same), f"RST-R2, RST-R3: {path}: {got}"
+        assert (path in got.right) == (path in shipped and not users and same), f"RST-R3: {path}: {got}"
         assert (path in got.other) == (path in lake and not users and not same), f"RST-R1, RST-R4: {path}: {got}"
     assert set(got.kept) == {p.split("/")[1] for p in shipped} & added
 

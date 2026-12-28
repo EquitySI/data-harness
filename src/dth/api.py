@@ -9,6 +9,7 @@ endpoints; so are `dth overview`, `dth markets`, `dth watch`, `dth plot` and `dt
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import os
@@ -17,6 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from functools import lru_cache
 from typing import Any, Callable
+from urllib.parse import parse_qs, urlparse
 
 import polars as pl
 import yaml
@@ -329,14 +331,16 @@ def _ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+_NUMBER = re.compile(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?")
+
+
 def _literal(col, value: str) -> str:
     v = str(value).strip()
     if col.type in NUMERIC:
-        try:
-            float(v.replace(",", ""))
-        except ValueError:
-            raise ValueError(f"'{value}' is not a number (column {col.name} is {col.type})") from None
-        return v.replace(",", "")
+        digits = v.replace(",", "")
+        if not _NUMBER.fullmatch(digits):
+            raise ValueError(f"'{value}' is not a number (column {col.name} is {col.type})")
+        return digits
     if col.type == "bool":
         if v.lower() not in ("true", "false", "1", "0"):
             raise ValueError(f"'{value}' is not true/false (column {col.name})")
@@ -416,8 +420,8 @@ def rows(params: dict) -> dict:
         order = f" ORDER BY {_ident(tcol)} {'ASC' if direction == 'asc' else 'DESC'} NULLS LAST"
     limit, offset = _int(params, "limit", 100), _int(params, "offset", 0, 0, 10**9)
     where = _where_sql(clauses)
-    total = store.sql(f"SELECT count(*) AS n FROM {tid}{where}")["n"][0]
-    df = store.sql(f"SELECT {', '.join(_ident(c) for c in want)} FROM {tid}{where}{order} LIMIT {limit} OFFSET {offset}")
+    total = store.api_sql(f"SELECT count(*) AS n FROM {tid}{where}")["n"][0]
+    df = store.api_sql(f"SELECT {', '.join(_ident(c) for c in want)} FROM {tid}{where}{order} LIMIT {limit} OFFSET {offset}")
     shown = f"SELECT * FROM {tid}{where}{order} LIMIT {limit}" + (f" OFFSET {offset}" if offset else "")
     return {"table": tid, "total": int(total), "returned": df.height, "offset": offset, "columns": [{"name": c, "type": str(df.schema[c])} for c in df.columns],
             "rows": _rows(df), "sql": shown}
@@ -448,7 +452,7 @@ def table_stats(params: dict) -> dict:
         sel += [f"count({q}) AS nn{i}", f"approx_count_distinct({q}) AS d{i}", f"cast(min({q}) AS VARCHAR) AS mn{i}", f"cast(max({q}) AS VARCHAR) AS mx{i}"]
         if c.type in NUMERIC:
             sel += [f"avg({q}) AS av{i}", f"stddev_samp({q}) AS sd{i}", f"approx_quantile({q}, 0.25) AS q1{i}", f"approx_quantile({q}, 0.5) AS q2{i}", f"approx_quantile({q}, 0.75) AS q3{i}"]
-    r = store.sql(f"SELECT {', '.join(sel)} FROM {tid}{_where_sql(clauses)}").row(0, named=True)
+    r = store.api_sql(f"SELECT {', '.join(sel)} FROM {tid}{_where_sql(clauses)}").row(0, named=True)
     n = int(r["n"])
     cols = []
     for i, c in enumerate(s.columns):
@@ -459,10 +463,12 @@ def table_stats(params: dict) -> dict:
     tcol = s.time.get("column")
     by_year = []
     if tcol and any(c.name == tcol and c.type in ("date", "datetime") for c in s.columns):
-        by_year = [{"year": int(y), "rows": int(k)} for y, k in store.sql(f"SELECT year({_ident(tcol)}) AS y, count(*) AS k FROM {tid}{_where_sql(clauses)} GROUP BY 1 ORDER BY 1").iter_rows() if y]
+        by_year = [{"year": int(y), "rows": int(k)} for y, k in store.api_sql(f"SELECT year({_ident(tcol)}) AS y, count(*) AS k FROM {tid}{_where_sql(clauses)} GROUP BY 1 ORDER BY 1").iter_rows() if y]
     st = catalog.stats().get("tables", {}).get(tid, {}).get("partitions", {})
     by_part = sorted(({"partition": k, "rows": v.get("rows") or 0, "symbols": v.get("symbols")} for k, v in st.items()), key=lambda x: -x["rows"])
     data = _clean({"id": tid, "market": _p(params, "market"), "rows": n, "columns": cols, "by_year": by_year, "by_partition": by_part, "time_column": tcol})
+    if not n:                      # no file for a market that is not there
+        return data
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps({"sig": sig, "data": data}))
@@ -480,11 +486,11 @@ def column_dist(params: dict) -> dict:
         raise KeyError(f"'{name}' is not a column of {tid}")
     clauses = where_clauses(s, {"market": params.get("market")})
     where, q = _where_sql(clauses), _ident(name)
-    head = store.sql(f"SELECT count(*) AS n, count({q}) AS nn, approx_count_distinct({q}) AS d FROM {tid}{where}").row(0, named=True)
+    head = store.api_sql(f"SELECT count(*) AS n, count({q}) AS nn, approx_count_distinct({q}) AS d FROM {tid}{where}").row(0, named=True)
     out = {"id": tid, "column": name, "type": col.type, "total": int(head["n"]), "nulls": int(head["n"] - head["nn"]), "distinct": int(head["d"])}
     if col.type in NUMERIC:
         bins = _int(params, "bins", 30, 5, 100)
-        r = store.sql(f"SELECT approx_quantile({q}, 0.01) AS lo, approx_quantile({q}, 0.99) AS hi, min({q}) AS mn, max({q}) AS mx FROM {tid}{where}").row(0, named=True)
+        r = store.api_sql(f"SELECT approx_quantile({q}, 0.01) AS lo, approx_quantile({q}, 0.99) AS hi, min({q}) AS mn, max({q}) AS mx FROM {tid}{where}").row(0, named=True)
         lo, hi = r["lo"], r["hi"]
         if lo is None:
             return {**out, "kind": "numeric", "bins": [], "range": None}
@@ -494,17 +500,17 @@ def column_dist(params: dict) -> dict:
             return {**out, "kind": "numeric", "bins": [{"lo": lo, "hi": hi, "n": int(head["nn"])}], "range": [lo, hi], "below": 0, "above": 0}
         w = (hi - lo) / bins
         cond = f"{q} IS NOT NULL" if not clauses else " AND ".join(clauses + [f"{q} IS NOT NULL"])
-        counts = store.sql(f"SELECT least(cast(floor(({q} - {lo}) / {w}) AS INTEGER), {bins - 1}) AS b, count(*) AS k FROM {tid} WHERE {cond} AND {q} >= {lo} AND {q} <= {hi} GROUP BY 1")
+        counts = store.api_sql(f"SELECT least(cast(floor(({q} - {lo}) / {w}) AS INTEGER), {bins - 1}) AS b, count(*) AS k FROM {tid} WHERE {cond} AND {q} >= {lo} AND {q} <= {hi} GROUP BY 1")
         by = dict(counts.iter_rows())
-        below = store.sql(f"SELECT count(*) AS k FROM {tid} WHERE {cond} AND {q} < {lo}")["k"][0]
-        above = store.sql(f"SELECT count(*) AS k FROM {tid} WHERE {cond} AND {q} > {hi}")["k"][0]
+        below = store.api_sql(f"SELECT count(*) AS k FROM {tid} WHERE {cond} AND {q} < {lo}")["k"][0]
+        above = store.api_sql(f"SELECT count(*) AS k FROM {tid} WHERE {cond} AND {q} > {hi}")["k"][0]
         return _clean({**out, "kind": "numeric", "range": [lo, hi], "below": int(below), "above": int(above),
                        "bins": [{"lo": lo + i * w, "hi": lo + (i + 1) * w, "n": int(by.get(i, 0))} for i in range(bins)], "min": r["mn"], "max": r["mx"]})
     if col.type in ("date", "datetime"):
-        yr = store.sql(f"SELECT year({q}) AS y, count(*) AS k FROM {tid}{where} GROUP BY 1 ORDER BY 1")
+        yr = store.api_sql(f"SELECT year({q}) AS y, count(*) AS k FROM {tid}{where} GROUP BY 1 ORDER BY 1")
         return {**out, "kind": "years", "values": [{"value": str(int(y)), "n": int(k)} for y, k in yr.iter_rows() if y is not None]}
     top = _int(params, "top", 20, 3, 100)
-    tv = store.sql(f"SELECT cast({q} AS VARCHAR) AS v, count(*) AS k FROM {tid}{where} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {top}")
+    tv = store.api_sql(f"SELECT cast({q} AS VARCHAR) AS v, count(*) AS k FROM {tid}{where} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {top}")
     shown = int(tv["k"].sum()) if tv.height else 0
     return {**out, "kind": "categorical", "values": [{"value": v, "n": int(k)} for v, k in tv.iter_rows() if v is not None], "other": max(0, int(head["nn"]) - shown)}
 
@@ -695,6 +701,7 @@ _FORBIDDEN = re.compile(r"\b(attach|detach|copy|export|import|install|load|pragm
 
 
 def check_sql(query: str) -> str:
+    """The query without its last semicolon. An early, clear message for what is no read; store.api_sql decides what a query may do."""
     q = query.strip().rstrip(";").strip()
     if not q or ";" in q:
         raise ValueError("one statement at a time")
@@ -710,7 +717,7 @@ def check_sql(query: str) -> str:
 def sql(params: dict) -> dict:
     q = check_sql(str(params.get("query", "")))
     limit = _int(params, "limit", 1000)
-    df = store.sql(f"SELECT * FROM ({q}) LIMIT {limit + 1}")
+    df = store.api_sql(f"SELECT * FROM ({q}\n) LIMIT {limit + 1}")
     more = df.height > limit
     df = df.head(limit)
     return {"columns": [{"name": c, "type": str(df.schema[c])} for c in df.columns], "rows": _rows(df), "returned": df.height, "truncated": more}
@@ -806,8 +813,11 @@ ENDPOINTS: dict[str, Callable[[dict], Any]] = {
     "instruments": instruments, "rows": rows, "table_stats": table_stats, "column_dist": column_dist, "series": series, "compare": compare, "relations": relations, "watch": watch, "macro_list": macro_list, "macro": macro,
     "sql": sql, "skills": skills, "skill": skill, "quality": quality, "update_datasets": update_datasets, "update_plan": update_plan, "update_status": update_status,
 }
-# The only endpoints that change anything: they start / stop the downloader. A server can switch them off (DTH_READONLY=1).
+# The only endpoints that change anything: they start / stop the downloader. A server can switch them off (updates_allowed).
 ACTIONS: dict[str, Callable[[dict], Any]] = {"update_start": update_start, "update_cancel": update_cancel}
+
+
+UPDATES_OFF = "updates are off on this server: it is read-only (DTH_READONLY), or open to the network without DTH_WEB_UPDATES=1"
 
 
 def call(endpoint: str, params: dict | None = None, *, actions: bool = True) -> dict:
@@ -815,7 +825,7 @@ def call(endpoint: str, params: dict | None = None, *, actions: bool = True) -> 
     fn = ENDPOINTS.get(endpoint)
     if fn is None and endpoint in ACTIONS:
         if not actions:
-            return {"ok": False, "error": "updates are disabled on this server (read-only)"}
+            return {"ok": False, "error": UPDATES_OFF}
         fn = ACTIONS[endpoint]
     if fn is None:
         return {"ok": False, "error": f"unknown endpoint '{endpoint}'. Endpoints: {', '.join([*ENDPOINTS, *ACTIONS])}"}
@@ -830,10 +840,47 @@ def call(endpoint: str, params: dict | None = None, *, actions: bool = True) -> 
 
 
 # ------------------------------------------------------------------------------------------------ HTTP (dth web)
-def make_server(host: str = "127.0.0.1", port: int = 8787):
-    """Tiny HTTP server: GET /<endpoint>?a=b  or  POST /<endpoint> with a JSON body. Read-only by construction (see ENDPOINTS). port 0 = any free port."""
+def _address(host: str):
+    try:
+        return ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return None
+
+
+def is_local(host: str) -> bool:
+    """Does this name or address reach this computer only?"""
+    ip = _address(host)
+    return ip.is_loopback if ip else host.lower() == "localhost"
+
+
+def reached_at(host: str) -> str:
+    """Where people reach a server that listens on `host`: DTH_PUBLISHED_HOST when something stands before it (a port of Docker, a proxy)."""
+    return env.get("PUBLISHED_HOST").strip() or host
+
+
+def updates_allowed(host: str) -> bool:
+    """May a page start or stop an update? Not with DTH_READONLY, and on a server that others can reach only with DTH_WEB_UPDATES=1."""
+    if env.get("READONLY"):
+        return False
+    return is_local(reached_at(host)) or env.get("WEB_UPDATES").strip().lower() not in ("", "0", "false", "no", "off")
+
+
+def own_page(headers, host: str) -> bool:
+    """Does this request come from a page of this server (or from no page at all)? Its Host is an address, localhost or the name that the server was given."""
+    asked, origin = headers.get("Host") or "", headers.get("Origin")
+    name = (urlparse(f"//{asked}").hostname or "").lower()
+    if not (_address(name) or name == "localhost" or name in (host.lower(), reached_at(host).lower())):
+        return False
+    return (origin is None or urlparse(origin).netloc == asked) and headers.get("Sec-Fetch-Site") in (None, "same-origin", "none")
+
+
+def make_server(host: str = "127.0.0.1", port: int = 8787, *, updates: Callable[[], bool] | None = None):
+    """Tiny HTTP server: GET /<endpoint>?a=b  or  POST /<endpoint> with a JSON body. Read-only by construction (see ENDPOINTS). port 0 = any free port.
+
+    `updates` answers whether the ACTIONS are on; default: what `updates_allowed` says about `host`."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from urllib.parse import parse_qs, urlparse
+
+    updates = updates or (lambda: updates_allowed(host))
 
     class H(BaseHTTPRequestHandler):
         def _reply(self, status: int, body: dict) -> None:
@@ -848,11 +895,10 @@ def make_server(host: str = "127.0.0.1", port: int = 8787):
         def _run(self, params: dict) -> None:
             ep = urlparse(self.path).path.strip("/").removeprefix("api/")
             if ep in ACTIONS:
-                # starting or stopping an update: POST only, same origin only (a web page of another site must not be able to trigger it), and not on a read-only server
-                origin = self.headers.get("Origin")
-                if self.command != "POST" or (origin and urlparse(origin).netloc != self.headers.get("Host")) or self.headers.get("Sec-Fetch-Site") == "cross-site":
+                # starting or stopping an update: POST only, same origin only (a web page of another site must not be able to trigger it), and only where it is on
+                if self.command != "POST" or not own_page(self.headers, host):
                     return self._reply(403, {"ok": False, "error": "this action needs a same-origin POST"})
-            res = call(ep, params, actions=not env.get("READONLY"))
+            res = call(ep, params, actions=updates())
             self._reply(200 if res["ok"] else (404 if ep not in ENDPOINTS and ep not in ACTIONS else 400), res)
 
         def do_GET(self):  # noqa: N802

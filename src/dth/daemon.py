@@ -302,8 +302,10 @@ class Server:
         self.requests = 0
         self.stop_flag = False
         self._con = None
+        self._api_con = None
         self._nviews = 0
         self._orig_sql = None
+        self._orig_api_sql = None
         self._data_fp: tuple = ()
         self._code_fp: tuple = ()
 
@@ -320,8 +322,8 @@ class Server:
         self._code_fp = _code_fingerprint()
         self._data_fp = _data_fingerprint()
         schema.all_specs()
-        self._orig_sql = store.sql
-        store.sql = self._sql
+        self._orig_sql, self._orig_api_sql = store.sql, store.api_sql
+        store.sql, store.api_sql = self._sql, self._api_sql
         self._connection()
 
     def _connection(self):
@@ -348,14 +350,35 @@ class Server:
         finally:
             cur.close()
 
-    def _reset_caches(self) -> None:
-        """The catalog or the lake changed: forget every parsed spec, cached file and the DuckDB views."""
-        if self._con is not None:
+    def _api_sql(self, query: str):
+        """Replacement for store.api_sql while the daemon runs: a second connection, locked like the one of a cold run."""
+        from . import store
+
+        if self._api_con is None:
+            import duckdb
+
+            con = duckdb.connect()
+            store.create_views(con)
+            store.lock(con)
+            self._api_con = con
+        cur = self._api_con.cursor()
+        try:
+            return store.answer(cur, query)
+        finally:
+            cur.close()
+
+    def _close(self) -> None:
+        for con in (self._con, self._api_con):
             try:
-                self._con.close()
+                if con is not None:
+                    con.close()
             except Exception:
                 pass
-            self._con = None
+        self._con = self._api_con = None
+
+    def _reset_caches(self) -> None:
+        """The catalog or the lake changed: forget every parsed spec, cached file and the DuckDB views."""
+        self._close()
         for name, mod in list(sys.modules.items()):
             if not (name == "dth" or name.startswith("dth.")):
                 continue
@@ -522,12 +545,8 @@ class Server:
             if self._orig_sql is not None:
                 from . import store
 
-                store.sql = self._orig_sql
-            if self._con is not None:
-                try:
-                    self._con.close()
-                except Exception:
-                    pass
+                store.sql, store.api_sql = self._orig_sql, self._orig_api_sql
+            self._close()
             try:
                 self.run.pid.unlink()
             except OSError:

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
 # One image: the `dth` CLI (Python) + the web dashboard (Next.js). `dth web` starts both: the JSON API and the prebuilt dashboard.
-# The data lake is never part of the image: it is mounted from the host (~/.lazyquant, see docker-compose.yml).
+# The data lake is never part of the image: it is mounted from the host (see docker-compose.yml).
 #
 #   docker compose up -d --build           dashboard on http://localhost:9876   (DTH_PORT=<port> to change it)
 #   docker compose exec dth dth watch        the CLI inside the container
@@ -34,7 +34,7 @@ RUN DTH_STANDALONE=1 npm run build
 
 # ---- Runtime --------------------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm AS run
-ENV PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" NODE_ENV=production HOME=/home/dth DTH_NO_DAEMON=1
+ENV PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" NODE_ENV=production HOME=/home/dth DTH_NO_DAEMON=1 DTH_HOST=0.0.0.0
 COPY --from=web /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 COPY --from=py /app/.venv ./.venv
@@ -45,6 +45,7 @@ COPY skills/ ./skills/
 COPY --from=web /web/.next/standalone ./web
 COPY --from=web /web/.next/static ./web/.next/static
 COPY --chmod=0755 docker-entrypoint.sh /app/docker-entrypoint.sh
+# DTH_HOST=0.0.0.0 is the address inside the container: publish the port on 127.0.0.1 to keep the dashboard on this computer, as docker-compose.yml does
 # DTH_NO_DAEMON=1: `docker compose exec dth dth ...` runs in-process; a daemon socket would land in the lake directory that the host shares with the container
 # runs as the host user (compose `user:`); everything must be readable by anyone, HOME writable
 RUN mkdir -p /home/dth/.cache /home/dth/.lazyquant && chmod -R a+rwX /home/dth && chmod -R a+rX /app

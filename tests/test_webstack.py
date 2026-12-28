@@ -13,7 +13,7 @@ from dth.paths import ROOT
 
 
 def test_dashboard_defaults():
-    assert webstack.settings(None, None, env={}) == ("0.0.0.0", 9876)
+    assert webstack.settings(None, None, env={}) == ("127.0.0.1", 9876)
 
 
 def test_environment_sets_host_and_port():
@@ -29,7 +29,7 @@ def test_api_only_keeps_loopback_defaults():
 
 
 def test_empty_port_variable_is_ignored():
-    assert webstack.settings(None, None, env={"DTH_PORT": ""}) == ("0.0.0.0", 9876)
+    assert webstack.settings(None, None, env={"DTH_PORT": ""}) == ("127.0.0.1", 9876)
 
 
 @pytest.mark.parametrize("bad", ["abc", "0", "70000", "-1"])
@@ -84,7 +84,7 @@ def test_make_up_makes_the_folder_and_mounts_an_old_lake_only_when_it_is_there(t
     home.mkdir()
     called = _make_up(home, target)
     assert " up -d --build" in called["WORDS"] and (called["UID"], called["GID"], called["DTH_OLD_LAKE"]) == (str(os.getuid()), str(os.getgid()), "")
-    assert sorted(p.name for p in home.iterdir()) == [".lazyquant"] and (home / ".lazyquant").stat().st_uid == os.getuid()
+    assert sorted(str(p.relative_to(home)) for p in home.rglob("*")) == [".lazyquant", ".lazyquant/db", ".lazyquant/dth"] and (home / ".lazyquant").stat().st_uid == os.getuid()
     (home / ".cache" / "equitysi-dh").mkdir(parents=True)
     assert _make_up(home, target)["DTH_OLD_LAKE"] == str(home / ".cache" / "equitysi-dh")
 
@@ -100,7 +100,8 @@ def test_compose_never_lets_docker_make_a_folder_of_the_host():
 
     new, old = mounts(), mounts(DTH_OLD_LAKE="/home/somebody/.cache/equitysi-dh")
     for m in (new, old):
-        assert m["/home/dth/.lazyquant"]["source"] == "/home/somebody/.lazyquant" and not m["/home/dth/.lazyquant"]["bind"].get("create_host_path")
+        for folder in ("dth", "db"):
+            assert m[f"/home/dth/.lazyquant/{folder}"]["source"] == f"/home/somebody/.lazyquant/{folder}" and not m[f"/home/dth/.lazyquant/{folder}"]["bind"].get("create_host_path")
     assert new["/home/dth/.cache/equitysi-dh"]["type"] == "volume"
     assert (old["/home/dth/.cache/equitysi-dh"]["type"], old["/home/dth/.cache/equitysi-dh"]["source"]) == ("bind", "/home/somebody/.cache/equitysi-dh")
 

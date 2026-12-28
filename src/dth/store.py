@@ -8,6 +8,10 @@ The partition column (``market`` for most tables, ``source`` for text) lives in 
 
 from __future__ import annotations
 
+import json
+import os
+import re
+from collections.abc import Collection, Iterator
 from datetime import date, datetime
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -139,6 +143,99 @@ def create_views(con, tables: Iterable[str] | None = None) -> int:
         con.execute(f"CREATE VIEW {t} AS SELECT * FROM read_parquet([{quoted}], hive_partitioning=true, union_by_name=true)")
         n += 1
     return n
+
+
+# ---------------------------------------------------------------------------------------------- queries of the JSON API (dashboard, TUI, `dth api`)
+TABLE_FUNCTIONS = frozenset({"range", "generate_series", "unnest"})
+NOT_CALLED = re.compile(r"read_\w+|write_\w+|parquet_\w+|duckdb_\w+|pragma_\w+|glob|getenv|getvariable|current_setting|json_(de)?serialize_\w+|json_execute_\w+|sleep_ms|pg_sleep", re.I)
+SCHEMA_VIEWS = frozenset({"tables", "columns"})                  # of information_schema
+SHOWN = frozenset({'"tables"', "__show_tables_expanded"})         # SHOW TABLES, SHOW ALL TABLES
+FROM_PARTS = frozenset({"BASE_TABLE", "TABLE_FUNCTION", "SHOW_REF", "SUBQUERY", "JOIN", "PIVOT", "EXPRESSION_LIST", "EMPTY"})
+QUERY_NODES = frozenset({"SELECT_NODE", "SET_OPERATION_NODE", "RECURSIVE_CTE_NODE", "CTE_NODE"})
+
+
+def api_sql(query: str) -> pl.DataFrame:
+    """Like :func:`sql` for the JSON API: one SELECT over the tables of the lake, on a connection that DuckDB keeps to the lake."""
+    import duckdb
+
+    con = duckdb.connect()
+    try:
+        create_views(con)
+        lock(con)
+        return answer(con, query)
+    finally:
+        con.close()
+
+
+def lock(con) -> None:
+    """Keep a connection, with every cursor of it, to the files of the lake. Nothing can undo this. Views are made before it."""
+    folders = ", ".join("'" + f.replace("'", "''") + "'" for f in _lake_folders())
+    for setting in ("temp_directory = ''",                       # else DuckDB adds the folder for its temporary files to the allowed ones
+                    f"allowed_directories = [{folders}]", "python_enable_replacements = false", "autoinstall_known_extensions = false", "autoload_known_extensions = false",
+                    "allow_community_extensions = false", "enable_external_access = false", "lock_configuration = true"):
+        con.execute(f"SET {setting}")
+
+
+def _lake_folders() -> list[str]:
+    """The folder of the lake, and the folder of a table that is a link to another place."""
+    lake = os.path.realpath(DATA_DIR)
+    tables = {os.path.realpath(DATA_DIR / s.dir_name) for s in all_specs().values()}
+    return [lake, *sorted(t for t in tables if not t.startswith(lake + os.sep))]
+
+
+def answer(con, query: str) -> pl.DataFrame:
+    """The rows of one SELECT over the lake, on a locked connection. ValueError says what else the query asked for."""
+    tree = json.loads(con.execute("SELECT json_serialize_sql(?::VARCHAR)", [query]).fetchone()[0])
+    if tree["error"]:
+        message = tree.get("error_message", "")
+        if "Only SELECT" in message:
+            raise ValueError("read-only: one SELECT over the tables of the lake (a PIVOT needs its values: PIVOT ... ON column IN (...))")
+        raise ValueError(f"cannot read the query: {message}")
+    system = {name for (name,) in con.execute("SELECT lower(view_name) FROM duckdb_views() WHERE internal").fetchall()}
+    why = refusal(tree["statements"], {t.lower() for t in all_specs()}, system)
+    if why:
+        raise ValueError(f"{why} is not allowed in a read-only query (tables are views named like their ids; see Catalog)")
+    return pl.from_arrow(con.sql(query).to_arrow_table())
+
+
+def refusal(statements: list[dict], tables: Collection[str], system: Collection[str]) -> str | None:
+    """What a parsed query (DuckDB's json_serialize_sql) asks for besides the lake, None when nothing. `tables`: the ids of the lake; `system`: the views of DuckDB."""
+    if len(statements) != 1:
+        return "more than one statement"
+    nodes = list(_nodes(statements))
+    named = {str(c["key"]).lower() for n in nodes for c in (n.get("cte_map") or {}).get("map", [])}
+    for name in named:
+        if name in system or re.search(r"[./\\:]", name):       # a WITH takes no name that DuckDB uses itself
+            return f"WITH {name!r}"
+    for n in nodes:
+        kind = str(n.get("type", ""))
+        if "function_name" in n and NOT_CALLED.fullmatch(n["function_name"]):
+            return f"{n['function_name']!r}"
+        if kind.endswith("_NODE") and kind not in QUERY_NODES:
+            return f"{kind.removesuffix('_NODE')!r}"
+        if "class" in n or "sample" not in n or kind.endswith("_NODE"):
+            continue                                             # an expression, or no part of a FROM
+        name, schema, catalog = (str(n.get(k) or "").lower() for k in ("table_name", "schema_name", "catalog_name"))
+        if kind not in FROM_PARTS:
+            return f"{kind!r}"
+        if kind == "TABLE_FUNCTION" and n["function"].get("function_name", "").lower() not in TABLE_FUNCTIONS:
+            return f"{n['function'].get('function_name')!r}"
+        if kind == "SHOW_REF" and name and name not in SHOWN and name not in tables:
+            return f"SHOW {name!r}"
+        if kind == "BASE_TABLE":
+            ours = schema in ("", "main") and catalog in ("", "memory") and (name in tables or (name in named and not schema))
+            if not ours and not (schema == "information_schema" and not catalog and name in SCHEMA_VIEWS):
+                return f"{n['table_name']!r}, which is no table of the lake,"
+    return None
+
+
+def _nodes(tree) -> Iterator[dict]:
+    todo = [tree]
+    while todo:
+        part = todo.pop()
+        if isinstance(part, dict):
+            yield part
+        todo.extend(v for v in (part.values() if isinstance(part, dict) else part) if isinstance(v, (dict, list)))
 
 
 # ---------------------------------------------------------------------------------------------- writing

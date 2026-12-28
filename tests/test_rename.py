@@ -136,7 +136,7 @@ def test_ren1_no_module_reads_a_variable_past_the_one_reader():
 
 def test_ren1_old_variables_reach_the_settings():
     assert webstack.settings(None, None, env={"DH_HOST": "127.0.0.1", "DH_PORT": "9000"}) == ("127.0.0.1", 9000)
-    assert webstack.settings(None, None, env={"DH_PORT": "9000", "DTH_PORT": "9001"}) == ("0.0.0.0", 9001)
+    assert webstack.settings(None, None, env={"DH_PORT": "9000", "DTH_PORT": "9001"}) == ("127.0.0.1", 9001)
 
 
 # ------------------------------------------------------------------------------------------------ REN-2

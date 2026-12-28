@@ -12,16 +12,20 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from hypothesis import strategies as st
-
 from dth import cli, install, paths, skills
-from logic.every import every
 
 NAMES = ("dth", "data-harness", "dh-equities", "notes")
 KINDS = ("absent", "new", "old", "unmarked", "broken marker", "link", "file")
 OURS = ("new", "old")
 SHELVES = [(agent, dict(zip(NAMES, kinds))) for agent in ("gemini-cli", "hermes") for kinds in itertools.product(KINDS, repeat=len(NAMES))]
-STEP = max(1, len(SHELVES) // int(os.environ.get("LOGIC_CASES", "300")))          # the gate asks for more cases than there are: then all of them
+# Every answer of up to three of these characters, some longer ones, and none at all; --yes; --keep-data; where the databases are.
+ANSWERS = [None, "yes", "yes please", "yyyy", *("".join(a) for n in range(4) for a in itertools.product("yYn \tý", repeat=n))]
+UNINSTALLS = list(itertools.product(ANSWERS, (False, True), (False, True), ("beside", "inside")))
+
+
+def some(cases: list) -> list:
+    """About 300 of them in an ordinary run. The gate asks for more cases than there are: then all."""
+    return cases[::max(1, len(cases) // int(os.environ.get("LOGIC_CASES", "300")))]
 
 
 def tree(root: Path) -> dict[str, object]:
@@ -65,7 +69,7 @@ def home(agent: str, shelf: dict[str, str]):
 
 def test_ren_3_one_skill_and_only_ours_is_removed():
     """Every shelf that can be: two kinds of harness, four names, seven things that can stand under each."""
-    for agent, shelf in SHELVES[::STEP]:
+    for agent, shelf in some(SHELVES):
         check_shelf(agent, shelf)
 
 
@@ -88,11 +92,12 @@ def check_shelf(agent: str, shelf: dict[str, str]) -> None:
         assert theirs() == before and not (base.is_dir() and any(install.owner(e) for e in base.iterdir())), f"REN-3: {shelf}: uninstall removed too much or too little"
 
 
-ANSWERS = st.one_of(st.none(), st.sampled_from(["y", "Y", " y ", "n", "", "yes", "yy", "ý", "j", "0"]), st.text(max_size=3))
+def test_ren_4_nothing_goes_without_a_yes_and_never_a_database():
+    for case in [(None, False, False, "beside"), ("y", False, False, "inside"), *some(UNINSTALLS)]:
+        uninstall_once(*case)
 
 
-@every(st.tuples(ANSWERS, st.booleans(), st.booleans(), st.sampled_from(["beside", "inside"])), (None, False, False, "beside"), ("y", False, False, "inside"))
-def test_ren_4_nothing_goes_without_a_yes_and_never_a_database(answer, yes, keep, where):
+def uninstall_once(answer, yes, keep, where):
     def ask(question: str) -> str:
         if answer is None:
             raise EOFError

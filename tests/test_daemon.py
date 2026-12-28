@@ -142,7 +142,8 @@ def _cold(argv):
 
 
 def _warm(srv, argv, **extra):
-    return daemon._talk(srv.run, {"op": "run", "argv": argv, "cwd": os.getcwd(), "env": {}, "tty": False, **extra})
+    # the PATH of the cold call: the doctor page (shown when there is no data) prints where `dh` is
+    return daemon._talk(srv.run, {"op": "run", "argv": argv, "cwd": os.getcwd(), "env": {"PATH": os.environ["PATH"]}, "tty": False, **extra})
 
 
 @pytest.mark.parametrize("argv", [

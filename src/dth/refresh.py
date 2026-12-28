@@ -863,6 +863,7 @@ def run_jobs(todo: list[str], *, only: list[str] | None = None, full: bool = Fal
     import traceback
 
     from . import commit
+    from .user_sources import tables as user_tables
     from .user_sources.text import SourceError
 
     tr = progress.active()
@@ -892,6 +893,8 @@ def run_jobs(todo: list[str], *, only: list[str] | None = None, full: bool = Fal
         build_stats()
         if tr:
             tr.job_end("stats", True)
+    for note in user_tables.notes():
+        log(note)
     log(f"\ndone in {(datetime.now() - t0).seconds}s; catalog/stats.json updated. Next: dth validate")
     return failed
 

@@ -131,10 +131,12 @@ def info() -> dict | None:
 
 def create(log=print) -> dict:
     """Write snapshot/ from the current lake. Files whose content did not change keep their existing chunks. What was added with `dth source add` stays out."""
+    from . import store
     from .user_sources import tables
 
     own = {(DATA_DIR / s.dir_name) for s in tables.specs().values()} | {DATA_DIR / tables.FOLDER}
-    files = sorted(f for f in DATA_DIR.rglob("*.parquet") if not own & set(f.parents))
+    shared = {DATA_DIR / p for t in tables.clashes() for p in store.lake_files(t)}                 # a table of dth in the folder of an added one
+    files = sorted(f for f in DATA_DIR.rglob("*.parquet") if f in shared or not own & set(f.parents))
     if not files:
         raise SystemExit(f"nothing to snapshot: {DATA_DIR} has no data (run `dth update` first)")
     old = (_manifest() or {}).get("files", {})

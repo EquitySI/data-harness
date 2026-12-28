@@ -144,10 +144,13 @@ class LakeData:
     def touched(self, unit: Unit, known: set[Key]) -> set[Key]:
         """Every table and market that a changed file can hold."""
         from . import measure, store
+        from .user_sources import tables
 
         keys: set[Key] = set()
         for path in unit.files:
-            table, folder = path.split("/")[1], path.split("/")[2]
+            top, table, folder = path.split("/")[:3]
+            if top == tables.FOLDER:
+                table = tables.name_of(table)
             if store.spec_of(table).partition == "market":
                 keys.add((table, folder.removeprefix("market=")))
             elif not any(t == table for t, _ in keys):
@@ -169,6 +172,25 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def renamed(register: Register, lake: str) -> bool:
+    """Has an upgrade given an added table another name, which the register does not have yet?"""
+    from .user_sources import tables
+
+    names = {c.name for c in tables.clashes().values() if c.there}
+    return bool(names) and not names <= {t for t, _ in register.entries(lake)}
+
+
+def _after_an_upgrade(s: Session) -> None:
+    from . import catalog
+    from .user_sources import tables
+
+    s.rebuild()
+    if catalog.stats():                                                    # without them the next command that needs them counts everything
+        for c in tables.clashes().values():
+            catalog.build_stats(only=c.table)
+            catalog.build_stats(only=c.name)
+
+
 _SESSION: Session | None = None
 
 
@@ -188,6 +210,8 @@ def session(wait: float = 0) -> Iterator[Session]:
         register.describe_catalog()
         s = Session(files.identity(), files, register, LakeData(), utc_now)
         s.ready()
+        if renamed(register, s.lake):
+            _after_an_upgrade(s)
         _SESSION = s
         try:
             yield s

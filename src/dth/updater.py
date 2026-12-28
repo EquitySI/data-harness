@@ -61,6 +61,11 @@ def normalize(params: dict | None) -> dict:
     if skill and skill not in names["skills"]:
         raise ValueError(f"unknown data skill / domain group '{skill}'. Domain groups: {', '.join(names['skills'])}")
     datasets = _split(p.get("datasets"))
+    from .user_sources.tables import clashes
+
+    for c in clashes().values():
+        if c.name in datasets:
+            raise ValueError(c.note)
     valid = set(names["jobs"]) | set(names["tables"]) | set(names["skills"])
     for d in datasets:
         if d not in valid:

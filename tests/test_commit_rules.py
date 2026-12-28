@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from itertools import product
 
 from hypothesis import strategies as st
 
@@ -12,14 +13,13 @@ from logic.commit_record import record
 from logic.commit_world import FILES, MOMENTS, World
 from logic.every import every
 
-UPDATES = st.lists(
-    st.tuples(
-        st.dictionaries(st.sampled_from(FILES), st.sampled_from([1, 2, 3, None]), max_size=3),      # what the update writes (None: the file goes)
-        st.sets(st.sampled_from(FILES)),                                                            # which it asked for
-        st.sampled_from(["", "", "", "cancelled"]),
-    ), min_size=1, max_size=4)
-SCRIPTS = st.lists(st.sampled_from(("ok",) * 12 + MOMENTS[1:]), max_size=60)
-STORIES = st.tuples(st.dictionaries(st.sampled_from(FILES), st.sampled_from([1, 2, 3])), UPDATES, SCRIPTS)
+# Hypothesis remembers every value it draws: with a value per file and per step, the 100,000 stories of the gate need gigabytes. So one value is a whole update,
+# and one is a whole script.
+WRITES = [{f: v for f, v in zip(FILES, values) if v != "-"} for values in product((1, 2, 3, None, "-"), repeat=len(FILES))]      # None: the file goes
+ASKED = [{f for f, yes in zip(FILES, chosen) if yes} for chosen in product((False, True), repeat=len(FILES))]
+UPDATES = st.lists(st.sampled_from(list(product(WRITES, ASKED, ("", "", "", "cancelled")))), min_size=1, max_size=4)
+SCRIPTS = (st.binary(max_size=60) | st.binary(min_size=10, max_size=60)).map(lambda steps: [(("ok",) * 12 + MOMENTS[1:])[b % 16] for b in steps])
+STORIES = st.tuples(st.sampled_from([w for w in WRITES if None not in w.values()]), UPDATES, SCRIPTS)
 ONE = [({"a": 2, "b": 2}, {"a", "b"}, "")]
 AT = datetime(2026, 1, 5, tzinfo=timezone.utc)
 

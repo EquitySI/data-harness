@@ -7,7 +7,7 @@
 #   make snapshot              pack the lake into snapshot/ (gzip chunks < 90 MB + checksums) to commit; make install unpacks it
 #   make restore               unpack snapshot/ into the lake; goes on after a stop (FORCE=1 to replace other data; tables you added stay)
 #   make uninstall             remove skills, plugins, the data lake and the command
-#   make up                    web dashboard + CLI in Docker on http://localhost:9876 (reads the lake in ~/.lazyquant/dth);  make down
+#   make up                    web dashboard + CLI in Docker on http://localhost:9876, this computer only (reads the lake in ~/.lazyquant/dth; DTH_HOST=0.0.0.0 opens it to the network);  make down
 #   make up-traefik            the same behind Traefik on http://dth.equitysi.local (compose.traefik.yaml; needs the external docker network `traefik-network`);  make down-traefik
 #                              override: DTH_TRAEFIK_HOST=dth.example.local make up-traefik   (also DTH_TRAEFIK_NETWORK, DTH_TRAEFIK_ENTRYPOINT)
 #   make web                   dashboard from source = `dth web` (needs node >= 22): http://localhost:9876;  DTH_PORT / DTH_HOST change it
@@ -61,13 +61,15 @@ agents:
 test:
 	uv run pytest -q
 
-# The container runs as you and mounts ~/.lazyquant, which is made here: Docker would make it as root. The lake of an earlier version is mounted only when it is there.
+# The container runs as you and mounts the lake and the folder of the register, which are made here: Docker would make them as root. The lake of an earlier version is mounted only when it is there.
 export UID ?= $(shell id -u)
 export GID ?= $(shell id -g)
 export DTH_OLD_LAKE := $(wildcard $(HOME)/.cache/equitysi-dh)
 
+FOLDERS := mkdir -p "$(HOME)/.lazyquant/dth" && mkdir -p -m 700 "$(HOME)/.lazyquant/db"
+
 up:
-	@mkdir -p "$(HOME)/.lazyquant"
+	@$(FOLDERS)
 	docker compose up -d --build --remove-orphans
 	@echo; echo "dashboard: http://localhost:$${DTH_PORT:-$${DH_PORT:-9876}}   |   CLI inside: docker compose exec dth dth watch"
 
@@ -78,7 +80,7 @@ TRAEFIK := docker compose -f docker-compose.yml -f compose.traefik.yaml
 
 up-traefik:
 	@n=$${DTH_TRAEFIK_NETWORK:-$${DH_TRAEFIK_NETWORK:-traefik-network}}; docker network inspect "$$n" >/dev/null 2>&1 || { echo "docker network '$$n' not found: start Traefik on it first (docker network create $$n)"; exit 1; }
-	@mkdir -p "$(HOME)/.lazyquant"
+	@$(FOLDERS)
 	$(TRAEFIK) up -d --build --remove-orphans
 	@echo; echo "dashboard: http://$${DTH_TRAEFIK_HOST:-$${DH_TRAEFIK_HOST:-dth.equitysi.local}}   (127.0.0.1 $${DTH_TRAEFIK_HOST:-$${DH_TRAEFIK_HOST:-dth.equitysi.local}} in /etc/hosts)   |   also http://localhost:$${DTH_PORT:-$${DH_PORT:-9876}}"
 

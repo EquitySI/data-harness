@@ -1,7 +1,7 @@
 """`dth web`: the whole dashboard stack in one command.
 
-    dth web                       dashboard on DTH_HOST:DTH_PORT (defaults 0.0.0.0:9876)
-    DTH_PORT=9000 DTH_HOST=127.0.0.1 dth web
+    dth web                       dashboard on DTH_HOST:DTH_PORT (defaults 127.0.0.1:9876: this computer only)
+    DTH_PORT=9000 DTH_HOST=0.0.0.0 dth web      open to the network, no login (docs/DASHBOARD.md)
     dth web --api                 only the JSON API (127.0.0.1:8787)
     dth web --dev                 Next.js dev server with hot reload (source checkout)
 
@@ -24,12 +24,12 @@ from . import env as names
 from .paths import ROOT
 
 WEB_DIR = ROOT / "web"
-DEFAULT_HOST, DEFAULT_PORT = "0.0.0.0", 9876
+DEFAULT_HOST, DEFAULT_PORT = "127.0.0.1", 9876
 API_DEFAULT_HOST, API_DEFAULT_PORT = "127.0.0.1", 8787
 
 
 def settings(host: str | None, port: int | None, api_only: bool = False, env: dict | None = None) -> tuple[str, int]:
-    """Resolve host and port: command line, then DTH_HOST / DTH_PORT, then the default (dashboard 0.0.0.0:9876, API only 127.0.0.1:8787)."""
+    """Resolve host and port: command line, then DTH_HOST / DTH_PORT, then the default (dashboard 127.0.0.1:9876, API only 127.0.0.1:8787)."""
     env = os.environ if env is None else env
     host = host or names.get("HOST", env=env) or (API_DEFAULT_HOST if api_only else DEFAULT_HOST)
     raw = port if port is not None else names.get("PORT", env=env)
@@ -72,11 +72,11 @@ def _node_command(host: str, port: int, dev: bool, log) -> tuple[list[str], Path
     return [next_bin, "start", "-H", host, "-p", str(port)], WEB_DIR
 
 
-def _private_api() -> tuple[object, int]:
-    """The JSON API on a free loopback port, in a background thread of this process."""
+def _private_api(host: str) -> tuple[object, int]:
+    """The JSON API of a dashboard on `host`: on a free loopback port, in a background thread of this process."""
     from . import api
 
-    srv = api.make_server("127.0.0.1", 0)
+    srv = api.make_server("127.0.0.1", 0, updates=lambda: api.updates_allowed(host))
     threading.Thread(target=srv.serve_forever, daemon=True, name="dth-api").start()
     return srv, srv.server_address[1]
 
@@ -103,10 +103,15 @@ def run(host: str | None, port: int | None, dev: bool = False, api_only: bool = 
     cmd, cwd = _node_command(host, port, dev, log)
     if _in_use(port):
         raise SystemExit(f"port {port} is already in use: choose another with DTH_PORT=<port> dth web")
-    srv, api_port = _private_api()
-    env = {**os.environ, "DTH_SERVE_URL": f"http://127.0.0.1:{api_port}", "PORT": str(port), "HOSTNAME": host, "NODE_ENV": "development" if dev else "production"}
+    from . import api
+
+    srv, api_port = _private_api(host)
+    updates = api.updates_allowed(host)
+    env = {**os.environ, "DTH_SERVE_URL": f"http://127.0.0.1:{api_port}", "PORT": str(port), "HOSTNAME": host, "DTH_HOST": host, "DTH_READONLY": "" if updates else "1",
+           "NODE_ENV": "development" if dev else "production"}
     child = subprocess.Popen(cmd, cwd=cwd, env=env)
-    log(f"dth web: dashboard on http://{_shown(host)}:{port}" + ("  (listening on all interfaces, no login: keep it on a trusted network)" if host in ("0.0.0.0", "::") else "")
+    log(f"dth web: dashboard on http://{_shown(host)}:{port}"
+        + ("" if api.is_local(api.reached_at(host)) else f"  (open to the network, no login: keep it on a trusted one; starting updates from the page is {'on' if updates else 'off'})")
         + f"   [api 127.0.0.1:{api_port}]   Ctrl+C to stop")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: child.terminate())

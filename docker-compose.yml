@@ -1,10 +1,11 @@
 # The dashboard and the dth CLI in one container, reading the data lake of the host.
 #
-#   make up                              http://localhost:9876     (DTH_PORT=<port> make up to change it)
+#   make up                              http://localhost:9876, on this computer only     (DTH_PORT=<port> make up to change the port)
+#   DTH_HOST=0.0.0.0 make up             open to the network. There is no login (docs/DASHBOARD.md)
 #   docker compose exec dth dth watch      CLI inside the container
 #   docker compose exec dth dth update     download the latest data (the lake is mounted read-write)
 #
-# Without make: `mkdir -p ~/.lazyquant && docker compose up -d --build`. Is your lake still in ~/.cache/equitysi-dh, where earlier versions kept it?
+# Without make: `mkdir -p ~/.lazyquant/dth ~/.lazyquant/db && docker compose up -d --build`. Is your lake still in ~/.cache/equitysi-dh, where earlier versions kept it?
 # Then put DTH_OLD_LAKE=<that folder> before it or into .env: Compose cannot see whether a folder is there, `make up` does.
 services:
   dth:
@@ -14,14 +15,17 @@ services:
     # run as the host user so the mounted lake stays writable from the host (`make up` passes your UID and GID; without it export them if yours is not 1000)
     user: "${UID:-1000}:${GID:-1000}"
     ports:
-      - "${DTH_PORT:-${DH_PORT:-9876}}:${DTH_PORT:-${DH_PORT:-9876}}"
+      - "${DTH_HOST:-${DH_HOST:-127.0.0.1}}:${DTH_PORT:-${DH_PORT:-9876}}:${DTH_PORT:-${DH_PORT:-9876}}"
     environment:
       HOME: /home/dth
-      DTH_HOST: 0.0.0.0
+      DTH_HOST: 0.0.0.0          # inside the container. Who can reach it is the address of the port above
+      DTH_PUBLISHED_HOST: ${DTH_HOST:-${DH_HOST:-127.0.0.1}}
+      DTH_WEB_UPDATES: ${DTH_WEB_UPDATES:-}
+      DTH_READONLY: ${DTH_READONLY:-${DH_READONLY:-}}
       DTH_PORT: ${DTH_PORT:-${DH_PORT:-9876}}
       # one register for the host and the container: set these in the shell or in .env (docs/REGISTER.md). Empty counts as not set: SQLite in the mounted folder.
+      # DATABASE_DIR is not here: that folder is mounted at the default place, below.
       DATABASE_BACKEND: ${DATABASE_BACKEND:-}
-      DATABASE_DIR: ${DATABASE_DIR:-}
       DATABASE_DSN: ${DATABASE_DSN:-}
       POSTGRES_HOST: ${POSTGRES_HOST:-}
       POSTGRES_PORT: ${POSTGRES_PORT:-}
@@ -30,10 +34,15 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-}
       POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-}
     volumes:
-      # the lake and the register of the host. A folder that is not there is an error: Docker would make it as root
+      # the lake and the folder of the register, and nothing else of the host. A folder that is not there is an error: Docker would make it as root
       - type: bind
-        source: ${HOME}/.lazyquant
-        target: /home/dth/.lazyquant
+        source: ${HOME}/.lazyquant/dth
+        target: /home/dth/.lazyquant/dth
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DATABASE_DIR:-${HOME}/.lazyquant/db}
+        target: /home/dth/.lazyquant/db
         bind:
           create_host_path: false
       # the lake of an earlier version, used when there is one (src/dth/paths.py); else an empty volume, and nothing of the host

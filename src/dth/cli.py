@@ -27,7 +27,7 @@
     dth uninstall [--yes] [--keep-data]      remove skills, plugins, data and the command
     dth daemon start|stop|status|run warm local daemon for the read commands (list, describe, find, sql, api, ...): ~20x faster; auto-starts, DTH_NO_DAEMON=1 turns it off
     dth agents                       supported agent harnesses (detected ones marked)
-    dth api ENDPOINT ['{"k":"v"}']   the same data as JSON (what the web dashboard reads);  dth web  = the dashboard (Next.js + the API it calls) on $DTH_HOST:$DTH_PORT, default 0.0.0.0:9876;  dth web --api = JSON only
+    dth api ENDPOINT ['{"k":"v"}']   the same data as JSON (what the web dashboard reads);  dth web  = the dashboard (Next.js + the API it calls) on $DTH_HOST:$DTH_PORT, default 127.0.0.1:9876;  dth web --api = JSON only
     dth tui                          terminal UI: overview, watch, markets, find, macro, catalog, SQL, charts (keyboard and mouse)
     dth pdf-prep FILE.pdf [--dpi 300] [--pages 1-12] [--retry 3,5 --retry-dpi 400] [--out DIR] [--no-markdown]
                                     Tesseract OSD rotation + DPI normalization, then anymd Markdown (skill pdf-understand)
@@ -369,7 +369,7 @@ def _run(argv: list[str] | None, prog: str | None) -> int:
     a = sub.add_parser("plot"); a.add_argument("symbol", nargs="?"); a.add_argument("--series"); a.add_argument("--table"); a.add_argument("--market")
     a.add_argument("--column"); a.add_argument("--start", help="YYYY-MM-DD, default full history"); a.add_argument("--height", type=int, default=12)
     a = sub.add_parser("api"); a.add_argument("endpoint"); a.add_argument("params", nargs="?", default="{}", help="JSON object")
-    a = sub.add_parser("web"); a.add_argument("--host", help="default: $DTH_HOST or 0.0.0.0"); a.add_argument("--port", type=int, help="default: $DTH_PORT or 9876")
+    a = sub.add_parser("web"); a.add_argument("--host", help="default: $DTH_HOST or 127.0.0.1, this computer only; 0.0.0.0 = the network"); a.add_argument("--port", type=int, help="default: $DTH_PORT or 9876")
     a.add_argument("--api", action="store_true", help="only the JSON API (127.0.0.1:8787)"); a.add_argument("--dev", action="store_true", help="Next.js dev server (hot reload)")
     a = sub.add_parser("tui")
     a = sub.add_parser("list"); a.add_argument("--domain")

@@ -1,7 +1,7 @@
 """The upgrade of issue 28 with the real `claude` and `codex` commands, in an empty home: `make install` of the version before DTH-01, `git pull`, `make install` again.
 
 Only on request, because it starts programs of others and downloads the packages of dth: DTH_TEST_AGENTS=1 uv run pytest -q tests/test_install_agents.py
-It needs both commands, uv, make and the history of the repository. No login: the commands only manage plugins. Nothing of the real home is read or written.
+A second run is faster with UV_CACHE_DIR set to a folder that stays. It needs both commands, uv, make and the history of the repository. No login: the commands only manage plugins. Nothing of the real home is read or written.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ class Computer:
         tools.mkdir()
         for name in ("claude", "codex", "uv"):
             (tools / name).symlink_to(Path(shutil.which(name)).resolve())
-        self.env = {"HOME": str(self.home), "PATH": f"{self.home}/.local/bin:{tools}:/usr/bin:/bin", "LANG": "C.UTF-8", "UV_CACHE_DIR": str(top / "uv"),
+        self.env = {"HOME": str(self.home), "PATH": f"{self.home}/.local/bin:{tools}:/usr/bin:/bin", "LANG": "C.UTF-8", "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", str(top / "uv")),
                     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DTH_NO_DAEMON": "1", "DH_NO_DAEMON": "1"}
         self.ok("git", "clone", "-q", "--no-checkout", "--shared", REPO, self.repo, cwd=top)
         self.ok("git", "sparse-checkout", "set", "--no-cone", "/*", "!/snapshot/")

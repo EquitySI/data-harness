@@ -47,7 +47,7 @@ make install
 
 When `dth` is not found afterwards, add the folder that `make install` names to `PATH`. Restart your agent, so that it reads the skill.
 
-When an agent does not take the plugin, `make install` stops with an error, names the commands to run and leaves the skill as a plain copy, so your agent has it all the same. Run `dth install --no-data` again later, then `dth restore` for the data.
+When an agent does not take the plugin, `make install` does the rest, ends with an error, names the commands to run and leaves the skill as a plain copy, so your agent has it all the same. `dth install --no-data` tries it again.
 
 ### Without the data
 The source archive of GitHub has the code, the catalog and the skill, but not the copy of the data: less than 1 MB instead of gigabytes. Another tool or an image can install the package from it:

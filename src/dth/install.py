@@ -433,7 +433,8 @@ def install_plugin(agent: Agent, scope: str, dry: bool) -> int:
         print(f"  {agent.label} does not list the plugin {key}")
         failed = True
     if failed:
-        print(f"  the plugin could not be installed. To try again by hand: {shlex.join(add)} && {shlex.join(enable)}")
+        by_hand = [enable] if market.remote else [add, enable]
+        print(f"  the plugin could not be installed. To try again by hand: {' && '.join(shlex.join(c) for c in by_hand)}")
     name_old_copies(agent, now.at, old_gone)
     return int(failed)
 

@@ -56,6 +56,7 @@ class TableSpec:
     see_also: list[str] = field(default_factory=list)
     nullable_ok: list[str] = field(default_factory=list)  # columns allowed to be entirely null
     raw: dict = field(default_factory=dict)
+    folder: str = ""  # where the files are when it is not <domain>/<id>
 
     @property
     def names(self) -> list[str]:
@@ -72,7 +73,7 @@ class TableSpec:
 
     @property
     def dir_name(self) -> str:
-        return f"{self.domain}/{self.id}"
+        return self.folder or f"{self.domain}/{self.id}"
 
 
 @lru_cache(maxsize=1)

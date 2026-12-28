@@ -22,9 +22,12 @@ import pytest
 
 from conftest import DATABASE, WITH_POSTGRES
 
-# the real command; only the place of each catalogue is the test's server
+# the real command; only the place of each catalogue is the test's server, and TEST_TABLES the table specs of a newer dth
 DTH = """
 import os, sys
+from pathlib import Path
+from dth import paths
+paths.TABLES_DIR = Path(os.environ.get("TEST_TABLES") or paths.TABLES_DIR)
 from dth.user_sources import catalogues
 catalogues.CATALOGUES = {name: (os.environ["TEST_SERVER"], find) for name, (_, find) in catalogues.CATALOGUES.items()}
 from dth.cli import main
@@ -380,3 +383,100 @@ else:
 """
     p = subprocess.run([sys.executable, "-c", check], env=world.env, capture_output=True, text=True, timeout=120)
     assert p.returncode == 0, p.stderr
+
+
+def upgraded(world, table: str, domain: str, partition: str | None) -> dict:
+    """The catalog of a newer dth, which has a table of this name with columns of its own. -> the environment that selects it"""
+    from dth.paths import TABLES_DIR
+
+    folder = world.home / "newer"
+    folder.mkdir()
+    for f in TABLES_DIR.glob("*.yaml"):
+        (folder / f.name).write_bytes(f.read_bytes())
+    (folder / f"{table}.yaml").write_text(json.dumps({
+        "id": table, "title": "A table of the newer dth", "domain": domain, "description": "Came with the upgrade.", "grain": ["market", "symbol", "date"], "columns": ["market", "symbol", "date", "close"],
+        "partition": partition, "freq": "1d", "time": {"column": "date"}, "sources": ["yahoo"], "skills": ["macro"]}))
+    return {"TEST_TABLES": str(folder)}
+
+
+BARS = [{"market": "us", "symbol": "A", "date": "2026-01-02", "close": 1.5}]
+FILL = """
+import os, sys
+from pathlib import Path
+from dth import paths
+paths.TABLES_DIR = Path(os.environ["TEST_TABLES"])
+import polars as pl
+from dth import store
+from dth.user_sources.text import SourceError
+try:
+    store.write_table("jobless", pl.DataFrame({"market": ["us"], "symbol": ["A"], "date": ["2026-01-02"], "close": [1.5]}).with_columns(pl.col("date").str.to_date()), mode=sys.argv[1])
+except SourceError as e:
+    sys.exit(str(e))
+"""
+
+
+@pytest.mark.parametrize("domain, partition, mode", [("macro", None, "upsert"), ("macro", None, "replace_all"), ("macro", "market", "replace_all"), ("prices", None, "upsert")])
+def test_an_upgrade_brings_a_table_with_the_name_of_an_added_one(world, domain, partition, mode):
+    """The added table keeps its bytes and is read under another name, the others go on, and one command settles it."""
+    added(world)
+    world.web.pages["/other"] = as_csv(ROWS)
+    world.json("source", "add", f"{world.web.url}/other", "--table", "bystander", "--category", "macro")
+    world.update("bystander")
+    before, file = world.dates("bystander"), world.home / ".lazyquant/dth/data/macro/jobless/part.parquet"
+    mine = file.stat().st_mtime_ns, file.read_bytes()
+    new = upgraded(world, "jobless", domain, partition)
+
+    def dates(*words) -> dict:
+        p = world.run("dates", "--json", *words, **new)
+        assert ("dth source rename jobless NEW_NAME" in p.stderr) == file.exists(), p.stderr
+        return {r["table"]: (r["version"], r["rows"], r["data_to"], r["source"]) for r in json.loads(p.stdout)}
+
+    said = world.run("doctor", **new).stdout
+    assert "user_jobless" in said and "dth source rename jobless NEW_NAME" in said and ("stays empty" in said) == (domain == "macro" and partition is None)
+    for words in ((), ("--rebuild",), ()):
+        listed = dates(*words)
+        assert listed["bystander"] == before and listed["user_jobless"][1:] == (6, "2026-01-03", "user.jobless") and listed.get("jobless", (0, 0))[1] == 0, listed
+    assert world.json("get", "bystander", **new) == ROWS == world.json("get", "user_jobless", **new)
+    assert "user_jobless" in world.run("sql", "select count(*) from user_jobless", **new).stderr
+    assert "unemployment_rate" in world.run("describe", "user_jobless", **new).stdout and "Came with the upgrade" in world.run("describe", "jobless", **new).stdout
+    [same] = world.json("source", "list", **new)["same_name"]
+    assert (same["table"], same["read_as"]) == ("jobless", "user_jobless")
+    assert "dth source rename" in world.run("update", "user_jobless", code=2, **new).stderr
+    assert "taken" in world.json("source", "add", f"{world.web.url}/other", "--table", "user_jobless", "--category", "macro", code=2, **new)["error"]
+
+    filled = subprocess.run([sys.executable, "-c", FILL, mode], env=world.env | new, capture_output=True, text=True, timeout=120)
+    if domain == "macro" and partition is None:                            # the very same file: the table of dth waits
+        assert filled.returncode == 1 and "dth source rename jobless NEW_NAME" in filled.stderr, filled.stderr
+    else:
+        assert filled.returncode == 0 and world.json("get", "jobless", **new) == BARS, filled.stderr
+        assert dates("--rebuild")["jobless"][:2] == dates()["jobless"][:2] and dates()["jobless"][1] == 1
+    assert (file.stat().st_mtime_ns, file.read_bytes()) == mine and world.json("get", "user_jobless", **new) == ROWS
+
+    for name, code in (("jobless", 2), ("user_jobless", 2), ("bystander", 1), ("Jobs", 2)):
+        world.json("source", "rename", "jobless", name, code=code, **new)
+    assert world.json("source", "rename", "jobless", "jobless_eu", **new) == {"ok": True, "table": "jobless_eu", "was": "jobless"}
+    listed = dates()
+    assert not file.exists() and listed["jobless_eu"][1:] == (6, "2026-01-03", "user.jobless_eu") and listed["bystander"] == before and listed["user_jobless"][1] == 0
+    assert world.json("get", "jobless_eu", **new) == ROWS and world.json("source", "list", **new)["same_name"] == []
+    assert world.update("jobless_eu", **new)["rows"] == {"new": 0, "changed": 0, "equal": 6}
+    filled = subprocess.run([sys.executable, "-c", FILL, mode], env=world.env | new, capture_output=True, text=True, timeout=120)
+    assert filled.returncode == 0 and world.json("get", "jobless", **new) == BARS, filled.stderr
+    world.json("source", "remove", "jobless_eu", "--data", "--yes", **new)
+    assert world.json("get", "jobless", **new) == BARS
+
+
+def test_a_clash_can_end_without_the_rows(world):
+    added(world)
+    new = upgraded(world, "jobless", "macro", None)
+    world.json("source", "remove", "user_jobless", **new)
+    assert world.json("get", "user_jobless", **new) == ROWS, "without --data the rows stay"
+    world.json("source", "remove", "jobless", "--data", "--yes", **new)
+    assert world.json("source", "list", **new)["same_name"] == [] and not list(world.home.rglob("*.parquet"))
+
+
+def test_an_added_table_gets_another_name_at_any_time(world):
+    page = added(world)
+    world.json("source", "rename", "jobless", "unemployed")
+    assert world.rows("unemployed") == ROWS and "unknown table" in world.run("dates", "jobless", code=2).stderr
+    world.web.pages[page] = as_csv([*ROWS, {"date": "2026-01-04", "country": "de", "unemployment_rate": 4.0}])
+    assert world.update("unemployed")["rows"] == {"new": 1, "changed": 0, "equal": 6}

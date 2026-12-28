@@ -1,4 +1,4 @@
-"""`dth source`: find open data, look at an address, add it as a table, list, show and remove what was added.
+"""`dth source`: find open data, look at an address, add it as a table, list, show, rename and remove what was added.
 
 With --json, texts of a source stand only under `source_text`, and an error is {"ok": false, "error": ...} with exit code 1. Wrong arguments: exit code 2.
 """
@@ -231,7 +231,7 @@ def _free(table: str) -> None:
 
     if not description.NAME.fullmatch(table):
         raise Usage("a table name has 3 to 48 small letters, digits and _, and begins with a letter")
-    if table in {*catalog_specs(), *REFERENCE_GROUPS, *description.CATEGORIES, "stats"} or propose.name_of(table, set(), 1) != table:
+    if table in {*catalog_specs(), *REFERENCE_GROUPS, *description.CATEGORIES, "stats", *(c.name for c in tables.clashes().values())} or propose.name_of(table, set(), 1) != table:
         raise Usage(f"{table} is taken by dth or by SQL: choose another name")
 
 
@@ -283,8 +283,9 @@ def list_(a) -> int:
              "source_text": {"title": d.title}} for t, d in known.items() if d and d.address]
     broken = [t for t, d in known.items() if d is None]
     kept = [t for t, d in known.items() if d and not d.address]
+    clashes = tables.clashes().values()
     if a.json:
-        return _print({"ok": True, "sources": rows, "without_source": kept, "unreadable": broken, "note": NOTE})
+        return _print({"ok": True, "sources": rows, "without_source": kept, "unreadable": broken, "same_name": [{"table": c.table, "read_as": c.name, "say": c.note} for c in clashes], "note": NOTE})
     print(f"{'table':<30} {'category':<13} {'every':<6} {'last day':<11} {'host':<30} title" if rows else "no source was added yet: dth source find WORDS, then dth source look ADDRESS")
     for r in rows:
         print(f"{r['table']:<30} {r['category']:<13} {r['every']:<6} {r['last_day'] or '-':<11} {r['host']:<30} {quoted(r['source_text']['title'])}")
@@ -292,10 +293,13 @@ def list_(a) -> int:
         print(f"without a source, the data stays: {', '.join(kept)}")
     for t in broken:
         print(tables.UNREADABLE.format(t))
+    for c in clashes:
+        print(c.note)
     return 0
 
 
 def _described(table: str) -> Description:
+    table = next((c.table for c in tables.clashes().values() if c.name == table), table)
     d = tables.descriptions().get(table, "")
     if not d:
         raise SourceError(tables.UNREADABLE.format(table) if d is None else f"{quoted(table)} was not added with dth source add (dth source list)")
@@ -321,11 +325,21 @@ def show(a) -> int:
     return 0
 
 
+def rename(a) -> int:
+    d = _described(a.table)
+    _free(a.new)
+    tables.rename(d.table, a.new)
+    if a.json:
+        return _print({"ok": True, "table": a.new, "was": d.table})
+    print(f"{d.table}, the table that you added, is {a.new} now, with all its rows" + (f". Update it: dth update {a.new}" if d.address else ""))
+    return 0
+
+
 def remove(a) -> int:
     from ..cli import _confirmed
 
     d = _described(a.table)
-    rows = tables.stored(a.table) if a.data else None
+    rows = tables.stored(d.table) if a.data else None
     if a.data and not a.yes:
         if a.json:
             raise SourceError(f"this deletes the {0 if rows is None else rows.height:,} rows of {d.table}: ask the person, then add --yes")
@@ -335,7 +349,7 @@ def remove(a) -> int:
     tables.remove(d.table, a.data)
     if a.json:
         return _print({"ok": True, "table": d.table, "data": "deleted" if a.data else "kept"})
-    print(f"{d.table}: the source is out" + (", and its rows are deleted" if a.data else f"; its rows stay (dth get {d.table}). Delete them too: dth source remove {d.table} --data"))
+    print(f"{d.table}: the source is out" + (", and its rows are deleted" if a.data else f"; its rows stay (dth get {tables.name_of(d.table)}). Delete them too: dth source remove {d.table} --data"))
     return 0
 
 
@@ -350,7 +364,7 @@ def run(a) -> int:
     from ..staging import LakeBusy
 
     try:
-        return {"find": find, "look": look, "add": add, "list": list_, "show": show, "remove": remove}[a.action](a)
+        return {"find": find, "look": look, "add": add, "list": list_, "show": show, "rename": rename, "remove": remove}[a.action](a)
     except Usage as e:
         code, refused, error = 2, False, str(e)
     except (SourceError, DatabaseError, LakeBusy) as e:

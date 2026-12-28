@@ -125,8 +125,11 @@ def _mark_source_text(args) -> None:
     from .user_sources import tables
     from .user_sources.text import ROWS_NOTE
 
-    if tables.named_in(args.query if args.cmd == "sql" else args.table):
+    text = args.query if args.cmd == "sql" else args.table
+    if tables.named_in(text):
         print(f"-- {ROWS_NOTE}", file=sys.stderr)
+    for note in tables.notes(text):
+        print(f"-- {note}", file=sys.stderr)
 
 
 def _save_validation(issues, partial: bool) -> None:
@@ -174,6 +177,10 @@ def _doctor(register: bool = False) -> int:
 
     import polars as pl
 
+    from .user_sources.tables import notes
+
+    for note in notes():
+        print(f"two tables: {note}")
     t = catalog.list_tables()
     print(f"data      : {DATA_DIR}  {t['rows'].sum():,} rows in {t.filter(pl.col('rows') > 0).height}/{t.height} tables, "
           f"{sum(f.stat().st_size for f in DATA_DIR.rglob('*.parquet')) / 1e6:,.0f} MB")
@@ -340,6 +347,7 @@ def _source_arguments(sub) -> None:
         a.add_argument("--json", action="store_true")
     a = actions.add_parser("list", help="the sources that were added"); a.add_argument("--json", action="store_true")
     a = actions.add_parser("show", help="the description of one"); a.add_argument("table"); a.add_argument("--json", action="store_true")
+    a = actions.add_parser("rename", help="give an added table another name, with its rows"); a.add_argument("table"); a.add_argument("new", metavar="NEW_NAME"); a.add_argument("--json", action="store_true")
     a = actions.add_parser("remove", help="take a source out; its rows stay unless --data"); a.add_argument("table"); a.add_argument("--data", action="store_true", help="delete its rows too, after a question")
     a.add_argument("--yes", action="store_true", help="do not ask"); a.add_argument("--json", action="store_true")
 
@@ -508,7 +516,7 @@ def _run(argv: list[str] | None, prog: str | None) -> int:
         from .user_sources import command
 
         return command.run(args)
-    if args.cmd in ("get", "sample", "sql"):
+    if args.cmd in ("get", "sample", "sql", "describe"):
         _mark_source_text(args)
     if args.cmd in ("list", "describe", "find", "sample", "sql", "stats", "coverage"):
         from . import catalog, store
@@ -624,6 +632,11 @@ def _run(argv: list[str] | None, prog: str | None) -> int:
                 refresh([], all_=True)
             else:
                 print(f"\ndata: {DATA_DIR} already populated (`dth update` refreshes it)")
+        if not args.dry_run:
+            from .user_sources.tables import notes
+
+            for note in notes():
+                print(f"\ntwo tables: {note}")
         return code
     elif args.cmd == "uninstall":
         return _uninstall(args)

@@ -35,7 +35,9 @@ def table_dir(table: str) -> Path:
 
 def lake_files(table: str) -> dict[str, Path]:
     """Path in the lake -> the file to read. During an update these are its own files where it has written some (see staging.py)."""
-    return staging.overlay(DATA_DIR, spec_of(table).dir_name)
+    from .user_sources import tables
+
+    return tables.own_files(table, staging.overlay(DATA_DIR, spec_of(table).dir_name))
 
 
 def partition_files(table: str) -> list[Path]:
@@ -121,15 +123,18 @@ def sql(query: str, *, tables: Iterable[str] | None = None):
 
 
 def create_views(con, tables: Iterable[str] | None = None) -> int:
-    """A view per table that has data. -> how many. A view reads the folder at query time; during an update it lists the files, the update's own included."""
-    n = 0
+    """A view per table that has data. -> how many. A view reads the folder at query time. It lists the files during an update, the update's own included, and when
+    an added table and one of dth can be in one folder."""
+    from .user_sources.tables import clashes
+
+    n, listed = 0, {t for c in clashes().values() for t in (c.table, c.name)}
     for t, s in all_specs().items():
         if tables is not None and t not in tables:
             continue
         files = partition_files(t)
         if not files:
             continue
-        where = [f"{DATA_DIR / s.dir_name}/**/*.parquet"] if staging.current() is None else [str(f) for f in files]
+        where = [f"{DATA_DIR / s.dir_name}/**/*.parquet"] if staging.current() is None and t not in listed else [str(f) for f in files]
         quoted = ", ".join("'" + w.replace("'", "''") + "'" for w in where)
         con.execute(f"CREATE VIEW {t} AS SELECT * FROM read_parquet([{quoted}], hive_partitioning=true, union_by_name=true)")
         n += 1
@@ -179,6 +184,9 @@ def write_table(table: str, df: pl.DataFrame, *, mode: str = "upsert", strict: b
     grain = s.grain
     if df.is_empty():
         return {"table": table, "rows": 0, "partitions": []}
+    from .user_sources import tables
+
+    tables.keep_apart(table)
     if mode == "replace_all":
         for path in lake_files(table):
             stage(path, None)

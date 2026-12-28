@@ -33,9 +33,9 @@ def _open() -> tuple[SqlRegister, str]:
     """The register and the id of this lake. A lake without entries gets them from its files; what a killed update left behind is settled."""
     files, register = _files(), SqlRegister.open()
     lake = files.identity()
-    until = time.monotonic() + BUILD_WAIT
+    until, ready = time.monotonic() + BUILD_WAIT, False
     while True:
-        known = register.knows(lake)
+        known = register.knows(lake) and (ready or not commit.renamed(register, lake))
         if known and not files.left() and not register.running(lake):
             return register, lake
         if files.read_only:
@@ -44,7 +44,7 @@ def _open() -> tuple[SqlRegister, str]:
             return register, lake
         try:
             with commit.session():
-                pass
+                ready = True
         except staging.LakeBusy:                          # that process does the same
             if known:
                 return register, lake
@@ -152,6 +152,10 @@ def cli(args) -> int:
         wrong = differences(*_open())
         if wrong:
             print(f"dth dates: the lake was changed by something else ({_some(wrong)}): dth dates --rebuild", file=sys.stderr)
+    from .user_sources.tables import notes
+
+    for note in notes() if not args.tables else [n for t in args.tables for n in notes(t)]:
+        print(f"dth dates: {note}", file=sys.stderr)
     if args.json:
         print(json.dumps(rows))
         return 0

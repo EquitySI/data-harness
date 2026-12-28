@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import http.client
 import io
 import json
+import random
 import re
 import socket
+import tempfile
 import threading
 import zipfile
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 from ipaddress import ip_address, ip_network
+from itertools import product
+from pathlib import Path
+from unittest import mock
 from urllib.parse import quote
 
 import openpyxl
@@ -23,12 +29,15 @@ import pyarrow.parquet as pq
 import pytest
 from hypothesis import strategies as st
 
+from dth import catalog, dates, schema, snapshot, staging, store
+from dth.register import SqlRegister
+from dth.schema import TableSpec
 from dth.user_sources import description, fetch, loading, robots, tables
 from dth.user_sources.description import Column, Description
 from dth.user_sources.fetch import Key, Limits, Refused, Visit
 from dth.user_sources.formats import Reading, read
 from dth.user_sources.text import SourceError, plain, quoted
-from logic.every import every
+from logic.every import CASES, every
 
 PUBLIC, OTHER, INSIDE = "93.184.216.34", "2606:2800:220:1::1", "10.0.0.5"
 FREE = "User-agent: *\nAllow: /\n"
@@ -491,6 +500,154 @@ def test_src_3_and_4_on_a_real_lake(lake, monkeypatch):
     known, rows, (version, _) = state()
     assert rows == {(0, "de"): 1.0, (1, "de"): 3.0, (2, "de"): 4.0} and version == 2 and known == {"made_up": what}
     assert str(tables.add(what, second)) == "0 new, 0 changed, 2 equal" and state()[2][0] == 2, "SRC-4: the same rows again: expected version 2"
+
+
+# ------------------------------------------------------------------------------- an upgrade brings the name of an added table
+WORDS = ["jobs", "user_jobs", "user_jobs_2", "user_user_jobs", "rates"]
+
+
+@every(st.tuples(st.sets(st.sampled_from(WORDS)), st.sets(st.sampled_from(WORDS))), ({"jobs", "user_jobs"}, {"jobs", "user_jobs_2"}))
+def test_upg_1_the_names_alone(added, catalog):
+    got = tables.names(added, catalog)
+    assert set(got) == added & catalog, f"UPG-R1: {added}, dth has {catalog}: another name for {set(got)}"
+    assert len(set(got.values())) == len(got) and not set(got.values()) & (added | catalog), f"UPG-R1: {added}, dth has {catalog}: a name twice in {got}"
+    assert all(n.startswith(f"user_{t}") for t, n in got.items())
+
+
+def spec(table: str, domain: str, partition: str | None, names: tuple[str, ...]) -> TableSpec:
+    dic = schema.column_dictionary()
+    return TableSpec(id=table, title=table, domain=domain, description="", grain=[n for n in names if n != "close"], columns=[dic[n] for n in names], partition=partition, time={"column": "date"}, sources=["yahoo"])
+
+
+BAR = pl.DataFrame({"market": ["us", "jp"], "symbol": ["A", "B"], "date": [date(2026, 1, 2)] * 2, "close": [1.5, 2.5]})
+SHAPES = [("macro", None), ("macro", "market"), ("prices", None), ("prices", "market")]
+COLUMNS = [("market", "symbol", "date", "close"), ("market", "symbol", "date")]
+# what dth brings for each of the two added tables (None: nothing), its columns, and what somebody does then
+UPGRADES = list(product([None, *SHAPES], [None, *SHAPES], COLUMNS, ("nothing", "upsert", "replace", "replace_all"), (False, True)))
+random.Random(26).shuffle(UPGRADES)
+UPGRADES = UPGRADES if CASES >= 100_000 else UPGRADES[:60]
+PARTS = 4
+
+
+@contextlib.contextmanager
+def lake_of_two():
+    """A lake with two added tables and one of dth, in the register at version 1. -> its folder, and a function that upgrades dth"""
+    old = {"yield_curve_1d": schema.catalog_specs()["yield_curve_1d"]}
+    with tempfile.TemporaryDirectory(dir="/dev/shm" if Path("/dev/shm").is_dir() else None) as tmp, contextlib.ExitStack() as patches:
+        def upgrade(new: dict) -> None:
+            patches.enter_context(mock.patch.object(schema, "catalog_specs", lambda: old | new))
+
+        lake = Path(tmp) / "data"
+        lake.mkdir()
+        for owner, name, value in ((store, "DATA_DIR", lake), (catalog, "STATS_FILE", Path(tmp) / "stats.json")):
+            patches.enter_context(mock.patch.object(owner, name, value))
+        upgrade({})
+        tables.add(replace(WHAT, table="jobs"), made({(0, "de"): 1.0, (1, "de"): None}))
+        tables.add(replace(WHAT, table="user_jobs"), made({(0, "fr"): 5.0}))
+        store.write_table("yield_curve_1d", pl.DataFrame({"market": ["us"], "date": [date(2026, 1, 2)], "tenor": ["1Y"], "yield_pct": [4.0]}))
+        yield lake, upgrade
+
+
+def files_of(lake: Path) -> dict[str, tuple[int, bytes]]:
+    return {p.relative_to(lake).as_posix(): (p.stat().st_mtime_ns, p.read_bytes()) for p in lake.rglob("*.parquet")}
+
+
+@pytest.mark.parametrize("part", range(PARTS))
+def test_upg_an_upgrade_of_any_lake(part):
+    for story in UPGRADES[part::PARTS]:
+        an_upgrade(*story)
+
+
+def an_upgrade(first, second, columns, then: str, rebuild: bool) -> None:
+    what = f"dth brings {first} for jobs and {second} for user_jobs with {columns}, then {then}, rebuild {rebuild}"
+    with lake_of_two() as (lake, upgrade):
+        entries = {(r["table"], r["market"]): r for r in dates.answer()}
+        before, rows = files_of(lake), {t: tables.stored(t) for t in ("jobs", "user_jobs")}
+        brought = {t: spec(t, *shape, columns) for t, shape in (("jobs", first), ("user_jobs", second)) if shape}
+        upgrade(brought)
+        if rebuild:
+            dates.rebuild()
+        listed = {(r["table"], r["market"]): r for r in dates.answer()}
+        assert files_of(lake) == before, f"UPG-R1: {what}: the upgrade changed a file"
+        for key, entry in entries.items():
+            if key[0] not in brought:
+                assert listed[key] == entry, f"UPG-R2: {what}: {key} was {entry}, is {listed.get(key)}"
+        filled = {}
+        for t in brought:
+            assert not store.lake_files(t) and not listed.get((t, None), {"rows": 0})["rows"], f"UPG-R1: {what}: {t} of dth has the rows of the user"
+            if then == "nothing":
+                continue
+            shut = brought[t].partition is None and brought[t].domain == WHAT.category
+            try:
+                store.write_table(t, BAR.select(columns), mode=then)
+            except SourceError as e:
+                assert shut and f"dth source rename {t} " in str(e), f"UPG-R1: {what}: {e}"
+            else:
+                assert not shut, f"UPG-R1: {what}: {t} was written into the file of the user"
+                filled[t] = BAR.select(columns).height
+        now = files_of(lake)
+        assert {p: now.get(p) for p in before} == before, f"UPG-R1: {what}: a file that was there changed"
+        listed = dates.answer()
+        for t, frame in rows.items():
+            name = tables.name_of(t)
+            assert (name == t) == (t not in brought) and store.load(name).equals(frame) and store.sql(f"SELECT * FROM {name}").height == frame.height, f"UPG-R1: {what}: the rows of {t} cannot be read as {name}"
+            assert [r["rows"] for r in listed if r["table"] == name] == [frame.height], f"UPG-R2: {what}: {name} in {listed}"
+        for t in brought:
+            assert sum(r["rows"] for r in listed if r["table"] == t) == filled.get(t, 0) == (store.load(t).height if store.lake_files(t) else 0), f"UPG-R1: {what}: {t} of dth"
+        assert not dates.differences(*dates._open()), f"UPG-R2: {what}: the register differs from the lake"
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_a_snapshot_after_an_upgrade_has_nothing_of_the_user(tmp_path, monkeypatch, shape):
+    with lake_of_two() as (lake, upgrade):
+        for name, value in (("DATA_DIR", lake), ("SNAP_DIR", tmp_path), ("MANIFEST", tmp_path / "MANIFEST.json")):
+            monkeypatch.setattr(snapshot, name, value)
+        if shape[0] == "prices":                                           # the folder is the user's alone: whatever else is in it stays out too
+            pl.DataFrame({"x": [1]}).write_parquet(lake / "macro/jobs/notes.parquet")
+        upgrade({"jobs": spec("jobs", *shape, COLUMNS[0])})
+        with contextlib.suppress(SourceError):
+            store.write_table("jobs", BAR)
+        snapshot.create(log=lambda *_: None)
+        got = {p for p in json.loads((tmp_path / "MANIFEST.json").read_text())["files"] if not p.startswith("macro/yield_curve_1d/")}
+        want = set() if shape == ("macro", None) else {f"{shape[0]}/jobs/{part}part.parquet" for part in (("market=us/", "market=jp/") if shape[1] else ("",))}
+        assert got == want, f"dth brings {shape}: expected {want}, got {got}"
+
+
+@pytest.mark.parametrize("shape", [None, *SHAPES])
+def test_upg_3_a_rename_is_whole_or_nothing(shape):
+    """Stopped at any step, a rename has done everything or nothing, and it can be asked for again."""
+    steps = [(store, "stage"), (staging.LakeFiles, "moves"), (staging.LakeFiles, "write_journal"), (SqlRegister, "finish"), (staging.LakeFiles, "move"), (staging.LakeFiles, "close")]
+    for (owner, step), nth in product(steps, range(1, 5)):
+        with lake_of_two() as (lake, upgrade):
+            upgrade({"jobs": spec("jobs", *shape, COLUMNS[0])} if shape else {})
+            name, rows, other = tables.name_of("jobs"), tables.stored("jobs"), store.load("user_jobs")
+            real, calls = getattr(owner, step), []
+
+            def stops(*a, **k):
+                calls.append(1)
+                if len(calls) == nth:
+                    raise OSError("no space left")
+                return real(*a, **k)
+
+            case, died = f"UPG-R3: dth brings {shape}, stopped at {step} number {nth}", False
+            with mock.patch.object(owner, step, stops):
+                try:
+                    tables.rename("jobs", "work")
+                except OSError:
+                    died = True
+            dates.answer()                                                 # settles what was left, as every command does
+            known = set(tables.descriptions())
+            assert known in ({"jobs", "user_jobs"}, {"work", "user_jobs"}) and (died or "work" in known), f"{case}: described are {known}"
+            now = "work" if "work" in known else name
+            assert store.load(now).equals(rows) and store.load("user_jobs").equals(other), f"{case}: the rows of {now}"
+            assert (lake / "macro/jobs/part.parquet").exists() == (now != "work") and not dates.differences(*dates._open()), f"{case}: the lake"
+            assert {r["table"] for r in dates.answer() if r["rows"]} == {now, "user_jobs", "yield_curve_1d"}, f"{case}: the register"
+            if now != "work":
+                for taken in ("user_jobs", "jobs"):
+                    with pytest.raises(SourceError):
+                        tables.rename("jobs", taken)
+                tables.rename("jobs", "work")
+                assert tables.stored("work").equals(rows)
 
 
 class Wire(threading.Thread):

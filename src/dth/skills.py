@@ -19,7 +19,7 @@ from pathlib import Path
 import yaml
 
 from .paths import CATALOG_DIR, IS_CHECKOUT, PLUGIN_ROOT, SKILLS_DIR
-from .schema import TableSpec, all_specs
+from .schema import TableSpec, catalog_specs
 
 SKILL_NAME = "dth"
 SKILL_DIR = SKILLS_DIR / SKILL_NAME
@@ -30,7 +30,7 @@ DOMAIN_GROUPS = ["equities", "indices-etf-factors", "market-structure", "commodi
 DATA_SKILLS = DOMAIN_GROUPS   # backward-compatible name (updater, external callers)
 INSTRUMENTS = "instruments"   # reference file for the tables no domain group lists (the instrument master)
 REFERENCE_GROUPS = DOMAIN_GROUPS + [INSTRUMENTS]
-GUIDES = ["point-in-time", "conventions", "loading-and-panels", "catalog-and-validation", "ingest-and-extract", "pdf-understand"]
+GUIDES = ["point-in-time", "conventions", "loading-and-panels", "catalog-and-validation", "ingest-and-extract", "pdf-understand", "add-a-source", "update-and-compare"]
 SCRIPTS = ["update", "retrieve", "describe", "validate"]
 
 # Where each name a table spec's `skills:` may use (the old skill names) is documented now, relative to skills/dth/.
@@ -65,9 +65,9 @@ def primary_group(s: TableSpec) -> str:
 
 def tables_of(group: str, primary_only: bool = False) -> list[TableSpec]:
     if group == INSTRUMENTS:
-        out = [s for s in all_specs().values() if primary_group(s) == INSTRUMENTS]
+        out = [s for s in catalog_specs().values() if primary_group(s) == INSTRUMENTS]
     else:
-        out = [s for s in all_specs().values() if group in s.skills and (not primary_only or s.skills[0] == group)]
+        out = [s for s in catalog_specs().values() if group in s.skills and (not primary_only or s.skills[0] == group)]
     return sorted(out, key=lambda s: (s.domain, s.id))
 
 
@@ -329,7 +329,7 @@ def domain_block(group: str) -> str:
 
 
 def pit_matrix() -> str:
-    specs = sorted(all_specs().values(), key=lambda s: (REFERENCE_GROUPS.index(primary_group(s)), s.id))
+    specs = sorted(catalog_specs().values(), key=lambda s: (REFERENCE_GROUPS.index(primary_group(s)), s.id))
     L = [START, '<a id="pit-matrix"></a>', "## Complete PIT & look-ahead risk matrix (generated)", "",
          f"Every table of `catalog/tables/*.yaml` ({len(specs)}). `PIT`: safe = join as stated; partial = only with the lag rule; "
          "NOT SAFE = snapshot or not point-in-time; static = dictionary / current metadata. Details and column notes: the domain file.", "",
@@ -344,7 +344,7 @@ def pit_matrix() -> str:
 
 
 def sources_md() -> str:
-    src, specs = sources(), all_specs()
+    src, specs = sources(), catalog_specs()
     used = {i for s in specs.values() for i in s.sources}
     L = ["# Sources", "", "Generated from `catalog/sources.yaml` by `dth skills generate`. Trust tiers: **official** (statistical office, central bank, exchange, regulator),",
          "**institutional**, **aggregator** (vendor prices: research, cross-check before money decisions), **community** (reference only).",
@@ -370,7 +370,7 @@ def sources_md() -> str:
 
 
 def summary_block() -> str:
-    specs = all_specs()
+    specs = catalog_specs()
     keyed = sorted({e for d in sources().values() for e in d.get("env", [])})
     L = [START, "## Domains, tables, credentials (generated)", "",
          f"**{len(specs)} tables** in {len(REFERENCE_GROUPS)} reference groups. Every table is documented in full (PIT block, every column) in exactly one domain file.", "",
@@ -504,7 +504,7 @@ def undocumented_tables() -> list[str]:
     refs = SKILL_DIR / "references"
     domains = "".join(p.read_text() for p in sorted((refs / "domains").glob("*.md")))
     pit = (refs / "point-in-time.md").read_text() if (refs / "point-in-time.md").exists() else ""
-    return [t for t in all_specs() if f'<a id="{t}"></a>' not in domains or f"[`{t}`](domains/" not in pit]
+    return [t for t in catalog_specs() if f'<a id="{t}"></a>' not in domains or f"[`{t}`](domains/" not in pit]
 
 
 def stale() -> list[str]:

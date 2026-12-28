@@ -123,8 +123,11 @@ def info() -> dict | None:
 
 
 def create(log=print) -> dict:
-    """Write snapshot/ from the current lake. Files whose content did not change keep their existing chunks."""
-    files = sorted(DATA_DIR.rglob("*.parquet"))
+    """Write snapshot/ from the current lake. Files whose content did not change keep their existing chunks. What was added with `dth source add` stays out."""
+    from .user_sources import tables
+
+    own = {(DATA_DIR / s.dir_name) for s in tables.specs().values()} | {DATA_DIR / tables.FOLDER}
+    files = sorted(f for f in DATA_DIR.rglob("*.parquet") if not own & set(f.parents))
     if not files:
         raise SystemExit(f"nothing to snapshot: {DATA_DIR} has no data (run `dth update` first)")
     old = (_manifest() or {}).get("files", {})
@@ -157,7 +160,7 @@ def create(log=print) -> dict:
             d.rmdir()
     from . import catalog
 
-    st = catalog.stats().get("tables", {})
+    st = {t: v for t, v in catalog.stats().get("tables", {}).items() if t not in tables.specs()}
     dates = [p["max"] for t in st.values() for p in t.get("partitions", {}).values() if p.get("max") and str(p["max"])[:4] <= str(datetime.now().year)]
     manifest = {"format": FORMAT, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "chunk_bytes": CHUNK_BYTES,
                 "rows": sum(t.get("rows", 0) for t in st.values()), "last_data_date": max(dates)[:10] if dates else None, "files": new}

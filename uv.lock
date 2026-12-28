@@ -341,6 +341,7 @@ version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },
+    { name = "certifi" },
     { name = "duckdb" },
     { name = "lxml" },
     { name = "openpyxl" },
@@ -367,6 +368,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "beautifulsoup4", specifier = ">=4.12" },
+    { name = "certifi", specifier = ">=2024.7.4" },
     { name = "duckdb", specifier = ">=1.0" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.130" },
     { name = "lxml", specifier = ">=5" },

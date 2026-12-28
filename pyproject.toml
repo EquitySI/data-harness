@@ -10,6 +10,7 @@ dependencies = [
   "duckdb>=1.0",
   "pyyaml>=6",
   "requests>=2.31",
+  "certifi>=2024.7.4",
   "yfinance>=0.2.40",
   "pandas>=2",
   "lxml>=5",

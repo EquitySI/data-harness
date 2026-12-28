@@ -38,12 +38,13 @@ READ_COMMANDS = frozenset({
 # `dth api` endpoints that start or stop a process: run in-process like `dth update`.
 API_ACTIONS = frozenset({"update_start", "update_cancel"})
 # Long-running, interactive or writing commands: always in-process (documented list; anything not in READ_COMMANDS behaves this way).
-BYPASS_COMMANDS = ("tui", "web", "update", "refresh", "restore", "snapshot", "install", "uninstall", "pdf-prep", "pdf-check", "ingest-staged", "daemon", "doctor", "status", "dates")
+BYPASS_COMMANDS = ("tui", "web", "update", "refresh", "restore", "snapshot", "install", "uninstall", "pdf-prep", "pdf-check", "ingest-staged", "daemon", "doctor", "status", "dates", "source")
 
 DEFAULT_IDLE_SECS = 1800
 SPAWN_BACKOFF_SECS = 30           # after starting a daemon, do not start another for this long (it may still be warming up, or may have failed)
 MAX_LINE = 8 * 1024 * 1024
 ENV_PREFIXES = (*names.PREFIXES, "LC_")
+KEY_PREFIX = "DTH_KEY_"            # the key of a source (`dth source`): no read command needs it, so it is not sent
 ENV_NAMES = ("PATH", "COLUMNS", "LINES", "NO_COLOR", "FORCE_COLOR", "TERM", "TZ", "LANG")
 
 
@@ -116,7 +117,7 @@ def _private_dir(path: Path, create: bool = False) -> bool:
 
 # ------------------------------------------------------------------------------------------------ client (standard library only)
 def _client_env() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k in ENV_NAMES or k.startswith(ENV_PREFIXES)}
+    return {k: v for k, v in os.environ.items() if k in ENV_NAMES or (k.startswith(ENV_PREFIXES) and not k.startswith(KEY_PREFIX))}
 
 
 def _talk(run: RunPaths, request: dict, timeout: float | None = None) -> dict | None:
@@ -283,6 +284,12 @@ def _data_fingerprint() -> tuple:
                         out.append((tbl.path, tbl.stat().st_mtime_ns, 0))
     except OSError:
         pass
+    for f in sorted((paths.DATA_DIR / ".sources").glob("*/source.parquet")):             # tables that were added with `dth source add`
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        out.append((str(f), st.st_mtime_ns, st.st_ino))
     return tuple(out)
 
 

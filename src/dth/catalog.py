@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import polars as pl
 
 from .paths import DATA_DIR, STATS_FILE
-from .schema import TableSpec, all_specs
+from .schema import TableSpec, all_specs, catalog_specs
 from .store import partition_files, partitions, spec_of
 
 
@@ -22,10 +22,15 @@ def stats() -> dict:
     return {}
 
 
-def build_stats() -> dict:
-    """Scan every table once and store rows / symbols / date ranges per partition in catalog/stats.json."""
+def build_stats(only: str | None = None) -> dict:
+    """Scan every table once, or `only` this one, and store rows / symbols / date ranges per partition in stats.json."""
+    known = stats() if only else {}
     out: dict = {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "tables": {}}
+    if known:
+        out = {**known, "tables": {t: v for t, v in known["tables"].items() if t != only}}
     for tid, s in all_specs().items():
+        if known and tid != only:
+            continue
         files = partition_files(tid)
         if not files:
             out["tables"][tid] = {"rows": 0, "partitions": {}}
@@ -138,13 +143,14 @@ def find(query: str, limit: int = 25) -> pl.DataFrame:
 
 def coverage_markdown() -> str:
     """Human-readable coverage report generated from stats.json (committed as docs/COVERAGE.md)."""
-    st = stats()
+    st = {**stats()}
+    st["tables"] = {t: v for t, v in st.get("tables", {}).items() if t in catalog_specs()}         # this page is in the repository: no added source of this lake
     L = [f"# Coverage (generated {st.get('generated_at', '?')} by `dth coverage --write`)", ""]
     tot_rows = sum(t["rows"] for t in st.get("tables", {}).values())
     L.append(f"{len(st.get('tables', {}))} tables, {tot_rows:,} rows.\n")
-    for dom in sorted({s.domain for s in all_specs().values()}):
+    for dom in sorted({s.domain for s in catalog_specs().values()}):
         L += [f"## {dom}", "", "| table | rows | partitions | symbols | from | to | MB |", "|---|---:|---|---:|---|---|---:|"]
-        for tid, s in sorted(all_specs().items()):
+        for tid, s in sorted(catalog_specs().items()):
             if s.domain != dom:
                 continue
             t = st.get("tables", {}).get(tid, {})

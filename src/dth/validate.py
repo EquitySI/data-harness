@@ -12,6 +12,7 @@ import polars as pl
 from .paths import DATA_DIR
 from .schema import all_specs
 from .store import create_views, partition_files, table_dir
+from .user_sources.tables import of_user
 
 MARKET_RE = re.compile(r"^[a-z][a-z0-9_]{1,24}$")
 # YAML 1.1 reads an unquoted `no` (Norway) as False; such values must never become partition names
@@ -45,7 +46,7 @@ def validate(tables: list[str] | None = None, *, freshness_days: int = 10) -> li
         if dom.is_dir() and not dom.name.startswith("."):
             for t in dom.glob("*"):
                 if t.is_dir() and f"{dom.name}/{t.name}" not in known_dirs:
-                    issues.append(Issue(f"{dom.name}/{t.name}", "ERROR", "uncatalogued", "directory has no catalog/tables/*.yaml spec"))
+                    issues.append(Issue(f"{dom.name}/{t.name}", "ERROR", "uncatalogued", "directory has no catalog/tables/*.yaml spec, and no readable description of an added source"))
     for tid in todo:
         s = specs[tid]
         files = partition_files(tid)
@@ -84,7 +85,7 @@ def validate(tables: list[str] | None = None, *, freshness_days: int = 10) -> li
                 issues.append(Issue(tid, "ERROR", "null_key", f"grain column '{c}' has {n - nn:,} nulls"))
         # --- 4. time column sanity
         tcol = s.time.get("column")
-        if tcol:
+        if tcol and not of_user(s):                      # an added source may hold older history or a forecast; its days were checked when it was loaded
             lo, hi = con.execute(f'SELECT min("{tcol}"), max("{tcol}") FROM {tid}').fetchone()
             lo_d = lo.date() if hasattr(lo, "date") else lo
             if lo_d is not None and lo_d < date(1900, 1, 2):
@@ -95,7 +96,7 @@ def validate(tables: list[str] | None = None, *, freshness_days: int = 10) -> li
             if hi_d and hi_d > date.today() + timedelta(days=2) and tcol in ("date", "available_at"):
                 issues.append(Issue(tid, "ERROR", "future_dated", f"{tcol} max {hi_d} is in the future"))
         # --- 5. symbol hygiene
-        if "symbol" in s.names:
+        if "symbol" in s.names and not of_user(s):       # there it is whatever the source calls a symbol
             bad = con.execute(f"SELECT count(*) FROM {tid} WHERE symbol IS NULL OR symbol = '' OR symbol <> trim(symbol)").fetchone()[0]
             if bad:
                 issues.append(Issue(tid, "ERROR", "symbol_hygiene", f"{bad:,} empty/untrimmed symbols"))

@@ -14,6 +14,8 @@
     dth update [DATASET|DOMAIN ...] [--domain G] [--only us,jp] [--full]   download the latest data with a progress bar (percent, ETA): everything, or some datasets / domain groups
     dth update --plan (--dry-run) | --list | --detach | --follow | --status | --cancel | --json      what would run | datasets | background | watch | state | stop | machine output
     dth refresh ...                  the same command (older name)
+    dth source find WORDS | look URL | add URL --table NAME | list | show NAME | remove NAME [--data]      add open data that dth does not have: a CSV, JSON, JSON lines, Parquet or XLSX
+                                    file or address becomes a table like the others; dth update NAME updates it
     dth dates [TABLE ...] [--market M] [--json]   up to which day each table and market is covered, when it was collected, and a version that grows when its data changes
     dth dates --rebuild              make that register again from the files of the lake (dth doctor says when it is needed)
     dth validate [TABLE...]          does the data match the catalog?
@@ -116,6 +118,15 @@ def _get(args) -> None:
         print(f"{df.height:,} rows -> {args.out}")
     else:
         _show(df, args.limit or 30)
+
+
+def _mark_source_text(args) -> None:
+    """Rows of an added source hold text that nobody has checked: say so beside them."""
+    from .user_sources import tables
+    from .user_sources.text import ROWS_NOTE
+
+    if tables.named_in(args.query if args.cmd == "sql" else args.table):
+        print(f"-- {ROWS_NOTE}", file=sys.stderr)
 
 
 def _save_validation(issues, partial: bool) -> None:
@@ -301,6 +312,36 @@ def run(argv: list[str] | None = None, prog: str | None = None) -> int:
         return 1
 
 
+def _source_arguments(sub) -> None:
+    """`dth source ...`; see user_sources/command.py."""
+    actions = sub.add_parser("source", help="find open data, look at an address, add it as a table that dth updates").add_subparsers(dest="action", required=True)
+    a = actions.add_parser("find", help="search open data catalogues and the tables dth has")
+    a.add_argument("words", nargs="+"); a.add_argument("--in", dest="where", metavar="A,B", help="only these: dth, worldbank, eurostat, canada"); a.add_argument("--limit", type=int, default=5)
+    a.add_argument("--json", action="store_true")
+    for name, text in (("look", "what is at this address: format, columns, types, dates, and the key and category dth proposes; stores nothing"), ("add", "store the description and load the rows")):
+        a = actions.add_parser(name, help=text)
+        a.add_argument("url", help="http or https; {start} and {end}, or {start:%%Y%%m%%d}, stand for the days an update asks for")
+        if name == "add":
+            a.add_argument("--table", required=True, metavar="NAME", help="the name of the new table: small letters, digits, _")
+        a.add_argument("--title"); a.add_argument("--category", choices=("prices", "macro", "fundamentals", "reference", "structure", "flows", "events", "text"))
+        a.add_argument("--key", metavar="A,B", help="the columns that name a row"); a.add_argument("--date", metavar="COLUMN", help="the column that says what day a row is about")
+        a.add_argument("--every", choices=("1d", "1w", "1m", "1q", "1y", "event"), help="how often the source has something new")
+        a.add_argument("--column", action="append", metavar="SOURCE=name[:type]", help="name a column, and set its type: str, f64, i64, bool, date, datetime (repeatable)")
+        a.add_argument("--drop", action="append", metavar="COLUMN", help="leave a column out (repeatable)")
+        a.add_argument("--date-format", action="append", metavar="COLUMN=FORMAT", help="%%d/%%m/%%Y and the like, or month, quarter, year (repeatable)")
+        a.add_argument("--decimal-comma", action="store_true", help="1,5 is one and a half"); a.add_argument("--start", metavar="YYYY-MM-DD", help="the first day, for an address with {start}")
+        a.add_argument("--format", choices=("csv", "json", "jsonl", "parquet", "xlsx")); a.add_argument("--member", help="the file in a ZIP"); a.add_argument("--sheet", help="the sheet of an XLSX")
+        a.add_argument("--records", metavar="PATH", help="where the rows are in a JSON, such as data.items"); a.add_argument("--skip-rows", type=int, metavar="N", help="rows above the header")
+        a.add_argument("--delimiter"); a.add_argument("--encoding"); a.add_argument("--licence"); a.add_argument("--trust", choices=("official", "institutional", "aggregator", "community"), default="community")
+        a.add_argument("--key-env", metavar="DTH_KEY_NAME", help="the environment variable that holds the key of the source; never the key itself")
+        a.add_argument("--key-header", metavar="NAME", help="send the key as this header"); a.add_argument("--key-param", metavar="NAME", help="send the key as this parameter of the address")
+        a.add_argument("--json", action="store_true")
+    a = actions.add_parser("list", help="the sources that were added"); a.add_argument("--json", action="store_true")
+    a = actions.add_parser("show", help="the description of one"); a.add_argument("table"); a.add_argument("--json", action="store_true")
+    a = actions.add_parser("remove", help="take a source out; its rows stay unless --data"); a.add_argument("table"); a.add_argument("--data", action="store_true", help="delete its rows too, after a question")
+    a.add_argument("--yes", action="store_true", help="do not ask"); a.add_argument("--json", action="store_true")
+
+
 def _run(argv: list[str] | None, prog: str | None) -> int:
     from . import __version__
 
@@ -364,6 +405,7 @@ def _run(argv: list[str] | None, prog: str | None) -> int:
     a = sub.add_parser("dates", help="up to which day each table and market is covered, and a version that grows when its data changes")
     a.add_argument("tables", nargs="*", metavar="TABLE"); a.add_argument("--market"); a.add_argument("--json", action="store_true", help="a JSON list, for programs")
     a.add_argument("--rebuild", action="store_true", help="first make the register again from the files of the lake")
+    _source_arguments(sub)
     for name, pos in (("update", "datasets"), ("refresh", "tables")):
         a = sub.add_parser(name, help="download the latest data: all, some datasets / domain groups, with progress")
         a.add_argument(pos, nargs="*", help="dataset (table or job name) or domain group; none = everything")
@@ -460,6 +502,12 @@ def _run(argv: list[str] | None, prog: str | None) -> int:
         from . import dates
 
         return dates.cli(args)
+    if args.cmd == "source":
+        from .user_sources import command
+
+        return command.run(args)
+    if args.cmd in ("get", "sample", "sql"):
+        _mark_source_text(args)
     if args.cmd in ("list", "describe", "find", "sample", "sql", "stats", "coverage"):
         from . import catalog, store
     if args.cmd == "agents":

@@ -34,6 +34,12 @@ def default_home() -> Path:
     return Path.home() / ".lazyquant" / "dth"
 
 
+def plugin_folder() -> Path:
+    """The plugin that `dth install` hands to Claude Code, Codex and omp: the manifests and the skill, not the repository around them. They keep this
+    path, so it does not follow DTH_HOME."""
+    return Path.home() / ".lazyquant" / "dth-plugin"
+
+
 def find_home() -> Path:
     chosen = env.get("HOME").strip()                 # point a container or a wheel install at a mounted data lake
     if chosen:
@@ -55,5 +61,5 @@ TABLES_DIR = CATALOG_DIR / "tables"
 COLUMNS_FILE = CATALOG_DIR / "columns.yaml"
 NORMALIZATION_FILE = CATALOG_DIR / "normalization.yaml"
 IS_CHECKOUT = (ROOT / "skills" / "dth" / "SKILL.md").is_file()
-PLUGIN_ROOT = ROOT if IS_CHECKOUT else PACKAGE / "_plugin"     # what an agent harness installs: the plugin manifests and skills/
+PLUGIN_ROOT = ROOT if IS_CHECKOUT else PACKAGE / "_plugin"     # where the plugin manifests and skills/ are; see plugin_folder
 SKILLS_DIR = PLUGIN_ROOT / "skills"

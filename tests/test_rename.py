@@ -94,6 +94,8 @@ def harnesses(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}/usr/bin{os.pathsep}/bin")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("HARNESS_STATE", str(state))
+    for variable in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CODEX_HOME"):
+        monkeypatch.delenv(variable, raising=False)
     monkeypatch.setattr(skills, "generate", lambda: [])                          # never rewrite the repository's files from a test
     return home, state
 
@@ -175,14 +177,22 @@ def test_ren3_install_replaces_the_old_skill_and_plugin(harnesses, capsys):
     assert {k: v[1] for k, v in after.items()} == {k: v[1] for k, v in before.items()}
 
 
-def test_ren3_a_failed_install_leaves_the_old_skill_working(harnesses, monkeypatch):
+def test_ren3_a_failed_install_leaves_a_working_skill(harnesses, monkeypatch, capsys):
+    """Issue 28: the old names go first. When the new plugin does not come, the skill is a plain copy, and the message has the command."""
     home, state = harnesses
     old_install(home, state)
-    before = tree(home) | tree(state)
+    before = tree(state)
     monkeypatch.setenv("HARNESS_BROKEN", "1")
     assert install.install(["claude", "codex"]) == 1
-    after = tree(home) | tree(state)
-    assert {k: v[1] for k, v in after.items()} == {k: v[1] for k, v in before.items()}
+    assert {k: v[1] for k, v in tree(state).items()} == {k: v[1] for k, v in before.items()}
+    for base in (home / ".claude" / "skills", home / ".agents" / "skills"):
+        assert sorted(p.name for p in base.iterdir()) == ["data-harness-notes", "dh-mine", "dth"] and (base / "dth" / "SKILL.md").is_file()
+    said = capsys.readouterr().out
+    assert "claude plugin install dth@dth-skills" in said and "codex plugin add dth@dth-skills" in said
+    monkeypatch.delenv("HARNESS_BROKEN")
+    assert install.install(["claude", "codex"]) == 0                             # the plugin is there now: its stand-in goes
+    for base in (home / ".claude" / "skills", home / ".agents" / "skills"):
+        assert sorted(p.name for p in base.iterdir()) == ["data-harness-notes", "dh-mine"]
 
 
 def test_ren3_copied_skills_are_replaced_and_a_second_run_writes_nothing(tmp_path, monkeypatch, capsys):

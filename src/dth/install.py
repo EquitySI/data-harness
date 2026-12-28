@@ -6,10 +6,12 @@
 
 There is ONE skill, `dth` (skills/dth/: SKILL.md + references/ + scripts/). Claude Code, Codex and oh-my-pi get it through a namespaced plugin
 (`/dth:dth`, Codex `$dth:dth`, omp `/skill:dth`); an already-installed plugin is refreshed. Every other harness gets the directory copied as `dth`.
+A harness copies the folder that a plugin names, so the plugin is a folder of its own, `paths.plugin_folder()`, written from the manifests and skills/.
 
-Earlier versions were called data-harness (command `dh`, plugin `dh@dh-skills`, directories marked `.dh-install`). `dth install` puts the new
-skill in place first and then removes the old one, so that an agent sees one skill. What it may remove is decided in one place, `owner()`: a directory
-whose marker file this tool wrote, and the plugin and marketplace of the old name. Everything else stays.
+Earlier versions were called data-harness (command `dh`, plugin `dh@dh-skills`, directories marked `.dh-install`). Their plugin and marketplace go
+before the new ones come: both can name the same folder, and then a harness refuses the new one or serves the wrong one. When the new plugin fails, the
+skill is placed as a plain copy, so that an agent is never without one. What dth may remove: a directory whose marker file it wrote (`owner()`), the
+plugin and marketplace of the old name, and a marketplace `dth-skills` that names a folder of this computer. Everything else stays.
 Standard library only.
 """
 
@@ -18,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -25,7 +28,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from .paths import HOME, PLUGIN_ROOT, ROOT, SKILLS_DIR, holds_lake, old_home
+from .paths import HOME, PLUGIN_ROOT, ROOT, SKILLS_DIR, holds_lake, old_home, plugin_folder
 
 SKILLS = SKILLS_DIR
 PLUGIN = "dth"
@@ -35,6 +38,7 @@ ROUTER = "dth"   # the one skill: entry point that routes to every reference
 OLD_PLUGIN = "dh"                  # what earlier versions installed (project name data-harness)
 OLD_MARKETPLACE = "dh-skills"
 OLD_MARKER = ".dh-install"
+MANIFESTS = (".claude-plugin", ".codex-plugin", ".agents/plugins", ".omp-plugin")      # with skills/ all that a plugin holds
 IGNORED = shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache", ".git")
 
 
@@ -165,7 +169,26 @@ def _tree(folder: Path) -> dict[str, bytes]:
     return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file() and "__pycache__" not in p.parts}
 
 
-def install_skills(agent: Agent, scope: str, project_dir: Path, names: list[str], dry: bool) -> int:
+def _put(new: Path, dest: Path) -> bool:
+    """Give a complete new folder its name. -> False: the one that is there is the same, and stays."""
+    if dest.exists():
+        if _tree(new) == _tree(dest):
+            return False
+        dest.replace(new.parent / "replaced")                             # the caller deletes the folder around `new`
+    new.replace(dest)
+    return True
+
+
+def _stands_in(entry: Path) -> str:
+    """The harness whose failed plugin this copy of the skill replaces, "" for any other copy."""
+    try:
+        return str(json.loads((entry / MARKER).read_text(encoding="utf-8")).get("instead_of", ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def install_skills(agent: Agent, scope: str, project_dir: Path, names: list[str], dry: bool, *, instead_of: str = "") -> int:
+    """`instead_of`: the plugin of this harness could not be installed. The copy goes again when it can."""
     base = target_dir(agent, scope, project_dir)
     count = 0
     for name in names:
@@ -184,14 +207,10 @@ def install_skills(agent: Agent, scope: str, project_dir: Path, names: list[str]
             new = work / name
             shutil.copytree(SKILLS / name, new, ignore=IGNORED)
             rewrite(new, name)
-            (new / MARKER).write_text(json.dumps({"source": str(PLUGIN_ROOT), "skill": name}) + "\n", encoding="utf-8")
-            if there and _tree(new) == _tree(dest):
-                print(f"  {dest.name} is up to date")
-                continue
-            if there:
-                _rm(dest)
-            new.replace(dest)
-            print(f"  install {dest.name}")
+            wanted = there and not _stands_in(dest)                       # somebody asked for this copy before: it stays when the plugin works again
+            mark = {"source": str(PLUGIN_ROOT), "skill": name} | ({"instead_of": instead_of} if instead_of and not wanted else {})
+            (new / MARKER).write_text(json.dumps(mark) + "\n", encoding="utf-8")
+            print(f"  install {dest.name}" if _put(new, dest) else f"  {dest.name} is up to date")
         finally:
             shutil.rmtree(work, ignore_errors=True)
     return count
@@ -227,10 +246,11 @@ def _shared(agent: Agent, scope: str, project_dir: Path) -> bool:
 
 def prune_stale(agent: Agent, scope: str, project_dir: Path, dry: bool, *, has_plugin: bool = False) -> int:
     """Remove the skill directories this tool installed that are not the current skill under its own name: the old name, the 19 dh-<skill> directories.
-    With the plugin in place a copy of the current skill is a second one too, unless other harnesses read that directory."""
+    With the plugin in place a copy of the current skill is a second one too, unless other harnesses read that directory. The copy that stood in for the
+    plugin goes from there as well."""
     current = set(skill_names())
     second = has_plugin and not _shared(agent, scope, project_dir)
-    return _remove_owned(agent, scope, project_dir, dry, lambda entry, marker, skill: second or marker != MARKER or skill not in current or entry.name != skill,
+    return _remove_owned(agent, scope, project_dir, dry, lambda entry, marker, skill: second or marker != MARKER or skill not in current or entry.name != skill or (has_plugin and _stands_in(entry) == agent.plugin),
                          " (a second copy, or one of an older version)")
 
 
@@ -240,81 +260,234 @@ def uninstall_skills(agent: Agent, scope: str, project_dir: Path, dry: bool) -> 
 
 # ------------------------------------------------------------------------------------------------ plugin install (Claude Code, Codex, omp)
 ALREADY = re.compile(r"already\s+(exists?|installed|added|registered|configured|enabled|present|up[ -]to[ -]date)|is already|no changes", re.I)
+ELSEWHERE = re.compile(r"different source", re.I)                          # Codex: "already added from a different source", which is no success
+ABSENT = re.compile(r"not (found|configured|installed)|no such|does not exist", re.I)
 
 
-def run(cmd: list[str], dry: bool, tolerate_existing: bool = False) -> int:
-    """Run one harness command. `tolerate_existing`: "already registered / installed" is success (re-running `dth install` must exit 0)."""
-    print("  $ " + " ".join(cmd))
+def call(cmd: list[str], dry: bool, tolerate_existing: bool = False) -> tuple[int, str]:
+    """Run one harness command. -> (exit code, what it said). `tolerate_existing`: "already registered / installed" is success (re-running `dth install` must exit 0)."""
+    print("  $ " + shlex.join(cmd))
     if dry:
-        return 0
+        return 0, ""
     try:
         result = subprocess.run(cmd, capture_output=True, text=True)
     except OSError as e:
         print(f"    {e}")
-        return 1
+        return 1, str(e)
     text = (result.stdout + result.stderr).strip()
     for line in text.splitlines()[-3:]:
         print("    " + line)
-    if result.returncode and tolerate_existing and ALREADY.search(text):
+    if result.returncode and tolerate_existing and ALREADY.search(text) and not ELSEWHERE.search(text):
         print("    (already there: nothing to do)")
-        return 0
-    return result.returncode
+        return 0, text
+    return result.returncode, text
 
 
-def listing(agent: Agent, *args: str) -> str:
-    """Output of `<harness> plugin <args>` (read-only), "" when it cannot be read."""
+def run(cmd: list[str], dry: bool, tolerate_existing: bool = False) -> int:
+    return call(cmd, dry, tolerate_existing)[0]
+
+
+def listing(agent: Agent, *args: str) -> str | None:
+    """Output of `<harness> plugin <args>` (read-only), as JSON where the harness has that. None = it could not be read, which is not "nothing is there"."""
+    for form in (("--json",), ()) if agent.plugin in ("claude", "codex") else ((),):      # () for a version that does not know --json
+        try:
+            out = subprocess.run([agent.plugin, "plugin", *args, *form], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if out.returncode == 0:
+            return out.stdout
+    return None
+
+
+@dataclass(frozen=True)
+class Found:
+    """What is known of a plugin or a marketplace in one harness."""
+    there: bool | None             # None: the harness could not list, and its config file does not name it
+    at: Path | None = None         # the folder: where a marketplace reads from, where a plugin is installed
+    remote: bool = False           # a marketplace that is no folder of this computer: somebody added it by hand
+
+
+def codex_home() -> Path:
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+
+
+def plugins_home(agent: Agent) -> Path:
+    """Where Claude Code or Codex keeps its plugins and their cache."""
+    if agent.plugin == "codex":
+        return codex_home() / "plugins"
+    return Path(os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR") or Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "plugins")
+
+
+def _codex_config(name: str) -> Found | None:
+    """What Codex keeps under this name. Its lists take the name from the folder of the marketplace, so a name that changed there is in config.toml only."""
+    import tomllib
+
     try:
-        out = subprocess.run([agent.plugin, "plugin", *args], capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return out.stdout + out.stderr
+        data = tomllib.loads((codex_home() / "config.toml").read_text(encoding="utf-8"))
+        entry = data.get("plugins" if "@" in name else "marketplaces", {}).get(name)
+        if entry is None:
+            return None
+        local = entry.get("source_type") == "local"
+        return Found(True, Path(entry["source"]) if local else None, remote="@" not in name and not local)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
-def registered(text: str, name: str) -> bool:
-    return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text) is not None
+def look(agent: Agent, scope: str, name: str) -> Found:
+    """Is this plugin (`dth@dth-skills`) or marketplace (`dth-skills`) in the harness, and where?"""
+    if agent.plugin == "codex" and (kept := _codex_config(name)):
+        return kept
+    text = listing(agent, *(("list",) if "@" in name else ("marketplace", "list")))
+    if text is None:
+        return Found(None)
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return _in_text(text, name)
+    if isinstance(data, dict):
+        data = data.get("installed", data.get("marketplaces"))
+    if not isinstance(data, list):
+        return Found(None)
+    for e in data:
+        if isinstance(e, dict) and name in (e.get("id"), e.get("pluginId"), e.get("name")) and e.get("scope", scope) == scope:
+            source = e.get("marketplaceSource") or {"sourceType": e.get("source"), "source": e.get("path")}
+            at = e.get("installPath") if "@" in name else source["source"] if source["sourceType"] in ("directory", "local") else None
+            return Found(True, Path(at) if at else None, remote="@" not in name and not at)
+    return Found(False)
+
+
+def _in_text(text: str, name: str) -> Found:
+    for line in text.splitlines():
+        if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", line) and "not installed" not in line:
+            at = re.search(r"\s(/.*\S)\s*$", line)                       # omp ends the line of a marketplace with its folder
+            return Found(True, Path(at[1]) if at else None)
+    return Found(False)
+
+
+def place_plugin(dry: bool) -> bool:
+    """Write the folder that a harness installs the plugin from. -> is it there?"""
+    dest = plugin_folder()
+    if (dest.exists() or dest.is_symlink()) and owner(dest) is None:
+        print(f"  {dest}: exists and was not made by dth, so the plugin has no place. Give it another name, then run: dth install --no-data")
+        return False
+    if dry:
+        print(f"  would write the plugin to {dest}")
+        return True
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        work = Path(tempfile.mkdtemp(prefix=".dth-new-", dir=dest.parent))
+        try:
+            new = work / dest.name
+            for part in MANIFESTS:
+                shutil.copytree(PLUGIN_ROOT / part, new / part, ignore=IGNORED)
+            shutil.copytree(SKILLS, new / "skills", ignore=IGNORED)
+            (new / MARKER).write_text(json.dumps({"skill": PLUGIN}) + "\n", encoding="utf-8")
+            print(f"  the plugin in {dest} is " + ("written" if _put(new, dest) else "up to date"))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    except OSError as e:
+        print(f"  could not write the plugin to {dest}: {e}. To try again: dth install --no-data")
+        return False
+    return True
 
 
 def install_plugin(agent: Agent, scope: str, dry: bool) -> int:
-    """Marketplace + plugin, idempotent: a marketplace or plugin that is already there is not added again (0), a failure of anything else is 1.
+    """The plugin of the old name out, marketplace and plugin of the new one in. -> 0, or 1 when the harness has no working plugin afterwards.
 
-    An already-installed plugin is REFRESHED (`refresh_commands`), so a harness that cached an older version (the 19 skills) serves the one
-    `dth` skill after `dth install`. A refresh that fails is reported with the command to run by hand; the plugin stays installed (0).
+    Running it again is safe: what is there is not added again, an installed plugin is REFRESHED (`refresh_commands`). A refresh that fails is reported
+    with the command to run by hand; the plugin stays installed (0).
     """
+    folder, key = plugin_folder(), f"{PLUGIN}@{MARKETPLACE}"
+    placed = place_plugin(dry)
+    old_gone = remove_old_plugin(agent, scope, dry)
+    if not placed:
+        return 1
     add, enable = plugin_commands(agent, scope, "install")
-    failed = 0
-    if registered(listing(agent, "marketplace", "list"), MARKETPLACE):
-        print(f"  marketplace {MARKETPLACE} already registered")
+    failed = False
+    market = look(agent, scope, MARKETPLACE)
+    if market.there and (market.remote or market.at in (None, folder)):
+        print(f"  marketplace {MARKETPLACE} already registered" + (" from an address that somebody chose: it stays as it is" if market.remote else ""))
     else:
+        if market.there and agent.plugin != "claude":                     # it names another folder. Claude Code moves it, the others refuse
+            run(plugin_commands(agent, scope, "uninstall")[1], dry)
         failed |= bool(run(add, dry, tolerate_existing=True))
-    if agent.plugin != "omp" and registered(listing(agent, "list"), f"{PLUGIN}@{MARKETPLACE}"):   # omp's `install --force` refreshes in place
-        print(f"  plugin {PLUGIN}@{MARKETPLACE} already installed: refreshing it")
-        for cmd in refresh_commands(agent, scope):
-            if run(cmd, dry, tolerate_existing=True):
-                print(f"  WARNING: could not refresh the plugin; it may still serve an older version until you run: {' '.join(cmd)}")
-    else:
-        failed |= bool(run(enable, dry, tolerate_existing=True))
-    return failed
+    said, there = "", agent.plugin != "omp" and look(agent, scope, key).there      # omp's `install --force` refreshes in place
+    if not there:
+        code, said = call(enable, dry, tolerate_existing=True)
+        failed |= bool(code)
+    if there or (there is None and not failed):                            # None: it can have been there before, in an older version
+        print(f"  plugin {key} already installed: refreshing it" if there else f"  refreshing the plugin {key}, which can have been there before")
+        for cmd in refresh_commands(agent, scope, local=not market.remote):
+            code, said = call(cmd, dry, tolerate_existing=True)
+            if code:
+                print(f"  WARNING: could not refresh the plugin; it may still serve an older version until you run: {shlex.join(cmd)}")
+    if dry:
+        return int(failed)
+    now = _installed_at(agent, scope, said)
+    if now.at and not now.at.is_dir():                                     # cut off, or deleted since: once more puts it there
+        now = _installed_at(agent, scope, call(enable, dry, tolerate_existing=True)[1])
+        if now.at and not now.at.is_dir():
+            print(f"  the folder that {agent.label} names for the plugin is not there: {now.at}")
+            failed = True
+    if now.there is False:
+        print(f"  {agent.label} does not list the plugin {key}")
+        failed = True
+    if failed:
+        print(f"  the plugin could not be installed. To try again by hand: {shlex.join(add)} && {shlex.join(enable)}")
+    name_old_copies(agent, now.at, old_gone)
+    return int(failed)
 
 
-def remove_old_plugin(agent: Agent, scope: str, dry: bool) -> int:
-    """Remove the plugin and the marketplace of the old name, when the harness lists them. -> how many of the two were there."""
-    found = 0
-    for what, listed, name in ((0, listing(agent, "list"), f"{OLD_PLUGIN}@{OLD_MARKETPLACE}"), (1, listing(agent, "marketplace", "list"), OLD_MARKETPLACE)):
-        if registered(listed, name):
-            found += 1
-            cmd = plugin_commands(agent, scope, "uninstall", OLD_PLUGIN, OLD_MARKETPLACE)[what]
-            if run(cmd, dry):
-                print(f"  WARNING: the old {name} is still there; remove it with: {' '.join(cmd)}")
-    return found
+def _installed_at(agent: Agent, scope: str, said: str) -> Found:
+    """The installed plugin, with the folder that the harness names: Codex says it when it installs, Claude Code in its list."""
+    found = look(agent, scope, f"{PLUGIN}@{MARKETPLACE}")
+    at = re.search(r"Installed plugin root: (.*\S)", said)
+    return Found(found.there, Path(at[1])) if at else found
 
 
-def refresh_commands(agent: Agent, scope: str) -> list[list[str]]:
-    """Commands that make an installed `dth@dth-skills` re-read this repository (marketplace first, then the plugin)."""
+def remove_old_plugin(agent: Agent, scope: str, dry: bool) -> bool:
+    """Remove the plugin and the marketplace of the old name. A harness that cannot list them is asked to remove them by name. -> are they gone?"""
+    gone = True
+    for name, cmd in zip((f"{OLD_PLUGIN}@{OLD_MARKETPLACE}", OLD_MARKETPLACE), plugin_commands(agent, scope, "uninstall", OLD_PLUGIN, OLD_MARKETPLACE)):
+        there = look(agent, scope, name).there
+        if there is False:
+            continue
+        if there is None:
+            print(f"  {agent.label} could not list what it has, so the old {name} is removed by its name:")
+        code, said = call(cmd, dry)
+        if code and there is None and ABSENT.search(said):
+            print(f"    (the old {name} was not there)")
+        elif code:
+            print(f"  WARNING: the old {name} is still there; remove it with: {shlex.join(cmd)}")
+            gone = False
+    return gone
+
+
+def name_old_copies(agent: Agent, current: Path | None, old_gone: bool) -> None:
+    """Say which copies of earlier versions are left in the plugin cache of the harness, and how large they are. They belong to the harness: dth deletes none."""
+    if agent.plugin not in ("claude", "codex"):
+        return
+    cache = plugins_home(agent) / "cache"
+    copies = list((cache / OLD_MARKETPLACE / OLD_PLUGIN).glob("*")) if old_gone else []
+    if current:
+        copies += [p for p in (cache / MARKETPLACE / PLUGIN).glob("*") if p.resolve() != current.resolve()]
+    for copy in sorted(p for p in copies if p.is_dir() and not p.is_symlink()):
+        try:
+            size = sum(f.lstat().st_size for f in copy.rglob("*") if not f.is_dir())
+        except OSError:                                                    # the harness is deleting it just now
+            continue
+        if size:
+            print(f"  an old copy is left in the cache of {agent.label}, {size / 1e6:,.1f} MB, which nothing uses any more: {copy}")
+
+
+def refresh_commands(agent: Agent, scope: str, *, local: bool = False) -> list[list[str]]:
+    """Commands that make an installed `dth@dth-skills` read its source again (marketplace first, then the plugin). `local`: the marketplace is a folder."""
     key, sc = f"{PLUGIN}@{MARKETPLACE}", "user" if scope == "user" else "project"
     if agent.plugin == "claude":
         return [["claude", "plugin", "marketplace", "update", MARKETPLACE], ["claude", "plugin", "update", key, "--scope", sc]]
     if agent.plugin == "codex":
-        return [["codex", "plugin", "marketplace", "upgrade", MARKETPLACE], ["codex", "plugin", "add", key]]
+        upgrade = [] if local else [["codex", "plugin", "marketplace", "upgrade", MARKETPLACE]]      # Codex upgrades Git marketplaces only
+        return [*upgrade, ["codex", "plugin", "add", key]]
     return []
 
 
@@ -323,14 +496,14 @@ def plugin_commands(agent: Agent, scope: str, action: str, plugin: str = PLUGIN,
     sc = "user" if scope == "user" else "project"
     if tool == "claude":
         if action == "install":
-            return [["claude", "plugin", "marketplace", "add", str(PLUGIN_ROOT)], ["claude", "plugin", "install", key, "--scope", sc]]
+            return [["claude", "plugin", "marketplace", "add", str(plugin_folder())], ["claude", "plugin", "install", key, "--scope", sc]]
         return [["claude", "plugin", "uninstall", key, "--scope", sc], ["claude", "plugin", "marketplace", "remove", marketplace]]
     if tool == "omp":
         if action == "install":
-            return [["omp", "plugin", "marketplace", "add", str(PLUGIN_ROOT)], ["omp", "plugin", "install", "--force", "--scope", sc, key]]
+            return [["omp", "plugin", "marketplace", "add", str(plugin_folder())], ["omp", "plugin", "install", "--force", "--scope", sc, key]]
         return [["omp", "plugin", "uninstall", "--scope", sc, key], ["omp", "plugin", "marketplace", "remove", marketplace]]
     if action == "install":  # codex
-        return [["codex", "plugin", "marketplace", "add", str(PLUGIN_ROOT)], ["codex", "plugin", "add", key]]
+        return [["codex", "plugin", "marketplace", "add", str(plugin_folder())], ["codex", "plugin", "add", key]]
     return [["codex", "plugin", "remove", key], ["codex", "plugin", "marketplace", "remove", marketplace]]
 
 
@@ -363,13 +536,12 @@ def install(agent_args=None, *, all_=False, detect=False, scope="user", project_
         if plugin and agent.plugin and shutil.which(agent.plugin):
             failed = install_plugin(agent, scope, dry)
             code |= failed
-            gone = 0
-            if not failed:                        # the new skill is there: now the old name can go (a failed install leaves the old one working)
-                remove_old_plugin(agent, scope, dry)
-                gone = 0 if target in done else prune_stale(agent, scope, pdir, dry, has_plugin=True)
+            copied = install_skills(agent, scope, pdir, names, dry, instead_of=agent.plugin) if failed else 0
+            gone = 0 if target in done else prune_stale(agent, scope, pdir, dry, has_plugin=not failed)
             done.add(target)
             hint = {"claude": "/dth:dth", "codex": "$dth:dth", "omp": "/skill:dth"}[agent.plugin]
-            print(f"  -> {'NOT installed (see above)' if failed else 'enabled as ' + hint}" + (f"; {gone} stale skill dir(s) removed" if gone else ""))
+            here = f"plugin NOT installed (see above); {f'the skill is a plain copy in {target}, start with `{ROUTER}`' if copied else 'there is no copy of the skill either'}"
+            print(f"  -> {here if failed else 'enabled as ' + hint}" + (f"; {gone} stale skill dir(s) removed" if gone else ""))
             continue
         if target in done:
             print(f"  {target} already handled by another selected harness")
@@ -398,6 +570,32 @@ def uninstall_everywhere(scope="user", project_dir=".", plugin=True, dry=False) 
         n = uninstall_skills(agent, scope, pdir, dry)
         if n:
             print(f"  {key}: removed {n} skill dir(s) from {target}")
+    if plugin:
+        remove_plugin_folder(dry)
+
+
+def remove_plugin_folder(dry: bool) -> None:
+    """Remove the folder that the harnesses installed the plugin from, unless one of them still reads it: Codex lists no plugin at all when a folder is missing."""
+    folder = plugin_folder()
+    if owner(folder) is None:
+        return
+    users = [a.label for a in AGENTS.values() if a.plugin and _names(a, folder)]
+    if users:
+        print(f"  {folder} stays: {', '.join(users)} still names it")
+        return
+    print(f"  {'would remove' if dry else 'remove'} {folder}")
+    if not dry:
+        _rm(folder)
+
+
+def _names(agent: Agent, folder: Path) -> bool:
+    if agent.plugin == "omp":
+        return shutil.which("omp") is not None and str(folder) in (listing(agent, "marketplace", "list") or "")
+    try:
+        text = (codex_home() / "config.toml" if agent.plugin == "codex" else plugins_home(agent) / "known_marketplaces.json").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return str(folder) in text or json.dumps(str(folder)) in text
 
 
 def status() -> None:
@@ -413,6 +611,5 @@ def status() -> None:
         owned = [e.name for b in _bases(agent, "user", Path.cwd()) if b.is_dir() for e in b.iterdir() if owner(e)]
         plug = ""
         if agent.plugin and shutil.which(agent.plugin):
-            out = subprocess.run([agent.plugin, "plugin", "list"], capture_output=True, text=True)
-            plug = "  plugin: " + ("installed" if f"{PLUGIN}@{MARKETPLACE}" in out.stdout + out.stderr else "not installed")
+            plug = "  plugin: " + {True: "installed", False: "not installed", None: f"unknown ({agent.plugin} plugin list fails)"}[look(agent, "user", f"{PLUGIN}@{MARKETPLACE}").there]
         print(f"{key:15} {len(owned):2} skill dir(s) in {base}{plug}")

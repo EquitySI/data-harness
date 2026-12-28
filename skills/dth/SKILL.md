@@ -118,7 +118,7 @@ dth get TABLE --market jp --where "close>=100" --sort=-date --limit 50   # filte
 dth api overview                  # the same as JSON (what the dashboard reads)
 dth daemon status                 # read commands run in a warm local daemon: ~0.05-0.1 s instead of 0.6-2.5 s; DTH_NO_DAEMON=1 = in-process (docs/CLI_AND_DAEMON.md)
 dth tui                           # terminal UI = the web dashboard: datasets, filter / statistics / schema / SQL per dataset, update (keys 1-2, Enter opens a dataset, u updates)
-dth web                           # the Next.js dashboard and its API on $DTH_HOST:$DTH_PORT, default 0.0.0.0:9876 (node >= 22)
+dth web                           # the Next.js dashboard and its API on $DTH_HOST:$DTH_PORT, default 127.0.0.1:9876, this computer only (node >= 22)
 ```
 The dashboard (Next.js, in `web/`) is at http://localhost:9876 by default (set `DTH_PORT` / `DTH_HOST` to change where it listens); `make up` runs it in Docker (`make up-traefik` behind Traefik at http://dth.equitysi.local; `DTH_TRAEFIK_HOST=dth.example.local make up-traefik` changes the host).
 It is a client of the CLI/API only; it never reads the Parquet files itself and never writes.

@@ -1,11 +1,13 @@
 """`dth install` is idempotent: running it again exits 0, also when the Claude marketplace is already registered."""
 import json
 import os
+import shutil
 import stat
 import textwrap
 
 import pytest
 
+import fake_agents
 from dth import cli, install, skills
 
 FAKE_CLAUDE = textwrap.dedent("""\
@@ -13,8 +15,8 @@ FAKE_CLAUDE = textwrap.dedent("""\
     # a stand-in for the `claude` CLI: remembers what was registered in $FAKE_STATE, complains like the real one when asked twice
     echo "$@" >> "$FAKE_STATE/calls"
     case "$*" in
-      "plugin marketplace list") [ -f "$FAKE_STATE/market" ] && echo "  > dth-skills"; exit 0 ;;
-      "plugin list") [ -f "$FAKE_STATE/plugin" ] && echo "  > dth@dth-skills"; exit 0 ;;
+      "plugin marketplace list"*) [ -f "$FAKE_STATE/market" ] && echo "  > dth-skills"; exit 0 ;;
+      "plugin list"*) [ -f "$FAKE_STATE/plugin" ] && echo "  > dth@dth-skills"; exit 0 ;;
       "plugin marketplace add"*)
         if [ -n "$FAKE_BROKEN" ]; then echo "network down" >&2; exit 1; fi
         if [ -f "$FAKE_STATE/market" ]; then echo "Marketplace 'dth-skills' already exists" >&2; exit 1; fi
@@ -46,8 +48,8 @@ def fake_claude(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_STATE", str(state))
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("FAKE_BROKEN", raising=False)
-    monkeypatch.delenv("FAKE_REFRESH_BROKEN", raising=False)
+    for variable in ("FAKE_BROKEN", "FAKE_REFRESH_BROKEN", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR"):
+        monkeypatch.delenv(variable, raising=False)
     monkeypatch.setattr(skills, "generate", lambda: [])        # never rewrite the repository's generated files from a test
     return state
 
@@ -68,7 +70,7 @@ def test_second_install_exits_zero_and_registers_nothing_twice(fake_claude, caps
 def test_already_registered_marketplace_is_success_even_when_the_listing_is_unreadable(fake_claude, monkeypatch, capsys):
     (fake_claude / "market").touch()
     (fake_claude / "plugin").touch()
-    monkeypatch.setattr(install, "listing", lambda agent, *a: "")      # the harness cannot list: rely on the error message of `add` / `install`
+    monkeypatch.setattr(install, "listing", lambda agent, *a: None)      # the harness cannot list: rely on the error message of `add` / `install`
     assert install.install(["claude"], project_dir=str(fake_claude)) == 0
     out = capsys.readouterr().out
     assert out.count("already there") == 2
@@ -189,6 +191,7 @@ def test_failed_refresh_warns_but_keeps_the_installed_plugin(fake_claude, monkey
 def test_refresh_commands_per_harness():
     assert install.refresh_commands(install.AGENTS["claude"], "project")[1] == ["claude", "plugin", "update", "dth@dth-skills", "--scope", "project"]
     assert install.refresh_commands(install.AGENTS["codex"], "user")[0] == ["codex", "plugin", "marketplace", "upgrade", "dth-skills"]
+    assert install.refresh_commands(install.AGENTS["codex"], "user", local=True) == [["codex", "plugin", "add", "dth@dth-skills"]]
     assert install.refresh_commands(install.AGENTS["omp"], "user") == []          # omp reinstalls with --force every time
 
 
@@ -227,3 +230,93 @@ def test_an_unknown_name_stays_an_error(no_harness, capsys):
     with pytest.raises(SystemExit) as e:
         cli.run(["install", "--agent", "claud", "--no-data"])
     assert "unknown agent(s): claud" in str(e.value) and list(no_harness.iterdir()) == []
+
+
+# ------------------------------------------------------------------------------------------- an upgrade in Claude Code and Codex (issue 28)
+KEY, OLD_KEY = "dth@dth-skills", "dh@dh-skills"
+
+
+@pytest.fixture(params=["claude", "codex"])
+def upgrade(request, tmp_path, monkeypatch):
+    """A home where the version before DTH-01 installed its plugin from the folder that now holds this version. -> (name, agent, repository)"""
+    name, home = request.param, tmp_path / "home"
+    home.mkdir()
+    agent, repo = fake_agents.KINDS[name](home), fake_agents.write_repo(tmp_path / "repo", "dh", "dh-skills", "0.3.0")
+    monkeypatch.setenv("HOME", str(home))
+    for variable in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CODEX_HOME"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setattr(skills, "generate", lambda: [])
+    monkeypatch.setattr(install, "PLUGIN_ROOT", repo)
+    monkeypatch.setattr(install, "SKILLS", repo / "skills")
+    monkeypatch.setattr(install.shutil, "which", lambda command: f"/bin/{command}" if command == name else None)
+    monkeypatch.setattr(install.subprocess, "run", fake_agents.fake_run({name: agent}))
+    agent.marketplace_add(str(repo))
+    getattr(agent, "install" if name == "claude" else "add")(OLD_KEY)
+    assert set(agent.have) == {OLD_KEY}
+    fake_agents.write_repo(repo)                                            # git pull
+    return name, agent, repo
+
+
+def _copies(agent):
+    return sorted(p for p in (agent.root / "plugins" / "cache").glob("*/*/*") if p.is_dir())
+
+
+def test_an_upgrade_gives_a_small_plugin(upgrade, capsys):
+    name, agent, repo = upgrade
+    assert install.install([name]) == 0
+    new = [p for p in _copies(agent) if p.parent.name == "dth"]
+    assert len(new) == 1 and (new[0] / "skills" / "dth" / "SKILL.md").is_file()
+    assert not (new[0] / "snapshot").exists() and not (new[0] / ".agents" / "skills").exists(), "the plugin is a copy of the whole repository"
+
+
+def test_an_upgrade_in_the_same_folder_leaves_one_plugin(upgrade, capsys):
+    name, agent, repo = upgrade
+    assert install.install([name]) == 0, capsys.readouterr().out
+    assert set(agent.have) == {KEY} and set(agent.known) == {"dth-skills"}
+
+
+def test_a_list_that_fails_is_unknown_and_not_absent(upgrade, capsys):
+    name, agent, repo = upgrade
+    agent.blind = True
+    assert install.install([name]) == 0, capsys.readouterr().out
+    assert set(agent.have) == {KEY} and set(agent.known) == {"dth-skills"}
+    out = capsys.readouterr().out
+    if name == "claude":                                                    # Codex: its config.toml still tells
+        assert "could not list" in out and "by its name" in out
+    assert install.install([name]) == 0 and set(agent.have) == {KEY}        # nothing of the old name is left: that is no failure
+
+
+def test_a_broken_marketplace_of_somebody_else_does_not_hide_the_old_plugin(upgrade, tmp_path, capsys):
+    name, agent, repo = upgrade
+    if name != "codex":
+        pytest.skip("only Codex stops at it")
+    other = fake_agents.write_repo(tmp_path / "other", "tool", "other")
+    agent.marketplace_add(str(other))
+    shutil.rmtree(other)
+    assert agent(["list"])[0] == 1
+    assert install.install([name]) == 0, capsys.readouterr().out
+    assert set(agent.have) == {KEY} and set(agent.known) == {"dth-skills", "other"}
+
+
+def test_a_plugin_folder_that_is_missing_is_said_and_the_skill_is_a_copy(upgrade, capsys):
+    name, agent, repo = upgrade
+    agent.cut_off = True
+    assert install.install([name]) == 1
+    out = capsys.readouterr().out
+    assert "is not there" in out and f"{name} plugin marketplace add" in out and KEY in out
+    copy = install.target_dir(install.AGENTS[name], "user", repo) / "dth"
+    assert (copy / "SKILL.md").is_file()
+    agent.cut_off = False
+    assert install.install([name]) == 0 and not copy.exists(), "the plugin and the copy that stood in for it are two skills"
+
+
+def test_the_old_copy_in_the_cache_is_named_with_its_size_and_stays(upgrade, capsys):
+    name, agent, repo = upgrade
+    old = _copies(agent)[0]
+    (old / "snapshot" / "prices.bin").write_bytes(b"x" * 3_000_000)
+    assert install.install([name]) == 0
+    out = capsys.readouterr().out
+    if name == "claude":
+        assert old.is_dir() and str(old) in out and "3.0 MB" in out
+    else:                                                                   # `codex plugin remove` deletes its own copy
+        assert not old.exists() and str(old) not in out

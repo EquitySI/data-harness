@@ -10,17 +10,28 @@ Adding a dataset never adds a skill: a table spec in `catalog/tables/` names its
 ## Calling the skill from each harness
 | harness | entry | how it is installed |
 |---|---|---|
-| Claude Code | `/dth:dth` | plugin `dth@dth-skills` (marketplace `dth-skills` = this repository) |
+| Claude Code | `/dth:dth` | plugin `dth@dth-skills` (marketplace `dth-skills` = the folder `~/.lazyquant/dth-plugin`) |
 | Codex | `$dth:dth` | plugin `dth@dth-skills` |
 | oh-my-pi (omp) | `/skill:dth` | plugin `dth@dth-skills` |
 | Hermes, OpenCode, Gemini CLI, Cursor, Amp, Windsurf, Goose ... (any skills directory, 55 harnesses: `dth agents`) | `dth` | the directory `dth/` copied into the harness's skills directory (with a `.dth-install` marker; uninstall removes only directories with that marker, or the `.dh-install` of earlier versions) |
 
-Without `make`: Claude Code `/plugin marketplace add lazyquant-org/dth`, then `/plugin install dth@dth-skills`.
+**The plugin is small.** A harness copies the whole folder that a plugin names. `dth install` therefore writes a folder of its own, `~/.lazyquant/dth-plugin`: the manifests and `skills/`, less than 1 MB, without the data and the history of the repository.
+`skills/` stays the one source of the text. After a change there, `dth install --no-data` writes the folder again.
+
+Without `make`, from GitHub, with only the folders that the plugin needs (the repository carries gigabytes of data):
+```bash
+claude plugin marketplace add lazyquant-org/dth --sparse .claude-plugin skills && claude plugin install dth@dth-skills
+codex plugin marketplace add lazyquant-org/dth --sparse .agents/plugins --sparse .codex-plugin --sparse skills && codex plugin add dth@dth-skills
+```
+`dth install` leaves a marketplace that you added like this as it is.
+
 `dth install` is **idempotent**: run it again and it exits 0 - a marketplace that is already registered is left alone, an already-installed plugin is **refreshed**
-(`claude plugin marketplace update dth-skills` + `claude plugin update dth@dth-skills`; Codex `codex plugin marketplace upgrade dth-skills` + `codex plugin add dth@dth-skills`; omp reinstalls with `--force`),
+(`claude plugin marketplace update dth-skills` + `claude plugin update dth@dth-skills`; `codex plugin add dth@dth-skills`; omp reinstalls with `--force`),
 so a harness that cached an older version serves the current skill (restart the harness after the refresh). A copied skill directory that is already up to date is left alone.
-**The old name goes**: once the new skill is in place, `dth install` removes the plugin `dh@dh-skills` with its marketplace, and every skill directory an earlier version installed (marker `.dh-install`: the skill of the old name and the 19 `dh-<skill>` copies).
-It touches nothing without such a marker file, and nothing at all when the new skill could not be installed.
+**The old name goes first**: `dth install` removes the plugin `dh@dh-skills` with its marketplace, then adds the new ones, then removes every skill directory an earlier version installed (marker `.dh-install`: the skill of the old name and the 19 `dh-<skill>` copies).
+A harness that cannot list its plugins, such as Codex with one broken marketplace, is asked to remove the old ones by name. A directory without such a marker file, and a plugin or marketplace of another name, is never touched.
+**When the plugin does not work** (the harness refuses it, or the folder that it names for the plugin is not there), `dth install` exits 1, prints the commands to run and places the skill as a plain copy; the next install that works removes this copy.
+**Old copies** in the plugin cache of Claude Code or Codex are named with their size. They belong to the harness, so dth does not delete them.
 `dth install --agent claude,codex | --detected | --all | --no-data | --no-plugin | --dry-run`; `dth uninstall [--yes] [--keep-data]` removes it again.
 
 ## What is in the skill

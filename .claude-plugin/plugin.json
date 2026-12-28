@@ -1,6 +1,6 @@
 {
   "name": "dth",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Uniform multi-market data lake as ONE agent skill, dth: prices (stocks, indices, ETFs, FX, crypto), commodities (oil, gas, gold...), macro, fundamentals, flows, market structure, Vietnam and text, with modular references (a point-in-time / look-ahead matrix and a column dictionary for every table), download/update scripts and point-in-time joins. Start with /dth:dth.",
   "author": {
     "name": "EquitySI"

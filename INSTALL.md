@@ -35,7 +35,7 @@ make install
 ```
 `make install` does three things, and running it again is safe:
 1. the command `dth` (and `dh`, its old name), which runs from this folder: keep the folder;
-2. the skill `dth` in every coding agent it finds. It takes skills from `skills/` only. Without an agent on the computer the rest is installed all the same; when you have one, `dth install --no-data` places the skill;
+2. the skill `dth` in every coding agent it finds. It takes skills from `skills/` only. Claude Code, Codex and oh-my-pi get it as a plugin, from the small folder `~/.lazyquant/dth-plugin`. Without an agent on the computer the rest is installed all the same; when you have one, `dth install --no-data` places the skill;
 3. the data in `~/.lazyquant/dth`, from the copy in the repository. Was it stopped, run it again: it goes on with what is missing. A lake with other data stays as it is, and so does a table that you added.
 
 | to | run |
@@ -46,6 +46,8 @@ make install
 | put the skill into one project only | `dth install --no-data --no-plugin --scope project --project-dir PATH` |
 
 When `dth` is not found afterwards, add the folder that `make install` names to `PATH`. Restart your agent, so that it reads the skill.
+
+When an agent does not take the plugin, `make install` stops with an error, names the commands to run and leaves the skill as a plain copy, so your agent has it all the same. Run `dth install --no-data` again later, then `dth restore` for the data.
 
 ### Without the data
 The source archive of GitHub has the code, the catalog and the skill, but not the copy of the data: less than 1 MB instead of gigabytes. Another tool or an image can install the package from it:
@@ -87,7 +89,7 @@ dth update
 
 A table that you added keeps its rows. When the newer version has a table of the same name, `make install` and `dth doctor` name both and the command that settles it ([docs/SOURCES.md](docs/SOURCES.md#when-an-upgrade-brings-a-table-with-your-name)).
 
-**From data-harness.** Run `git remote set-url origin https://github.com/lazyquant-org/dth` first, then the same three commands. The new skill replaces the old one, and only what an older version installed is removed. A lake in `~/.cache/equitysi-dh` is used where it is. `dh`, `import data_harness` and the `DH_*` variables still work.
+**From data-harness.** Run `git remote set-url origin https://github.com/lazyquant-org/dth` first, then the same three commands. The new skill replaces the old one, and only what an older version installed is removed. An old copy of several gigabytes can be left in the plugin cache of your agent: `make install` names it with its size, and you can delete it. A lake in `~/.cache/equitysi-dh` is used where it is. `dh`, `import data_harness` and the `DH_*` variables still work.
 
 ## Remove
 | to remove | run |
@@ -96,4 +98,4 @@ A table that you added keeps its rows. When the newer version has a table of the
 | the data too, after a question | `dth uninstall` |
 | the same without a question | `make uninstall` |
 
-No database is removed: `dth doctor` names the one in use. The folder of the repository stays; delete it yourself.
+The folder `~/.lazyquant/dth-plugin` goes with the skill, unless an agent still names it. No database is removed: `dth doctor` names the one in use. The folder of the repository stays; delete it yourself.

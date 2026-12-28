@@ -62,4 +62,5 @@ A host can ask for a pause between two requests: open.canada.ca wants 20 seconds
 ## Before anybody calculates with it
 - dth does not know when a value was published: there is no `available_at`. Not safe for a backtest without a lag of your own ([point-in-time.md](point-in-time.md)).
 - A corrected value replaces the old one. `dth describe NAME` lists this, the source and the licence.
+- `dth source rename NAME NEW_NAME` gives an added table another name and keeps its rows: also when a newer dth brings a table with that name and `dth doctor` names both.
 - `dth source list | show NAME`; `dth source remove NAME` takes the source out and keeps the rows. `--data` deletes them too: only when the user asked for exactly that; then add `--yes`.

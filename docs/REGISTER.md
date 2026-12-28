@@ -34,6 +34,7 @@ Each dataset of a `dth update` is one unit: all of its files and its entries in 
 3. The files move into the lake.
 
 A source that was added with `dth source add` is in the register too, as `user.<table>`. Its table and its address are described there for the lake that wrote last; the dates and versions are kept for each lake.
+When an upgrade of dth brings a table with the name of an added one, the added one is listed as `user_<name>` ([SOURCES.md](SOURCES.md#when-an-upgrade-brings-a-table-with-your-name)). The next `dth dates` or update makes the register again from the files once; every other table keeps its version.
 
 An update that fails, is cancelled or is killed before step 2 changes no data, no date and no version; its run is recorded as failed, with the reason. After step 2 the next `dth dates` or update moves the remaining files. One process at a time writes to a lake.
 On Windows this needs WSL: the lock that keeps two writers apart does not exist on native Windows, so `dth update`, `dth source add` and `dth restore` do not run there. Reading Parquet files does.

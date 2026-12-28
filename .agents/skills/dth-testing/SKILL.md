@@ -35,7 +35,7 @@ DATABASE_BACKEND=postgres DATABASE_DSN=postgresql://... uv run pytest -q tests/t
 ```
 
 ## Risky logic
-`logic.json` has the rules for updates, versions, the choice of the database and what install and uninstall may remove. Each has a property test in `tests/test_commit_rules.py`, `test_database_settings.py`, `test_register.py` or `test_install_rules.py`; `logic/tla/` has the model of an interrupted update. `LOGIC_CASES=<n>` sets the number of random cases.
+`logic.json` has the rules for updates, versions, the choice of the database, what install and uninstall may do, added sources, their names after an upgrade, and the restore. Each has a property test in `tests/test_commit_rules.py`, `test_database_settings.py`, `test_register.py`, `test_install_rules.py`, `test_source_rules.py` or `test_snapshot_restore.py`; `logic/tla/` has the model of an interrupted update. `LOGIC_CASES=<n>` sets the number of random cases.
 Never weaken a rule to get a pass. After a change on purpose, record the saved runs again and say in the pull request which rule changed.
 
 ## What CI runs

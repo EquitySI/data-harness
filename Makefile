@@ -5,7 +5,7 @@
 #   make install AGENT=claude,codex      only these harnesses (`dth agents` lists all 55);  ALL=1 = every known harness
 #   make update                download the latest data (incremental)
 #   make snapshot              pack the lake into snapshot/ (gzip chunks < 90 MB + checksums) to commit; make install unpacks it
-#   make restore               unpack snapshot/ over the lake (FORCE=1 to overwrite existing data)
+#   make restore               unpack snapshot/ into the lake; goes on after a stop (FORCE=1 to replace other data; tables you added stay)
 #   make uninstall             remove skills, plugins, the data lake and the command
 #   make up                    web dashboard + CLI in Docker on http://localhost:9876 (reads the lake in ~/.lazyquant/dth);  make down
 #   make up-traefik            the same behind Traefik on http://dth.equitysi.local (compose.traefik.yaml; needs the external docker network `traefik-network`);  make down-traefik
@@ -61,11 +61,13 @@ agents:
 test:
 	uv run pytest -q
 
-# what the container mounts: made here, or Docker makes them as root
-LAKES := $(HOME)/.lazyquant $(HOME)/.cache/equitysi-dh
+# The container runs as you and mounts ~/.lazyquant, which is made here: Docker would make it as root. The lake of an earlier version is mounted only when it is there.
+export UID ?= $(shell id -u)
+export GID ?= $(shell id -g)
+export DTH_OLD_LAKE := $(wildcard $(HOME)/.cache/equitysi-dh)
 
 up:
-	@mkdir -p $(LAKES)
+	@mkdir -p "$(HOME)/.lazyquant"
 	docker compose up -d --build --remove-orphans
 	@echo; echo "dashboard: http://localhost:$${DTH_PORT:-$${DH_PORT:-9876}}   |   CLI inside: docker compose exec dth dth watch"
 
@@ -76,7 +78,7 @@ TRAEFIK := docker compose -f docker-compose.yml -f compose.traefik.yaml
 
 up-traefik:
 	@n=$${DTH_TRAEFIK_NETWORK:-$${DH_TRAEFIK_NETWORK:-traefik-network}}; docker network inspect "$$n" >/dev/null 2>&1 || { echo "docker network '$$n' not found: start Traefik on it first (docker network create $$n)"; exit 1; }
-	@mkdir -p $(LAKES)
+	@mkdir -p "$(HOME)/.lazyquant"
 	$(TRAEFIK) up -d --build --remove-orphans
 	@echo; echo "dashboard: http://$${DTH_TRAEFIK_HOST:-$${DH_TRAEFIK_HOST:-dth.equitysi.local}}   (127.0.0.1 $${DTH_TRAEFIK_HOST:-$${DH_TRAEFIK_HOST:-dth.equitysi.local}} in /etc/hosts)   |   also http://localhost:$${DTH_PORT:-$${DH_PORT:-9876}}"
 

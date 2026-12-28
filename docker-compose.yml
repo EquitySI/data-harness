@@ -1,14 +1,17 @@
 # The dashboard and the dth CLI in one container, reading the data lake of the host.
 #
-#   docker compose up -d --build         http://localhost:9876     (DTH_PORT=<port> docker compose up -d to change it)
+#   make up                              http://localhost:9876     (DTH_PORT=<port> make up to change it)
 #   docker compose exec dth dth watch      CLI inside the container
 #   docker compose exec dth dth update     download the latest data (the lake is mounted read-write)
+#
+# Without make: `mkdir -p ~/.lazyquant && docker compose up -d --build`. Is your lake still in ~/.cache/equitysi-dh, where earlier versions kept it?
+# Then put DTH_OLD_LAKE=<that folder> before it or into .env: Compose cannot see whether a folder is there, `make up` does.
 services:
   dth:
     build: .
     image: dth:latest
     container_name: dth
-    # run as the host user so the mounted lake stays writable from the host (export UID / GID if yours is not 1000)
+    # run as the host user so the mounted lake stays writable from the host (`make up` passes your UID and GID; without it export them if yours is not 1000)
     user: "${UID:-1000}:${GID:-1000}"
     ports:
       - "${DTH_PORT:-${DH_PORT:-9876}}:${DTH_PORT:-${DH_PORT:-9876}}"
@@ -27,7 +30,15 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-}
       POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-}
     volumes:
-      # the lake and the register of the host; the second folder is where earlier versions kept the lake (used when it holds one, see src/dth/paths.py)
-      - ${HOME}/.lazyquant:/home/dth/.lazyquant
-      - ${HOME}/.cache/equitysi-dh:/home/dth/.cache/equitysi-dh
+      # the lake and the register of the host. A folder that is not there is an error: Docker would make it as root
+      - type: bind
+        source: ${HOME}/.lazyquant
+        target: /home/dth/.lazyquant
+        bind:
+          create_host_path: false
+      # the lake of an earlier version, used when there is one (src/dth/paths.py); else an empty volume, and nothing of the host
+      - ${DTH_OLD_LAKE:-no-old-lake}:/home/dth/.cache/equitysi-dh
     restart: unless-stopped
+
+volumes:
+  no-old-lake:

@@ -375,7 +375,7 @@ requires-dist = [
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pandas", specifier = ">=2" },
     { name = "pillow", specifier = ">=11" },
-    { name = "polars", specifier = ">=1.0" },
+    { name = "polars", specifier = ">=1.31" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pyarrow", specifier = ">=15" },
     { name = "pypdf", specifier = ">=7.4.0" },

@@ -22,7 +22,7 @@
     dth stats | coverage [--write]   row counts / coverage report
     dth skills generate|list         regenerate the dth skill's references and scripts from the catalog | list the skill and its references
     dth snapshot [--info]            pack the lake into snapshot/ (gzip, chunks < 90 MB, checksums) to commit with the repository
-    dth restore [--force]            unpack snapshot/ into the lake (make install does this when the lake is empty)
+    dth restore [--force]            unpack snapshot/ into the lake; goes on after a stop, and keeps the tables you added (make install does this too)
     dth install [--agent a,b|--detected|--all] [--no-data] [--no-plugin]    skills into every agent harness (+ data: snapshot, else download)
     dth uninstall [--yes] [--keep-data]      remove skills, plugins, data and the command
     dth daemon start|stop|status|run warm local daemon for the read commands (list, describe, find, sql, api, ...): ~20x faster; auto-starts, DTH_NO_DAEMON=1 turns it off
@@ -177,6 +177,8 @@ def _doctor(register: bool = False) -> int:
     t = catalog.list_tables()
     print(f"data      : {DATA_DIR}  {t['rows'].sum():,} rows in {t.filter(pl.col('rows') > 0).height}/{t.height} tables, "
           f"{sum(f.stat().st_size for f in DATA_DIR.rglob('*.parquet')) / 1e6:,.0f} MB")
+    if n := snapshot.addable():
+        print(f"            {n} files of the snapshot are not unpacked yet -> run `dth restore` (changes nothing that is there)")
     return 0 if ok else 1
 
 
@@ -425,7 +427,7 @@ def _run(argv: list[str] | None, prog: str | None) -> int:
     a.add_argument("--skill", action="append"); a.add_argument("--dry-run", action="store_true")
     a = sub.add_parser("daemon", help="warm local daemon for the read commands"); a.add_argument("action", choices=["start", "stop", "status", "run"])
     a = sub.add_parser("snapshot"); a.add_argument("--info", action="store_true")
-    a = sub.add_parser("restore"); a.add_argument("--force", action="store_true")
+    a = sub.add_parser("restore"); a.add_argument("--force", action="store_true", help="replace other data in the tables of dth; tables that you added stay")
     a = sub.add_parser("uninstall"); a.add_argument("--yes", action="store_true"); a.add_argument("--keep-data", action="store_true"); a.add_argument("--no-plugin", action="store_true")
     args = p.parse_args(argv)
 
@@ -609,18 +611,17 @@ def _run(argv: list[str] | None, prog: str | None) -> int:
             from .paths import CACHE_DIR, DATA_DIR
 
             CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            if _data_missing():
-                from . import snapshot
+            from . import snapshot
 
-                if snapshot.info():
-                    print(f"\ndata: {DATA_DIR} is empty -> restoring the snapshot that ships with this repository")
-                    snapshot.restore()
-                    print("data: restored. `dth update` brings it to today (incremental, minutes instead of hours).")
-                else:
-                    print(f"\ndata: {DATA_DIR} is empty and the repository has no snapshot -> downloading everything (hours; finished datasets stay: re-run `dth update`; skip with --no-data)")
-                    from .refresh import refresh
+            if n := snapshot.addable():
+                print(f"\ndata: {DATA_DIR} does not have {n} files of the snapshot that ships with this repository -> unpacking them")
+                snapshot.restore()
+                print("data: restored. `dth update` brings it to today (incremental, minutes instead of hours).")
+            elif _data_missing():
+                print(f"\ndata: {DATA_DIR} is empty and the repository has no snapshot -> downloading everything (hours; finished datasets stay: re-run `dth update`; skip with --no-data)")
+                from .refresh import refresh
 
-                    refresh([], all_=True)
+                refresh([], all_=True)
             else:
                 print(f"\ndata: {DATA_DIR} already populated (`dth update` refreshes it)")
         return code

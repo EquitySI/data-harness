@@ -1,11 +1,14 @@
 """A versioned snapshot of the data lake that travels with the repository.
 
     dth snapshot            pack ~/.lazyquant/dth/data into snapshot/ (gzip, chunks < 90 MB, MANIFEST.json with checksums)
-    dth restore [--force]   unpack snapshot/ into ~/.lazyquant/dth/data (what `make install` does when the lake is empty)
+    dth restore [--force]   unpack snapshot/ into ~/.lazyquant/dth/data (what `make install` does when nothing there would be replaced)
 
 The lake itself stays plain Parquet in the cache. Only the snapshot is chunked, because git hosts reject files over 100 MB.
 Each Parquet file is compressed on its own and deterministically (fixed gzip header), so an update that changes some partitions
 changes only their chunks: git stores the unchanged ones once.
+
+A restore changes the lake as every other command does, one table at a time through commit.py: stopped at any point, each table is as it was or as in
+the snapshot, and the register says so. `choose` holds the rules of what it may write (RST-R1 to RST-R4 in logic.json).
 """
 
 from __future__ import annotations
@@ -16,9 +19,13 @@ import io
 import json
 import os
 import shutil
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from itertools import groupby
 from pathlib import Path
+from typing import Callable, Iterable
 
+from . import staging
 from .paths import DATA_DIR, ROOT
 
 SNAP_DIR = ROOT / "snapshot"
@@ -171,46 +178,151 @@ def create(log=print) -> dict:
     return manifest
 
 
+# ----------------------------------------------------------------------------------------------------------- restore
+@dataclass(frozen=True)
+class Plan:
+    """What a restore may do with a lake. Paths are those in the lake."""
+
+    write: tuple[str, ...]        # files of the snapshot that the lake does not have, or has with another content
+    other: tuple[str, ...]        # files of dth's tables that are not as in the snapshot: without --force nothing is written
+    kept: tuple[str, ...]         # tables that a user added under a name that the snapshot has too: they stay
+
+
+def _folder(path: str) -> str:
+    return "/".join(path.split("/")[:2])
+
+
+def _table(path: str) -> str:
+    return path.split("/")[1]
+
+
+def choose(snapshot: Iterable[str], lake: set[str], folders: set[str], added: set[str], right: Callable[[str], bool]) -> Plan:
+    """`folders`: <domain>/<table> of every table of the catalog. `added`: the tables that a user added. `right`: does the lake's file have the checksum of the snapshot?
+
+    Only files in `folders` count, and never those of a table in `added`: whatever else is in the lake belongs to the user.
+    """
+    def ours(path: str) -> bool:
+        return _folder(path) in folders and _table(path) not in added
+
+    files = {p for p in snapshot if ours(p)}
+    write = {p for p in files if p not in lake or not right(p)}
+    return Plan(tuple(sorted(write)), tuple(sorted(p for p in lake if ours(p) and (p in write or p not in files))),
+                tuple(sorted({_table(p) for p in snapshot} & added)))
+
+
+def plan(manifest: dict) -> Plan:
+    """`choose` for the lake as it is now."""
+    from .schema import catalog_specs
+    from .user_sources import tables
+
+    files = manifest["files"]
+    lake = {p.relative_to(DATA_DIR).as_posix() for p in DATA_DIR.rglob("*.parquet")}
+    return choose(files, lake, {spec.dir_name for spec in catalog_specs().values()}, set(tables.descriptions()),
+                  lambda p: (DATA_DIR / p).stat().st_size == files[p]["bytes"] and _sha256(DATA_DIR / p) == files[p]["sha256"])
+
+
+def addable() -> int:
+    """How many files `dth restore` would add without --force. 0 too when the lake has other data, and when there is no snapshot."""
+    m = _manifest()
+    if not m or all((DATA_DIR / p).exists() for p in m["files"]):          # a lake that has them all is not read
+        return 0
+    p = plan(m)
+    return 0 if p.other else len(p.write)
+
+
+def _unpack(path: str, meta: dict, target: Path) -> None:
+    """One file of the snapshot, with every chunk and the whole checked."""
+    folder = (SNAP_DIR / path).parent
+    chain = _ChainReader([folder / p["name"] for p in meta["parts"]], [p["sha256"] for p in meta["parts"]])
+    h = hashlib.sha256()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.GzipFile(fileobj=io.BufferedReader(chain, IO_BLOCK), mode="rb") as gz, open(target, "wb") as out:
+        while block := gz.read(IO_BLOCK):
+            h.update(block)
+            out.write(block)
+    if h.hexdigest() != meta["sha256"]:
+        raise ValueError(f"{path}: restored content does not match the manifest")
+
+
+class _Files(staging.LakeFiles):
+    def moves(self, unit: staging.Unit) -> list[staging.Move]:
+        """A damaged file of the lake cannot be compared with the one that repairs it: then it is replaced."""
+        broken = {p: f for p, f in unit.files.items() if unit.before[p] and staging.signature(self.root / p) == unit.before[p] and not _readable(self.root / p)}
+        for p in broken:
+            del unit.files[p]
+        out = super().moves(unit)
+        unit.files |= broken
+        return sorted([*out, *map(staging.Move, broken)], key=lambda m: m.path)
+
+
+class _Register:
+    """The register of a session, told that this data was collected when the snapshot was taken, not now."""
+
+    def __init__(self, real, taken: datetime):
+        self.real, self.taken = real, taken
+
+    def __getattr__(self, name: str):
+        return getattr(self.real, name)
+
+    def finish(self, lake, run, at, changed, files) -> None:
+        self.real.finish(lake, run, at, {k: replace(e, collected_at=self.taken) for k, e in changed.items()}, files)
+
+
+def _readable(path: Path) -> bool:
+    import polars as pl
+
+    try:
+        pl.scan_parquet(path, hive_partitioning=False).select(pl.all().null_count()).collect()
+        return True
+    except (Exception, pl.exceptions.PanicException):                      # a panic of polars is no Exception
+        return False
+
+
 def restore(force: bool = False, log=print, rebuild_stats: bool = True) -> int:
-    """Unpack snapshot/ into the data directory, verifying every chunk and every restored file. Returns the number of files written."""
+    """Unpack snapshot/ into the lake, one table after the other. Returns the number of files written.
+
+    What the lake has already is not written again, so a restore that was stopped goes on where it was. A table that a user added is never touched.
+    """
     m = _manifest()
     if not m:
         raise SystemExit(f"no snapshot in {SNAP_DIR} (run `dth update` to download the data instead)")
-    if any(DATA_DIR.rglob("*.parquet")) and not force:
-        raise SystemExit(f"{DATA_DIR} already has data; use `dth restore --force` to overwrite it with the snapshot of {m['created_at']}")
-    from . import commit
+    from . import commit, dates
 
-    taken = datetime.fromisoformat(m["created_at"]).timestamp()
-    written = 0
+    def allowed() -> Plan:
+        p = plan(m)
+        if p.other and not force:
+            raise SystemExit(f"{DATA_DIR} already has other data than the snapshot of {m['created_at']} ({dates._some(p.other)}): nothing was changed. "
+                             "`dth restore --force` replaces it with the snapshot; tables that you added stay")
+        return p
+
+    allowed()                                              # before anything is made
+    taken = datetime.fromisoformat(m["created_at"])
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with commit.session() as s:
+        p = allowed()                                      # again: now no other process writes
+        for table in p.kept:
+            log(f"  {table}: left as you added it; the snapshot has a table of this name too")
+        if there := len(m["files"]) - len(p.write) - sum(_table(f) in p.kept for f in m["files"]):
+            log(f"  {there} of {len(m['files'])} files are in the lake already")
+        s.files, s.register = _Files(s.files.root), _Register(s.register, taken)
+        written = 0
         try:
-            for n, (rel, meta) in enumerate(sorted(m["files"].items()), 1):
-                base = (SNAP_DIR / rel).parent
-                chain = _ChainReader([base / p["name"] for p in meta["parts"]], [p["sha256"] for p in meta["parts"]])
-                dest = DATA_DIR / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                tmp = dest.with_name(dest.name + ".restoring")
-                h = hashlib.sha256()
-                try:
-                    with gzip.GzipFile(fileobj=io.BufferedReader(chain, IO_BLOCK), mode="rb") as gz, open(tmp, "wb") as out:
-                        while block := gz.read(IO_BLOCK):
-                            h.update(block)
-                            out.write(block)
-                    if h.hexdigest() != meta["sha256"]:
-                        raise ValueError(f"{rel}: restored content does not match the manifest")
-                    os.utime(tmp, (taken, taken))                  # the register then says when this data was collected
-                    os.replace(tmp, dest)
-                finally:
-                    tmp.unlink(missing_ok=True)
-                written += 1
-                if n % 50 == 0 or n == len(m["files"]):
-                    log(f"  restored {n}/{len(m['files'])} files")
+            for table, paths in groupby(p.write, key=_table):
+                with commit.unit(table) as unit:
+                    for path in paths:
+                        unit.before[path] = staging.signature(DATA_DIR / path)
+                        _unpack(path, m["files"][path], unit.staged_path(path))
+                        os.utime(unit.staged_path(path), (taken.timestamp(),) * 2)       # also for a register that is made again later
+                        unit.files[path] = unit.staged_path(path)
+                        written += 1
+                        if written % 50 == 0 or written == len(p.write):
+                            log(f"  unpacked {written}/{len(p.write)} files")
         finally:
-            s.rebuild()                                    # also after a chunk that is damaged: the register follows the lake
+            if dates.differences(s.register, s.lake):      # such as files that an earlier version unpacked before it was stopped
+                s.rebuild()
     if rebuild_stats:
         from . import catalog
 
         catalog.build_stats()
-    log(f"restored the snapshot of {m['created_at']} (data up to {m.get('last_data_date')}) into {DATA_DIR}; `dth update` brings it to today")
+    log(f"the snapshot of {m['created_at']} (data up to {m.get('last_data_date')}) is in {DATA_DIR}; `dth update` brings it to today")
     return written

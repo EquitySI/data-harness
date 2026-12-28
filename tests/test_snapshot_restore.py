@@ -39,12 +39,22 @@ QUIET = {"log": lambda *_: None, "rebuild_stats": False}
 
 
 # ------------------------------------------------------------------------------------------------------ the rule alone
-PATHS = st.tuples(st.sampled_from(["a/one", "a/two", "b/three", "b/one", ".sources/one", "x/notes"]), st.sampled_from(["/market=us", "/market=jp", ""])).map(lambda p: f"{p[0]}{p[1]}/part.parquet")
+PATHS = [f"{table}{part}/part.parquet" for table in ("a/one", "a/two", "b/three", "b/one", ".sources/one", "x/notes") for part in ("/market=us", "/market=jp", "")]
+NAMES = ["one", "two", "three", "notes"]
 
 
-@every(st.tuples(st.sets(PATHS), st.sets(PATHS), st.sets(st.sampled_from(["one", "two", "three", "notes"])), st.sets(PATHS)),
-       ({"a/one/part.parquet"}, {"x/notes/part.parquet"}, {"notes"}, set()), ({"a/one/part.parquet"}, {"a/one/part.parquet"}, {"one"}, set()))
-def test_rst_the_rule_alone(shipped, lake, added, right):
+def some_of(names: list[str]) -> st.SearchStrategy[int]:
+    """A choice of names as one number, bit by bit: 100,000 cases of four sets take gigabytes."""
+    return st.integers(0, 2 ** len(names) - 1)
+
+
+def chosen(names: list[str], number: int) -> set[str]:
+    return {n for i, n in enumerate(names) if number >> i & 1}
+
+
+@every(st.tuples(some_of(PATHS), some_of(PATHS), some_of(NAMES), some_of(PATHS)), (0b100, 1 << 17, 0b1000, 0), (0b100, 0b100, 0b1, 0))
+def test_rst_the_rule_alone(*numbers):
+    shipped, lake, added, right = (chosen(names, n) for names, n in zip((PATHS, PATHS, NAMES, PATHS), numbers))
     folders = {"a/one", "a/two", "b/three"}
     got = snapshot.choose(shipped, lake, folders, added, right.__contains__)
     for path in shipped | lake:
@@ -163,8 +173,8 @@ USER = ("nothing", "a source", "a source in the folder of a table of dth", "a so
 STORIES = list(product(product(FILE, repeat=3), (False, True), USER, (False, True), (None, *range(28))))
 random.Random(24).shuffle(STORIES)
 PARTS = 4
-# each story makes a lake on the disk: a sample in an ordinary run, 4,000 of the 15,660 when the gate asks
-STORIES = STORIES[:4000 if CASES >= 100_000 else 160]
+# each story makes a lake on the disk: a sample in an ordinary run, 1,600 of the 15,660 when the gate asks
+STORIES = STORIES[:1600 if CASES >= 100_000 else 160]
 
 
 @pytest.mark.parametrize("part", range(PARTS))

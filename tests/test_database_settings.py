@@ -4,6 +4,7 @@ throwaway PostgreSQL server when DATABASE_BACKEND=postgres names one."""
 from __future__ import annotations
 
 import ast
+import itertools
 import os
 import sqlite3
 import stat
@@ -104,7 +105,13 @@ def objects(c) -> set[tuple[str, str]]:
 PLACES = ("dsn", "folder", "default")
 
 
-@every(st.tuples(st.sets(st.sampled_from(PLACES)), st.sets(st.sampled_from(PLACES[:2])), st.booleans()), ({"dsn", "folder", "default"}, set(), False), (set(), set(), False))
+def subsets(names: tuple[str, ...]) -> list[set[str]]:
+    return [set(c) for n in range(len(names) + 1) for c in itertools.combinations(names, n)]
+
+
+@pytest.mark.parametrize("wrong_dsn", [False, True])
+@pytest.mark.parametrize("named", subsets(PLACES[:2]), ids="+".join)
+@pytest.mark.parametrize("there", subsets(PLACES), ids="+".join)
 def test_db_4_which_file(there, named, wrong_dsn):
     """`there`: which files exist; `named`: which variables are set; `wrong_dsn`: a PostgreSQL address while the backend is SQLite."""
     with tempfile.TemporaryDirectory(dir="/dev/shm" if Path("/dev/shm").is_dir() else None) as tmp:

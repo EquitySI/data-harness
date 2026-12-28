@@ -1,11 +1,15 @@
 """`dth web`: host and port come from the command line, then DTH_HOST / DTH_PORT, then the defaults; the private API server answers."""
 import json
+import os
+import shutil
+import subprocess
 import threading
 import urllib.request
 
 import pytest
 
 from dth import api, webstack
+from dth.paths import ROOT
 
 
 def test_dashboard_defaults():
@@ -57,6 +61,48 @@ def test_port_in_use_is_detected():
         assert webstack._in_use(srv.server_address[1])
     finally:
         srv.shutdown()
+
+
+# ---- what `make up` mounts
+def _make_up(home, target="up"):
+    """`make up` with a `docker` that only writes down how it was called. -> its variables and words"""
+    tools = home.parent / "tools"
+    tools.mkdir(exist_ok=True)
+    (tools / "docker").write_text('#!/bin/sh\nif [ "$1" = compose ]; then env > "$CALLED"; echo "WORDS=$*" >> "$CALLED"; ls -A "$HOME" > "$CALLED.home"; fi\n')
+    (tools / "docker").chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("DTH_", "DH_", "COMPOSE_", "MAKE", "UV_TOOL")) and k not in ("UID", "GID", "MFLAGS")}
+    r = subprocess.run(["make", "-s", "-C", str(ROOT), target], env=env | {"HOME": str(home), "PATH": f"{tools}:{os.environ['PATH']}", "CALLED": str(home.parent / "called")}, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (home.parent / "called.home").read_text().split() == sorted(p.name for p in home.iterdir()), "a folder that Docker would have to make"
+    return dict(line.split("=", 1) for line in (home.parent / "called").read_text().splitlines() if "=" in line)
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make is needed")
+@pytest.mark.parametrize("target", ["up", "up-traefik"])
+def test_make_up_makes_the_folder_and_mounts_an_old_lake_only_when_it_is_there(tmp_path, target):
+    home = tmp_path / "home"
+    home.mkdir()
+    called = _make_up(home, target)
+    assert " up -d --build" in called["WORDS"] and (called["UID"], called["GID"], called["DTH_OLD_LAKE"]) == (str(os.getuid()), str(os.getgid()), "")
+    assert sorted(p.name for p in home.iterdir()) == [".lazyquant"] and (home / ".lazyquant").stat().st_uid == os.getuid()
+    (home / ".cache" / "equitysi-dh").mkdir(parents=True)
+    assert _make_up(home, target)["DTH_OLD_LAKE"] == str(home / ".cache" / "equitysi-dh")
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="docker is needed to render the compose file")
+def test_compose_never_lets_docker_make_a_folder_of_the_host():
+    def mounts(**env):
+        r = subprocess.run(["docker", "compose", "-f", "docker-compose.yml", "config", "--format", "json"], cwd=ROOT, env={"PATH": os.environ["PATH"], "HOME": "/home/somebody", **env}, capture_output=True, text=True)
+        if r.returncode and "not a docker command" in r.stderr:
+            pytest.skip("docker compose plugin not installed")
+        assert r.returncode == 0, r.stderr
+        return {v["target"]: v for v in json.loads(r.stdout)["services"]["dth"]["volumes"]}
+
+    new, old = mounts(), mounts(DTH_OLD_LAKE="/home/somebody/.cache/equitysi-dh")
+    for m in (new, old):
+        assert m["/home/dth/.lazyquant"]["source"] == "/home/somebody/.lazyquant" and not m["/home/dth/.lazyquant"]["bind"].get("create_host_path")
+    assert new["/home/dth/.cache/equitysi-dh"]["type"] == "volume"
+    assert (old["/home/dth/.cache/equitysi-dh"]["type"], old["/home/dth/.cache/equitysi-dh"]["source"]) == ("bind", "/home/somebody/.cache/equitysi-dh")
 
 
 # ---- Traefik compose (dth.equitysi.local, overridable with DTH_TRAEFIK_HOST)

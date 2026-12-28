@@ -47,10 +47,10 @@ def _split(v) -> list[str]:
 
 
 def known_names() -> dict[str, list[str]]:
-    from .refresh import ALIASES, JOBS, SNAPSHOT_ONLY
+    from .refresh import ALIASES, SNAPSHOT_ONLY, jobs
     from .skills import DATA_SKILLS
 
-    return {"jobs": list(JOBS), "tables": sorted(set(ALIASES) | set(SNAPSHOT_ONLY)), "skills": list(DATA_SKILLS)}
+    return {"jobs": list(jobs()), "tables": sorted(set(ALIASES) | set(SNAPSHOT_ONLY)), "skills": list(DATA_SKILLS)}
 
 
 def normalize(params: dict | None) -> dict:
@@ -76,23 +76,24 @@ def resolve(p: dict) -> list[str]:
     """The refresh jobs a normalized request runs, in execution order."""
     from .refresh import resolve_jobs
     from .skills import DATA_SKILLS, update_tables
+    from .user_sources.tables import updated_with
 
     tables: list[str] = []
     if p.get("skill"):
-        tables += update_tables(p["skill"])
+        tables += update_tables(p["skill"]) + updated_with(p["skill"])
     for d in p.get("datasets", []):
-        tables += update_tables(d) if d in DATA_SKILLS else [d]
+        tables += update_tables(d) + updated_with(d) if d in DATA_SKILLS else [d]
     return resolve_jobs(tables, all_=not tables)
 
 
 def datasets() -> list[dict]:
     """Every refresh job with what it feeds, its last data date and its expected duration (for `dth update --list`, the dashboard and the TUI)."""
     from . import catalog, store
-    from .refresh import ALIASES, JOBS
+    from .refresh import ALIASES, jobs
 
     st = catalog.stats().get("tables", {})
     out = []
-    for j in JOBS:
+    for j in jobs():
         feeds = list(dict.fromkeys([j] + [t for t, js in ALIASES.items() if j in js]))
         try:
             spec = store.spec_of(j)
@@ -229,6 +230,14 @@ def _settle() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------- command line
+def _outcome(job: dict) -> str:
+    """What a job says about itself: its rows, or why it failed."""
+    if job.get("error"):
+        return f"   {job['error']}"
+    n = job.get("rows")
+    return f"   rows: {n['new']:,} new, {n['changed']:,} changed, {n['equal']:,} equal" if n else ""
+
+
 class _Console:
     """Renders progress for a terminal ('bar': one redrawn line), plain output ('lines') or machines ('json')."""
 
@@ -243,7 +252,7 @@ class _Console:
         for j in done_now:
             self.reported.add(j["name"])
             mark = "✓" if j["status"] == "done" else "✗"
-            text = f"{mark} {j['name']:<28} {progress.duration(j['seconds'])}"
+            text = f"{mark} {j['name']:<28} {progress.duration(j['seconds'])}{_outcome(j)}"
             if self.mode == "bar":
                 print("\r\033[K" + text, flush=True)
             else:
@@ -296,7 +305,7 @@ def _print_status(st: dict | None, as_json: bool) -> int:
     print(f"job {st['id']}  state {st['state']}" + (f"  error: {st['error']}" if st.get("error") else "") + (f"  failed jobs: {', '.join(st['failed_jobs'])}" if st.get("failed_jobs") else ""))
     for j in st["jobs"]:
         mark = {"done": "✓", "failed": "✗", "running": "…", "pending": " ", "cancelled": "■"}.get(j["status"], " ")
-        print(f"  {mark} {j['name']:<28} {progress.duration(j['seconds']) if j['status'] in ('done', 'failed') else ''}")
+        print(f"  {mark} {j['name']:<28} {progress.duration(j['seconds']) if j['status'] in ('done', 'failed') else ''}{_outcome(j)}")
     return 0
 
 

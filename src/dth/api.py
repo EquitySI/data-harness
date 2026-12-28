@@ -80,8 +80,14 @@ def _int(params: dict, key: str, default: int, lo: int = 1, hi: int = MAX_ROWS) 
 
 # ------------------------------------------------------------------------------------------------ reference data
 @lru_cache(maxsize=1)
-def _sources() -> dict:
+def _catalog_sources() -> dict:
     return yaml.safe_load((CATALOG_DIR / "sources.yaml").read_text()) or {}
+
+
+def _sources() -> dict:
+    from .user_sources import tables
+
+    return _catalog_sources() | tables.sources()
 
 
 @lru_cache(maxsize=1)
@@ -157,10 +163,11 @@ def tables(params: dict) -> list[dict]:
         out.append({"id": tid, "title": s.title, "domain": s.domain, "freq": s.freq, "grain": s.grain, "partition": s.partition,
                     "time_column": s.time.get("column"), "time_kind": s.time.get("kind"), "skills": s.skills, "tags": s.tags,
                     "sources": _trust(s.sources), "columns": len(s.columns), **_table_stats(tid)})
-    from .refresh import ALIASES, JOBS, SNAPSHOT_ONLY
+    from .refresh import ALIASES, SNAPSHOT_ONLY, jobs
 
+    known = jobs()
     for r in out:
-        r["updatable"] = r["id"] in JOBS or r["id"] in ALIASES
+        r["updatable"] = r["id"] in known or r["id"] in ALIASES
         r["update_note"] = SNAPSHOT_ONLY.get(r["id"])
         r["age_days"], r["stale"] = _age(r)
     return sorted(out, key=lambda r: (r["domain"], r["id"]))

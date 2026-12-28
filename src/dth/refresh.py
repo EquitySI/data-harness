@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 
 import polars as pl
@@ -814,20 +815,39 @@ SNAPSHOT_ONLY = {"free_float": "Vietnam index factors: migrated exchange snapsho
                  "index_valuation_1d": "migrated vendor snapshot; no live source yet"}
 
 
+def jobs() -> dict:
+    """Every refresh job: those of the catalog, then one per source that was added to this lake with `dth source add`."""
+    from .user_sources import tables
+
+    return JOBS | {t: partial(refresh_user_table, t) for t in tables.jobs() if t not in JOBS}
+
+
+def refresh_user_table(table: str, full: bool, only) -> None:
+    from .user_sources import tables
+
+    if not _want(only, table, tables.OWN + table):
+        log(f"{table}: left out, --only names neither it nor {tables.OWN}{table}")
+        return
+    counts = tables.update(table, full)
+    log(f"{table}: {counts}")
+    progress.rows(table, counts.new, counts.changed, counts.equal)
+
+
 def resolve_jobs(tables: list[str] | tuple = (), *, all_: bool = False) -> list[str]:
     """Names of the refresh jobs that update these tables (every job if none are given), in the order they must run."""
+    known = jobs()
     if all_ or not tables:
-        return list(JOBS)
+        return list(known)
     wanted: set[str] = set()
     for t in tables:
         if t in SNAPSHOT_ONLY:
             log(f"{t}: {SNAPSHOT_ONLY[t]}")
             continue
         for j in ALIASES.get(t, [t]):
-            if j not in JOBS:
-                raise SystemExit(f"no refresh job for '{t}'. Jobs: {', '.join(JOBS)}")
+            if j not in known:
+                raise SystemExit(f"no refresh job for '{t}'. Jobs: {', '.join(known)}")
             wanted.add(j)
-    return [j for j in JOBS if j in wanted]
+    return [j for j in known if j in wanted]
 
 
 def fed_by(job: str) -> list[str]:
@@ -843,8 +863,10 @@ def run_jobs(todo: list[str], *, only: list[str] | None = None, full: bool = Fal
     import traceback
 
     from . import commit
+    from .user_sources.text import SourceError
 
     tr = progress.active()
+    known = jobs()
     t0 = datetime.now()
     failed: list[str] = []
     with commit.session():
@@ -852,18 +874,19 @@ def run_jobs(todo: list[str], *, only: list[str] | None = None, full: bool = Fal
             if tr:
                 tr.job_start(j)
             log(f"\n=== refresh {j} {'(full)' if full else '(incremental)'} ===")
-            ok = True
+            error = None
             try:
                 with commit.unit(j):
                     purge_incomplete(fed_by(j))
-                    JOBS[j](full, only)
+                    known[j](full, only)
             except Exception as e:  # keep going: one broken source must not block the rest
-                ok = False
+                error = str(e) if isinstance(e, SourceError) else f"{type(e).__name__}: {e}"
                 failed.append(j)
-                log(traceback.format_exc().rstrip())
-                log(f"!!! {j} failed: {type(e).__name__}: {e}")
+                if not isinstance(e, SourceError):        # that one is a sentence for the user already
+                    log(traceback.format_exc().rstrip())
+                log(f"!!! {j} failed: {error}")
             if tr:
-                tr.job_end(j, ok)
+                tr.job_end(j, error is None, error)
         if tr:
             tr.job_start("stats")
         build_stats()

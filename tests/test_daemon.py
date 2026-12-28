@@ -213,7 +213,7 @@ def test_second_daemon_on_the_same_directory_exits_quietly(server, capsys):
 
 def test_catalog_or_lake_change_reloads_the_caches(server, monkeypatch):
     schema.all_specs()
-    assert schema.all_specs.cache_info().currsize == 1
+    assert schema.catalog_specs.cache_info().currsize == 1
     seen = []
     real = server._reset_caches
     monkeypatch.setattr(server, "_reset_caches", lambda: seen.append(1) or real())
@@ -223,7 +223,7 @@ def test_catalog_or_lake_change_reloads_the_caches(server, monkeypatch):
     assert _warm(server, ["api", "healthz"])["code"] == 0
     assert seen == [1]
     assert _warm(server, ["describe", "free_float"])["code"] == 0   # specs are parsed again after the reset
-    assert schema.all_specs.cache_info().currsize == 1
+    assert schema.catalog_specs.cache_info().currsize == 1
 
 
 def test_changed_code_makes_the_daemon_hand_over_and_exit(server, monkeypatch):

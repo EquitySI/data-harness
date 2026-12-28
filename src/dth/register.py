@@ -231,14 +231,15 @@ def _put(c: sa.Connection, lake: str, entries: dict[Key, Entry], files: dict[str
 def _catalog_rows() -> dict[sa.Table, list[dict]]:
     """The rows of the five catalog tables, parents first."""
     from .schema import all_specs
-    from .skills import REFERENCE_GROUPS, sources, tables_of
+    from .skills import INSTRUMENTS, REFERENCE_GROUPS, sources, tables_of
+    from .user_sources import tables
 
-    known, specs = sources(), all_specs()
+    known, specs, own = sources() | tables.sources(), all_specs(), tables.specs().values()
     used = dict.fromkeys(s for spec in specs.values() for s in spec.sources)
     return {
         source: [{"id": k, "name": known.get(k, {}).get("name") or k, **{f: known.get(k, {}).get(f) for f in ("url", "trust", "cadence")}} for k in dict.fromkeys([*known, *used])],
         category: [{"id": g} for g in REFERENCE_GROUPS],
         dataset: [{"id": s.id, "title": s.title, "domain": s.domain, "frequency": s.freq, "time_column": s.time.get("column")} for s in specs.values()],
         dataset_source: [{"dataset": s.id, "source": k, "position": n} for s in specs.values() for n, k in enumerate(dict.fromkeys(s.sources))],
-        dataset_category: [{"dataset": s.id, "category": g} for g in REFERENCE_GROUPS for s in tables_of(g)],
+        dataset_category: [{"dataset": s.id, "category": g} for g in REFERENCE_GROUPS for s in [*tables_of(g), *(s for s in own if g in (s.skills or [INSTRUMENTS]))]],
     }

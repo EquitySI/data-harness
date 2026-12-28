@@ -82,7 +82,8 @@ def column_dictionary() -> dict[str, Column]:
 
 
 @lru_cache(maxsize=1)
-def all_specs() -> dict[str, TableSpec]:
+def catalog_specs() -> dict[str, TableSpec]:
+    """The tables of catalog/tables/*.yaml, the same for everybody."""
     dic = column_dictionary()
     out: dict[str, TableSpec] = {}
     for path in sorted(TABLES_DIR.glob("*.yaml")):
@@ -107,3 +108,11 @@ def all_specs() -> dict[str, TableSpec]:
             raise ValueError(f"{path.name}: id '{spec.id}' must equal the file name")
         out[spec.id] = spec
     return out
+
+
+def all_specs() -> dict[str, TableSpec]:
+    """Every table: those of the catalog, and those that somebody added to this lake with `dth source add`."""
+    from .user_sources import tables
+
+    own = tables.specs()
+    return catalog_specs() | own if own else catalog_specs()

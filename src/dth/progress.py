@@ -79,6 +79,8 @@ class Tracker:
         self.weight = {j: expected_seconds(j, full) for j in jobs} | {"stats": STATS_SECONDS}
         self.status = {j: "pending" for j in self.names}
         self.seconds: dict[str, float] = {}
+        self.why: dict[str, str] = {}                     # job -> why it failed
+        self.counts: dict[str, dict] = {}                 # job -> new, changed and equal rows, where the job counts them
         self.frac = 0.0
         self.frames: list[tuple[float, float]] = []
         self.current: str | None = None
@@ -120,7 +122,8 @@ class Tracker:
             idx = self.names.index(self.current) + 1 if self.current in self.names else 0
             return {"id": self.id, "state": self.state, "params": self.params, "created_at": self.created_at, "finished_at": self.finished_at, "pid": os.getpid(),
                     "percent": round(self.percent(), 1), "job": self.current, "job_index": idx, "jobs_total": len(self.names) - 1,
-                    "jobs": [{"name": j, "status": self.status[j], "seconds": round(self.seconds.get(j, 0.0), 1), "expected": round(self.weight[j])} for j in self.names if j != "stats"],
+                    "jobs": [{"name": j, "status": self.status[j], "seconds": round(self.seconds.get(j, 0.0), 1), "expected": round(self.weight[j]),
+                              **({"error": self.why[j]} if j in self.why else {}), **({"rows": self.counts[j]} if j in self.counts else {})} for j in self.names if j != "stats"],
                     "sub": self.sub_state, "message": self.message, "tail": self.tail[-TAIL_LINES:], "elapsed": round(time.time() - self.started, 1),
                     "eta_seconds": None if self.eta() is None else round(self.eta()), "error": self.error,
                     "failed_jobs": [j for j in self.names if self.status[j] == "failed"]}
@@ -146,8 +149,11 @@ class Tracker:
             self.job_started = time.time()
         self.flush(force=True)
 
-    def job_end(self, name: str, ok: bool) -> None:
+    def job_end(self, name: str, ok: bool, error: str | None = None) -> None:
         with self._lock:
+            if error:
+                self.why[name] = " ".join(error.split())[:500]
+                self.counts.pop(name, None)
             self.seconds[name] = time.time() - self.job_started
             self.status[name] = "done" if ok else "failed"
             if ok and name != "stats":
@@ -219,6 +225,11 @@ def note(msg: str) -> bool:
 def sub(done: float, total: float, label: str = "") -> None:
     if _ACTIVE:
         _ACTIVE.sub(done, total, label)
+
+
+def rows(job: str, new: int, changed: int, equal: int) -> None:
+    if _ACTIVE:
+        _ACTIVE.counts[job] = {"new": new, "changed": changed, "equal": equal}
 
 
 @contextmanager

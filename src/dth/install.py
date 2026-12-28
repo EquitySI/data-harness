@@ -353,8 +353,8 @@ def install(agent_args=None, *, all_=False, detect=False, scope="user", project_
     pdir = Path(project_dir).expanduser().resolve()
     agents = select_agents(agent_args, all_, detect)
     if not agents:
-        print("no agent harness detected: pass --agent <name> (dth agents lists them) or --all")
-        return 1
+        print("no coding agent was found, so the skill was not placed. Later, when there is one: dth install --no-data (or name it: --agent NAME; dth agents lists them)")
+        return 0
     names, done, code = skill_names(only), set(), 0
     for key in agents:
         agent = AGENTS[key]

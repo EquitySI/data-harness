@@ -190,3 +190,40 @@ def test_refresh_commands_per_harness():
     assert install.refresh_commands(install.AGENTS["claude"], "project")[1] == ["claude", "plugin", "update", "dth@dth-skills", "--scope", "project"]
     assert install.refresh_commands(install.AGENTS["codex"], "user")[0] == ["codex", "plugin", "marketplace", "upgrade", "dth-skills"]
     assert install.refresh_commands(install.AGENTS["omp"], "user") == []          # omp reinstalls with --force every time
+
+
+# ------------------------------------------------------------------------------------------- a computer without a coding agent
+@pytest.fixture()
+def no_harness(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(skills, "generate", lambda: [])
+    monkeypatch.setattr(install.shutil, "which", lambda name: None)
+    return home
+
+
+def test_without_a_harness_the_install_ends_well_and_says_what_to_do_later(no_harness, capsys):
+    assert cli.run(["install", "--detected", "--no-data"]) == 0
+    assert "no coding agent" in (said := capsys.readouterr().out) and "dth install --no-data" in said
+    assert list(no_harness.iterdir()) == []
+    (no_harness / ".hermes").mkdir()                                       # the agent is there now: the command of the note places the skill
+    assert cli.run(["install", "--no-data"]) == 0
+    assert (no_harness / ".hermes" / "skills" / "dth" / "dth" / "SKILL.md").exists()
+
+
+def test_without_a_harness_the_data_is_installed(no_harness, tmp_path, monkeypatch, capsys):
+    from dth import paths, snapshot
+
+    unpacked = []
+    monkeypatch.setattr(paths, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(paths, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(snapshot, "addable", lambda: 3)
+    monkeypatch.setattr(snapshot, "restore", lambda: unpacked.append(1))
+    assert cli.run(["install", "--detected"]) == 0 and unpacked == [1]
+
+
+def test_an_unknown_name_stays_an_error(no_harness, capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.run(["install", "--agent", "claud", "--no-data"])
+    assert "unknown agent(s): claud" in str(e.value) and list(no_harness.iterdir()) == []

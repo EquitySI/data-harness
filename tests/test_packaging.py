@@ -153,6 +153,33 @@ def test_the_source_archive_installs_in_an_empty_home(archive):
     assert int(_ok([home / "tools" / "dth" / "bin" / "python", "-I", "-c", code], cwd=home, env=env).stdout) >= 51
 
 
+def test_make_install_in_a_home_without_a_coding_agent(tmp_path):
+    """The command is there, the skill waits for an agent, and nothing of it is an error. A wrong name of an agent is one."""
+    tracked = _run(["git", "-C", REPO, "ls-files", "-z", "--", ".", ":!snapshot"])
+    if tracked.returncode or not shutil.which("make"):
+        pytest.skip("needs a git checkout and make")
+    repo, home, tools = tmp_path / "dth", tmp_path / "home", tmp_path / "bin"
+    for name in filter(None, tracked.stdout.split("\0")):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO / name, repo / name)
+    home.mkdir()
+    tools.mkdir()
+    for name in ("bash", "sh", "make", "grep", "id", "uv", "env"):         # no harness of this computer is found
+        (tools / name).symlink_to(shutil.which(name))
+    env = {k: v for k, v in os.environ.items() if k in ("LANG", "TERM")}
+    env |= {"HOME": str(home), "PATH": f"{home}/.local/bin:{tools}", "UV_CACHE_DIR": _ok([UV, "cache", "dir"]).stdout.strip(), "UV_PYTHON": sys.executable, "UV_TOOL_DIR": str(home / "tools"),
+            "UV_TOOL_BIN_DIR": str(home / ".local" / "bin"), "DTH_NO_DAEMON": "1"}
+    done = _ok(["make", "install", "SKIP_DATA=1"], cwd=repo, env=env)
+    assert "no coding agent was found" in done.stdout and "dth install --no-data" in done.stdout and "installed." in done.stdout
+    doctor = _run(["dth", "doctor"], cwd=home, env=env)
+    assert doctor.returncode == 1 and str(home / ".lazyquant") in doctor.stdout and "EMPTY" in doctor.stdout and not doctor.stderr, doctor.stdout + doctor.stderr       # 1: there is no data yet
+    wrong = _run(["make", "install", "SKIP_DATA=1", "AGENT=claud"], cwd=repo, env=env)
+    assert wrong.returncode and "unknown agent(s): claud" in wrong.stderr
+    (home / ".hermes").mkdir()
+    _ok(["dth", "install", "--no-data"], cwd=home, env=env)
+    assert (home / ".hermes" / "skills" / "dth" / "dth" / "SKILL.md").is_file()
+
+
 def test_checkout_keeps_repo_catalog():
     from dth import paths
 

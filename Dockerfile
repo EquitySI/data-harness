@@ -15,6 +15,13 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src/ ./src/
+# the package build takes these into the wheel (pyproject.toml, force-include)
+COPY catalog/ ./catalog/
+COPY skills/ ./skills/
+COPY .claude-plugin/ ./.claude-plugin/
+COPY .codex-plugin/ ./.codex-plugin/
+COPY .agents/ ./.agents/
+COPY .omp-plugin/ ./.omp-plugin/
 RUN uv sync --frozen --no-dev
 
 # ---- Web build ------------------------------------------------------------------------------------

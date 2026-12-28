@@ -80,6 +80,19 @@ def test_dat_2_an_update_that_failed_changed_nothing(lake, updates, script):
             assert after_ == before, "DAT-2: an update without a run changed something"
 
 
+def test_dat_2_a_commit_whose_answer_got_lost_is_no_failure():
+    """An update that is reported as failed changed nothing. So one that did change the data must not be reported as failed."""
+    new, collected, _ = ONE[0]
+    calm = start({"a": 1}, [])
+    first = calm.calls
+    assert calm.update(new, collected) == "done"
+    commit = next(call for call, e in zip(calm.at, calm.events) if e["event"] == "commit" and call > first) - first
+    world = start({"a": 1}, dies_at(commit - 1, "answer_lost"))
+    said = world.update(new, collected)
+    assert world.runs["r1"]["state"] == "done" and next(world.script, None) is None, "DAT-2: the test did not lose the answer of the commit"
+    assert (said, world.live) == ("done", {"a": 2, "b": 2}), f"DAT-2: the update is committed, expected done, got {said} and {world.live}"
+
+
 @every(STORIES, *(({"a": 1}, ONE, dies_at(n, m)) for n in range(5, 24) for m in MOMENTS[1:]))
 def test_dat_3_the_register_follows_the_lake(lake, updates, script):
     world = start(lake, script)

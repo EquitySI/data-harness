@@ -166,7 +166,8 @@ def back(table: str) -> None:
     from dth.register import data_date
 
     with SqlRegister.open()._transaction() as c:
-        c.execute(sa.update(data_date).where(data_date.c.dataset == table).values(collected_at=datetime(2020, 1, 1, tzinfo=timezone.utc)))
+        mine = LakeFiles(store.DATA_DIR).identity()
+        c.execute(sa.update(data_date).where(data_date.c.lake == mine, data_date.c.dataset == table).values(collected_at=datetime(2020, 1, 1, tzinfo=timezone.utc)))
 
 
 def test_dat_1_markets_that_share_a_file(lake):
@@ -210,6 +211,14 @@ def test_dat_2_a_failed_update_changes_nothing(lake, error, reason):
     assert dates.answer() == before and (store.DATA_DIR / path_of("us")).read_bytes() == bytes_ and store.partitions(TABLE) == ["us"]
     files = LakeFiles(store.DATA_DIR)
     assert ("failed", reason) in {(r["state"], r["reason"]) for r in SqlRegister.open().last_runs(files.identity())} and not files.left()
+
+
+def test_dat_2_runs_of_the_same_second_keep_their_order(lake):
+    for n in range(8):
+        with commit.unit(f"job{n}"):
+            pass
+    last = SqlRegister.open().last_runs(LakeFiles(lake).identity(), 8)
+    assert [r["dataset"] for r in last] == [f"job{n}" for n in reversed(range(8))]
 
 
 KILLED = """

@@ -166,7 +166,7 @@ class LakeData:
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc).replace(microsecond=0)
+    return datetime.now(timezone.utc)
 
 
 _SESSION: Session | None = None

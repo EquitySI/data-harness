@@ -11,12 +11,15 @@ import socket
 import threading
 import zipfile
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 from ipaddress import ip_address, ip_network
 from urllib.parse import quote
 
+import openpyxl
 import polars as pl
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from hypothesis import strategies as st
 
@@ -249,6 +252,49 @@ def test_src_3_a_load_is_whole_or_an_error(rows, form, damage, where):
         assert error is None and as_rows(frame) == rows, f"SRC-3: expected the {len(rows)} rows of the source, got {error or as_rows(frame)}"
     else:
         assert error is not None, f"SRC-3: {damage} in {form}: expected an error, got {frame}"
+
+
+def in_each_form() -> dict[str, bytes]:
+    rows = pl.DataFrame({"day": ["2024-01-01", "2024-01-02", "2024-01-03"] * 20, "geo": ["a", "b", "c"] * 20, "value": [1.5, None, 3.0] * 20})
+    book, xlsx, parquet, packed_csv = openpyxl.Workbook(), io.BytesIO(), io.BytesIO(), io.BytesIO()
+    for row in (rows.columns, *rows.rows()):
+        book.active.append(list(row))
+    book.save(xlsx)
+    rows.write_parquet(parquet)
+    text = rows.write_csv().encode()
+    with zipfile.ZipFile(packed_csv, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("a.csv", text)
+    return {"csv": text, "json": json.dumps(rows.to_dicts()).encode(), "xlsx": xlsx.getvalue(), "parquet": parquet.getvalue(), "zip": packed_csv.getvalue(), "gzip": gzip.compress(text)}
+
+
+@pytest.mark.parametrize("form", ["csv", "json", "xlsx", "parquet", "zip", "gzip"])
+def test_src_3_damaged_bytes_are_a_table_or_a_plain_error(form):
+    """The file ends early, or one byte is another one: the reader never stops with an error of a library, and never takes the process down."""
+    whole = in_each_form()[form]
+    for at in range(0, len(whole), len(whole) // 700 + 1):
+        for body in (whole[:at], *(whole[:at] + bytes([whole[at] ^ bits]) + whole[at + 1:] for bits in (0xFF, 0x80, 0x01))):
+            try:
+                read(body)
+            except SourceError:
+                pass
+
+
+def test_src_2_a_small_parquet_file_with_a_huge_text():
+    out = io.BytesIO()
+    pq.write_table(pa.table({"a": pa.DictionaryArray.from_arrays(pa.array([0] * 100_000, pa.int32()), ["x" * 100_000])}), out)
+    assert len(out.getvalue()) < 100_000
+    with pytest.raises(Refused, match="bytes of text"):
+        read(out.getvalue())
+
+
+def test_the_types_of_a_parquet_file():
+    day, hour = date(2024, 1, 1), datetime(2024, 1, 1, 2, tzinfo=timezone.utc)
+    rows = {"a": ["x", None], "a.b": ["y", "z"], "day": [day, None], "at": [hour, None], "n": [1, None], "v": [float("nan"), 2.5], "yes": [True, None]}
+    out = io.BytesIO()
+    pl.DataFrame({**rows, "kind": pl.Series(["k", None], dtype=pl.Categorical), "parts": [[1], [2]], "bytes": [b"a", b"b"]}).write_parquet(out)
+    raw = read(out.getvalue())
+    assert raw.frame.to_dict(as_series=False) == {**rows, "at": [hour.replace(tzinfo=None), None], "v": [None, 2.5], "kind": ["k", None]}
+    assert "«parts»" in raw.notes[0] and "«bytes»" in raw.notes[0]
 
 
 # ------------------------------------------------------------------------------------------------------------ SRC-4

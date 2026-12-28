@@ -238,7 +238,7 @@ def test_plugin_manifests_describe_the_single_skill():
         d = json.loads((ROOT / f).read_text())
         assert "dth" in json.dumps(d)
     plugin = json.loads((ROOT / ".claude-plugin/plugin.json").read_text())
-    assert plugin["name"] == "dth" and plugin["version"] == "0.4.0" and "/dth:dth" in plugin["description"]
+    assert plugin["name"] == "dth" and plugin["version"] == "0.5.0" and "/dth:dth" in plugin["description"]
     market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
     assert "/dth:dth" in market["plugins"][0]["description"] and "/dth:<skill>" not in json.dumps(market)
 

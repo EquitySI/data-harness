@@ -6,6 +6,8 @@ For Linux and macOS, on Windows in WSL. The same steps upgrade an older version,
 |---|---|
 | your coding agent to do it | [the text for an agent](#for-a-coding-agent) |
 | to do it yourself | [Install](#install), [Check](#check) |
+| only the package, for another tool or an image | [Without the data](#without-the-data) |
+| data that dth does not have | [Add a source](#add-a-source) |
 | a newer version | [Upgrade](#upgrade) |
 | to get rid of it | [Remove](#remove) |
 
@@ -34,16 +36,35 @@ make install
 `make install` does three things, and running it again is safe:
 1. the command `dth` (and `dh`, its old name), which runs from this folder: keep the folder;
 2. the skill `dth` in every coding agent it finds. It takes skills from `skills/` only;
-3. the data in `~/.lazyquant/dth`, from the copy in the repository. A lake that is there already stays as it is.
+3. the data in `~/.lazyquant/dth`, from the copy in the repository. Was it stopped, run it again: it goes on with what is missing. A lake with other data stays as it is, and so does a table that you added.
 
 | to | run |
 |---|---|
-| leave out the data | `make install SKIP_DATA=1` |
+| leave out the data | `make install SKIP_DATA=1`; `dth restore` unpacks it later, also when you have added sources by then |
 | choose the agents (`dth agents` lists them) | `make install AGENT=claude,codex` |
 | see what would happen to the skills | `dth install --dry-run` |
 | put the skill into one project only | `dth install --no-data --no-plugin --scope project --project-dir PATH` |
 
 When `dth` is not found afterwards, add the folder that `make install` names to `PATH`. Restart your agent, so that it reads the skill.
+
+### Without the data
+The source archive of GitHub has the code, the catalog and the skill, but not the copy of the data: less than 1 MB instead of gigabytes. Another tool or an image can install the package from it:
+```bash
+uv tool install https://github.com/lazyquant-org/dth/archive/refs/heads/main.tar.gz
+```
+`dth restore` needs a clone. Without one, `dth update` downloads the data, or `DTH_HOME` names a folder that has it.
+
+### The dashboard in Docker
+`make up` makes `~/.lazyquant` as you and starts the container ([docs/DASHBOARD.md](docs/DASHBOARD.md)). Plain `docker compose up` stops with an error when that folder is not there.
+
+## Add a source
+Data that dth does not have, from a file or an address with a table in it, becomes a table like the others:
+```bash
+dth source look "ADDRESS"
+dth source add "ADDRESS" --table NAME
+dth update NAME
+```
+A source that needs a key: put the key into a variable whose name begins with `DTH_KEY_`, such as `DTH_KEY_ACME`, and add `--key-env DTH_KEY_ACME --key-header X-Api-Key`. dth stores the name, never the key. [docs/SOURCES.md](docs/SOURCES.md) has the rules and every option; your agent can do all of it.
 
 ## Check
 ```bash

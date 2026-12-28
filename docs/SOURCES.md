@@ -15,7 +15,7 @@ Every command takes `--json`. Exit codes: `0` done, `1` the source or a rule say
 
 ## What is stored, and where
 Both in the lake, never in the repository: the rows in `data/<category>/<table>/part.parquet`, the description in `data/.sources/<table>/source.parquet`. The description is data: address, format, columns, key, date column, category, how
-often. `dth snapshot`, `docs/COVERAGE.md` and the generated skill leave these tables out. In an empty lake run `dth restore` first: it does not write into a lake that has data already.
+often. `dth snapshot`, `docs/COVERAGE.md` and the generated skill leave these tables out. `dth restore` works before and after you add tables, and never touches them, also with `--force`.
 
 The category is one of the domains of dth. dth proposes one from the words in names, title and address, and says why. When it is not sure, `add` wants `--category`.
 

@@ -1,5 +1,7 @@
 # Skills
 
+This page is about the skill for **users** of dth. The skills for work on this repository are in `.agents/skills/`, with a table in [AGENTS.md](../AGENTS.md); `dth install` and the package never take those.
+
 dth is used by agents through **one skill**, `dth`, in [`skills/dth/`](../skills/dth/SKILL.md). Everything an agent needs is in it:
 `SKILL.md` (look-ahead guardrails, quickstart, routing), `references/` (workflow guides and one reference per domain group, with every table and every column) and `scripts/`.
 Adding a dataset never adds a skill: a table spec in `catalog/tables/` names its domain group, and `dth skills generate` puts it in that group's reference, the point-in-time matrix and the summary.
@@ -29,7 +31,7 @@ It touches nothing without such a marker file, and nothing at all when the new s
 | `references/conventions.md` | format: layout, partitions, keys, column dictionary, codes, units (thousand VND, minor currencies, percent vs ratio), null policy, multimedia normalization | hand |
 | `references/loading-and-panels.md` | Polars, `dth get` / `dth sql`, DuckDB, Parquet globs, JavaScript, pushdown, big tables; model-ready (symbol x date) panels, labels, embargoed splits | hand |
 | `references/catalog-and-validation.md` | `dth list / describe / find`, domains and tables, naming grammar, series ids; `dth validate` checks and the data-quality problems already fixed | hand |
-| `references/ingest-and-extract.md` | `dth update` / `dth refresh`, tickers by YAML, new sources and tables, HTML / PDF / XLSX extraction, `catalog/normalization.yaml`, `dth ingest-staged` | hand |
+| `references/ingest-and-extract.md` | `dth update` / `dth refresh`, tickers by YAML, HTML / PDF / XLSX extraction, `catalog/normalization.yaml`, `dth ingest-staged` | hand |
 | `references/pdf-understand.md` | the Tesseract -> anymd -> Vision loop below | hand |
 | `references/sources.md` | every source: trust tier, url, terms, cadence, credentials, tables | generated |
 | `references/domains/<group>.md` | domain guidance + **every table**: path, partition, frequency, grain, refresh, sources, a look-ahead block (time column, availability rule, `pit_safe`, LOOK-AHEAD WARNINGs) and a column dictionary (type, unit, nullable, meaning, PIT role), caveats, `dth validate` checks | hand + generated block |

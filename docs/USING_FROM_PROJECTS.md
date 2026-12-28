@@ -11,7 +11,7 @@ dth   acquire, normalise, document, validate; read-only for everyone else      (
 hypo-harness   hypotheses, studies, models, papers: the research harness that consumes the data   (its own repository)
 ```
 Data flows one way. hypo-harness (and any other app: dashboards, trading code, notebooks) reads dth and never writes to it, never keeps its own copy of a table, never re-documents a column; research code does not live in dth
-(AGENTS.md rule 7). When a study needs a dataset that does not exist, it is added to dth (`skills/dth/references/ingest-and-extract.md`) with a spec, a source and a trust tier, and every consumer gets it.
+(AGENTS.md rule 7). When a study needs a dataset that does not exist, it is added to dth ([dth-coding](../.agents/skills/dth-coding/SKILL.md)) with a spec, a source and a trust tier, and every consumer gets it.
 
 | a downstream app wants to ... | use | notes |
 |---|---|---|
@@ -21,7 +21,7 @@ Data flows one way. hypo-harness (and any other app: dashboards, trading code, n
 | call from another service | `dth web --api` (JSON on 127.0.0.1:8787) or `dth api ENDPOINT '{json}'` | read-only endpoints, `{"ok": ..., "data" | "error"}`; liveness `GET /healthz` |
 | let an agent do it | `/dth:dth` ([SKILLS.md](SKILLS.md)) | one skill: the agent reads the look-ahead guardrails, then the reference of the topic or dataset |
 
-A consuming project should pin the data it used: record `dth stats` / the table's `to` date (and the `snapshot/` commit) with each result, and rerun `dth update` deliberately, not implicitly in a pipeline.
+A consuming project should pin the data it used: record the entries of `dth dates --json` (last day covered and `version` per table and market, [REGISTER.md](REGISTER.md)) and the `snapshot/` commit with each result, and rerun `dth update` deliberately, not implicitly in a pipeline.
 
 ## 1. Install once
 ```bash
@@ -29,7 +29,7 @@ git clone https://github.com/lazyquant-org/dth && cd dth
 make install            # `dth` command + the dth skill in every detected agent harness + the data of snapshot/ unpacked into ~/.lazyquant/dth
 dth update               # snapshot -> today (incremental)
 ```
-`make install SKIP_DATA=1` skips the data; `make uninstall` removes everything. There is nothing to configure: the data goes to `~/.lazyquant/dth`, or stays in `~/.cache/equitysi-dh` when an earlier version put it there (`dth doctor` prints the folder in use).
+More, and how to upgrade: [INSTALL.md](../INSTALL.md). `make install SKIP_DATA=1` skips the data; `make uninstall` removes everything. There is nothing to configure: the data goes to `~/.lazyquant/dth`, or stays in `~/.cache/equitysi-dh` when an earlier version put it there (`dth doctor` prints the folder in use).
 Only sources that need an account read an environment variable (`DTH_FRED_API_KEY`, optional; `DTH_SEC_CONTACT`, optional courtesy contact for SEC).
 
 ## 2. Use it
@@ -57,7 +57,7 @@ dth.sql("select market, count(distinct symbol) from equity_ohlcv_1d group by 1")
 - Read a table's caveats before using it (`dth describe <table>`): survivorship, restatements, snapshots, units.
 - Stock lists are today's listings and index constituents are current members: a universe built from them is survivorship-biased unless you build it point-in-time.
 - Check the source tier (`dth describe`, each dataset's Schema tab in the dashboard): prices are vendor data (aggregator); cross-check before money decisions.
-- If a needed dataset is missing, add it to dth (table spec + source, `references/ingest-and-extract.md`), not to the consuming project.
+- If a needed dataset is missing, add it to dth (table spec + source, [dth-coding](../.agents/skills/dth-coding/SKILL.md)), not to the consuming project.
 - Keep the lake current with `dth update` (a cron job is fine: it is incremental).
 
 ## 4. Data comes with the repository

@@ -65,11 +65,14 @@ def test_wheel_and_sdist_contents(dist):
     assert "dth/_catalog/normalization.yaml" in names
     assert any(n.startswith("dth/_catalog/tables/") and n.endswith(".yaml") for n in names)
     assert not any(n.startswith("snapshot/") or "/snapshot/" in n for n in names)
+    assert "dth/_plugin/.agents/plugins/marketplace.json" in names
+    assert {n.split("/skills/")[1].split("/")[0] for n in names if "/skills/" in n} == {"dth"}          # SKL-3: no development skill
     with tarfile.open(dist["sdist"]) as t:
         snames = t.getnames()
     assert any(n.endswith("/catalog/columns.yaml") for n in snames)
     assert any("/catalog/tables/" in n and n.endswith(".yaml") for n in snames)
     assert not any("/snapshot/" in n for n in snames)
+    assert not any("/.agents/skills" in n for n in snames)
 
 
 def test_installed_wheel_finds_catalog(venv, outside):

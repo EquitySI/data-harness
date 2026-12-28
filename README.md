@@ -17,7 +17,7 @@ git clone https://github.com/lazyquant-org/dth && cd dth
 make install        # needs uv: the dth command, the dth skill in every agent harness you have, data unpacked from snapshot/ into ~/.lazyquant/dth (re-running is safe)
 dth                  # what is in the lake and how fresh        dth update   # snapshot -> today, incremental
 ```
-Nothing to configure. Variables exist only for sources with an account (`DTH_FRED_API_KEY`, `DTH_SEC_CONTACT`), for `dth web` (`DTH_HOST`, `DTH_PORT`, `DTH_READONLY`) and for the daemon (`DTH_NO_DAEMON`, `DTH_DAEMON_IDLE_SECS`).
+[INSTALL.md](INSTALL.md) has every step, the upgrade, the removal and a text to give to your coding agent. Nothing to configure. Variables exist only for sources with an account (`DTH_FRED_API_KEY`, `DTH_SEC_CONTACT`), for `dth web` (`DTH_HOST`, `DTH_PORT`, `DTH_READONLY`) for the daemon (`DTH_NO_DAEMON`, `DTH_DAEMON_IDLE_SECS`) and for the database of the register (`DATABASE_*`, `POSTGRES_*`); [.env.example](.env.example) lists them.
 
 **The old name.** This project was called data-harness. The command `dh`, `import data_harness` (with its submodules) and the `DH_*` variables still work and give the same result; a `DTH_*` variable wins over its
 `DH_*` twin. A data lake in `~/.cache/equitysi-dh` is used where it is; without one the data goes to `~/.lazyquant/dth` (`dth doctor` prints the folder). `dth install` replaces the skill and the plugin of the old name.
@@ -31,7 +31,7 @@ Nothing to configure. Variables exist only for sources with an account (`DTH_FRE
 | **Parquet** | DuckDB / Polars over `~/.lazyquant/dth/data/<domain>/<table>/**/*.parquet` (hive partitioned, see `skills/dth/references/loading-and-panels.md`) |
 | **browser** | `dth web` -> http://localhost:9876 (needs node >= 22); `make up` = Docker; `make up-traefik` = http://dth.equitysi.local, host overridable: `DTH_TRAEFIK_HOST=dth.example.local make up-traefik` ([docs/DASHBOARD.md](docs/DASHBOARD.md)) |
 
-**Fast CLI.** `dth` imports only the standard library until a command needs data (`dth --help` 0.6-2.1 s -> ~0.07 s). The read commands (`list describe find sample get profile sql watch markets instruments macro api doctor stats`)
+**Fast CLI.** `dth` imports only the standard library until a command needs data (`dth --help` 0.6-2.1 s -> ~0.07 s). The read commands (`list describe find sample get profile sql watch markets instruments macro api stats`)
 go to a warm local daemon that starts itself after the first one and exits after 30 idle minutes: `dth list` 0.6-2.5 s -> ~0.05 s. `DTH_NO_DAEMON=1` runs everything in-process; any failure falls back to that. Design and measurements: [docs/CLI_AND_DAEMON.md](docs/CLI_AND_DAEMON.md).
 
 | make | does |
@@ -124,11 +124,13 @@ prices are vendor data (Yahoo), index constituents are current members, so cross
 | dashboard, JSON API, Docker, Traefik (`dth.equitysi.local`) | [docs/DASHBOARD.md](docs/DASHBOARD.md) |
 | consuming from other projects (hypo-harness, Python, CLI, Parquet) | [docs/USING_FROM_PROJECTS.md](docs/USING_FROM_PROJECTS.md) |
 | updating the data, terminal UI, snapshot in git | [docs/UPDATING.md](docs/UPDATING.md), [docs/TUI.md](docs/TUI.md), [docs/SNAPSHOT.md](docs/SNAPSHOT.md) |
+| up to which day the data is covered (`dth dates`), SQLite or PostgreSQL for that register | [docs/REGISTER.md](docs/REGISTER.md) |
 | coverage per table, what was wrong and repaired | [docs/COVERAGE.md](docs/COVERAGE.md), [docs/DATA_QUALITY_LOG.md](docs/DATA_QUALITY_LOG.md) |
-| rules for contributors and agents | [AGENTS.md](AGENTS.md) |
+| install, check, upgrade, remove | [INSTALL.md](INSTALL.md) |
+| rules for contributors and agents, and the skills for work on this repository | [AGENTS.md](AGENTS.md), `.agents/skills/` |
 
 ## Maintain and extend
 ```bash
 dth update && dth validate && dth stats && dth coverage --write && dth skills generate && uv run pytest -q
 ```
-Add instruments in `catalog/universes/*.yaml`; add a source or table per `skills/dth/references/ingest-and-extract.md` (spec + `sources.yaml` + `dth skills generate` + test). Layout: `catalog/` (specs, sources), `skills/`, `src/dth/`, `web/`, `snapshot/`, `docs/`, `tests/`.
+Add instruments in `catalog/universes/*.yaml`; add a source or table per [dth-coding](.agents/skills/dth-coding/SKILL.md) (spec + `sources.yaml` + `dth skills generate` + test). Layout: `catalog/` (specs, sources), `skills/`, `src/dth/`, `web/`, `snapshot/`, `docs/`, `tests/`.

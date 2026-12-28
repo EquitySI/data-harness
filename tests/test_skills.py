@@ -321,7 +321,7 @@ def test_cli_doc_covers_every_command_and_variable():
 
 
 def test_relative_links_in_docs_resolve():
-    for name in ("README.md", "AGENTS.md", *(f"docs/{p.name}" for p in (ROOT / "docs").glob("*.md"))):
+    for name in ("README.md", "AGENTS.md", "INSTALL.md", *(f"docs/{p.name}" for p in (ROOT / "docs").glob("*.md")), *(p.relative_to(ROOT).as_posix() for p in (ROOT / ".agents" / "skills").rglob("*.md"))):
         base = (ROOT / name).parent
         for target in re.findall(r"\]\(([^)#\s]+)", (ROOT / name).read_text()):
             if "://" in target or target.startswith("mailto:"):
@@ -329,7 +329,11 @@ def test_relative_links_in_docs_resolve():
             assert (base / target).exists(), f"{name}: broken link {target}"
 
 
-def test_agents_md_documents_daemon_and_traefik():
-    text = (ROOT / "AGENTS.md").read_text()
-    for needle in ("dth daemon", "DTH_NO_DAEMON", "DTH_DAEMON_IDLE_SECS", "make up-traefik", "compose.traefik.yaml", "/api/healthz", "docs/CLI_AND_DAEMON.md", "docs/SKILLS.md"):
-        assert needle in text, needle
+def test_agents_md_leads_to_the_daemon_and_traefik():
+    pages = {"docs/CLI_AND_DAEMON.md": ("dth daemon", "DTH_NO_DAEMON", "DTH_DAEMON_IDLE_SECS"),
+             "docs/DASHBOARD.md": ("make up-traefik", "compose.traefik.yaml", "/api/healthz"), "docs/SKILLS.md": ("dth pdf-prep",)}
+    agents = (ROOT / "AGENTS.md").read_text()
+    for page, needles in pages.items():
+        assert f"]({page})" in agents, page
+        for needle in needles:
+            assert needle in (ROOT / page).read_text(), (page, needle)

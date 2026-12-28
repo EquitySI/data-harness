@@ -20,7 +20,7 @@ COPY catalog/ ./catalog/
 COPY skills/ ./skills/
 COPY .claude-plugin/ ./.claude-plugin/
 COPY .codex-plugin/ ./.codex-plugin/
-COPY .agents/ ./.agents/
+COPY .agents/plugins/ ./.agents/plugins/
 COPY .omp-plugin/ ./.omp-plugin/
 RUN uv sync --frozen --no-dev
 

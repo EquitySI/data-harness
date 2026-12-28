@@ -1,6 +1,6 @@
 # Ingest and extract
 
-Getting data into the lake: downloads, new sources, and documents (HTML / PDF / XLSX) through the staged gate.
+Getting data into the lake: downloads, new tickers, and documents (HTML / PDF / XLSX) through the staged gate.
 
 ## Ingest
 
@@ -26,14 +26,8 @@ then `dth refresh etf_ohlcv_1d --only us`. Equity universes also come from publi
 `sp400`, `sp600` are opt-in: `dth refresh equity_ohlcv_1d --only sp400`).
 Any Yahoo ticker works: suffix -> market (`.T`=jp, `.HK`=hk, `.L`=gb, `.DE`=de, `.NS`=in ... see `refdata.SUFFIX_MARKET`).
 
-### Add a new source (new data type or market)
-1. **Probe first** (no key, no login, stable URL). Real data only; if no free real source exists, do not create the table.
-2. `src/dth/sources/<name>.py`: one function per dataset returning a polars DataFrame in catalog column names. Use `sources.http.get` (retries, UA).
-   Credentials are the only environment variables: `DTH_FRED_API_KEY`, `DTH_SEC_CONTACT` (optional); declare any new one in `catalog/sources.yaml` (`env:`).
-3. If the shape is new: `catalog/tables/<table>.yaml` (grain, columns from `columns.yaml`, `time:` semantics, `caveats`, `checks`, `fks`) - add new columns to `columns.yaml` first.
-4. Register a job in `refresh.JOBS` that calls `store.write_table(table, df, mode="upsert")`. The writer casts to the spec, rejects unknown columns and duplicate keys, partitions, sorts, writes zstd.
-5. `dth refresh <table> && dth validate && dth stats`; add a test if the parser has edge cases.
-6. Update the relevant domain reference (`skills/dth/references/domains/<group>.md`, hand-written part above the generated block: what it is, caveats, example), then `dth skills generate`.
+### A new source or table
+That is a change of dth itself: open the repository and follow its [AGENTS.md](https://github.com/lazyquant-org/dth/blob/main/AGENTS.md), which names the skill for it. Do not create a table of your own in the lake.
 
 Timestamps: convert to UTC naive ms; decide what `available_at` is and write it in the spec's `time.available`. Never store scrape time as data time (store it in no column; it is irrelevant).
 
@@ -148,4 +142,4 @@ res = dth.ingest_staged(
 ### 5. Hard rules
 - Real downloaded/extracted data only; `dth ingest-staged` refuses 0-row inputs and never fabricates or zero-fills gaps.
 - Check `dth describe <table>` before staging to verify exact grain, column names, units, and time semantics ([conventions](conventions.md), [point-in-time](point-in-time.md)).
-- After adding a new table or source, run `dth validate && dth stats && dth coverage --write && dth skills generate` ([validate](catalog-and-validation.md), [ingest](ingest-and-extract.md)).
+- After an ingest, run `dth validate <table>` and `dth stats` ([validate](catalog-and-validation.md)).

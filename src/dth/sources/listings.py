@@ -14,6 +14,7 @@ import warnings
 import pandas as pd
 import polars as pl
 
+from ..gaps import Incomplete, say
 from . import http
 
 warnings.filterwarnings("ignore")
@@ -121,7 +122,8 @@ SCREENER = {  # job key -> Yahoo exchange codes. Only companies with a market ca
 
 
 def screener(key: str) -> pl.DataFrame:
-    """Every listed company (with a market cap) of the exchange(s) of `key`, via Yahoo's screener, largest first."""
+    """Every listed company (with a market cap) of the exchange(s) of `key`, via Yahoo's screener, largest first. A page that does not come is an error:
+    `Incomplete` with what the other pages had, or RuntimeError when there was nothing."""
     import time
 
     import yfinance as yf
@@ -129,20 +131,24 @@ def screener(key: str) -> pl.DataFrame:
 
     from ..refdata import yahoo_market
 
-    out = []
+    out, failed = [], []
     for code in SCREENER[key]:
         q = EquityQuery("and", [EquityQuery("eq", ["exchange", code]), EquityQuery("gt", ["intradaymarketcap", 0])])
         off = 0
         while off < 9750:
-            quotes: list = []
+            quotes, error = [], None
             for attempt in range(6):  # Yahoo throttles bursts with empty answers: back off and ask again
                 try:
-                    quotes = yf.screen(q, size=250, offset=off, sortField="intradaymarketcap", sortAsc=False).get("quotes", [])
-                except Exception:
-                    quotes = []
-                if quotes or off > 0:   # a later page may legitimately be empty (end of list)
+                    quotes, error = yf.screen(q, size=250, offset=off, sortField="intradaymarketcap", sortAsc=False).get("quotes", []), None
+                except Exception as e:
+                    error = say(e)
+                if quotes or (off > 0 and not error):   # a later page may legitimately be empty (end of list)
                     break
                 time.sleep(8 * (attempt + 1))
+            if not quotes and off == 0 and not error:
+                error = "only empty answers"
+            if error:
+                failed.append(f"{code} from {off:,} on: {error}")
             for x in quotes:
                 sym = x.get("symbol")
                 if sym and x.get("quoteType") == "EQUITY":
@@ -154,8 +160,11 @@ def screener(key: str) -> pl.DataFrame:
             time.sleep(1.0)
         time.sleep(3.0)
     if not out:
-        raise RuntimeError(f"Yahoo screener returned nothing for {SCREENER[key]}")
-    return _frame(out, source="screener").unique("symbol", keep="first")
+        raise RuntimeError(f"Yahoo screener returned nothing for {SCREENER[key]}" + (f": {failed[0]}" if failed else ""))
+    got = _frame(out, source="screener").unique("symbol", keep="first")
+    if failed:
+        raise Incomplete(got, f"Yahoo screener, {'; '.join(failed)}")
+    return got
 
 
 LISTINGS = {"us": us, "jp": jp, "tw": tw, "au": au, "kr": kr, "cn": cn_sz, **{k: (lambda k=k: screener(k)) for k in SCREENER}}

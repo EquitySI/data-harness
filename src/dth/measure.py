@@ -8,7 +8,7 @@ from pathlib import Path
 
 import polars as pl
 
-from . import staging, store
+from . import price_rows, staging, store
 from .schema import TableSpec, all_specs
 from .versions import Content
 
@@ -34,7 +34,7 @@ def _table(table: str, spec: TableSpec, markets: set[str | None] | None) -> dict
     files = store.lake_files(table)
     if spec.partition == "market":      # one file per market: its bytes are the content (a file with the same rows is never replaced)
         by_market = {Path(path).parent.name.removeprefix("market="): file for path, file in files.items()}
-        return {m: _file(file, spec) for m, file in by_market.items() if markets is None or m in markets}
+        return {m: _file(file, spec, m) for m, file in by_market.items() if markets is None or m in markets}
     if not files:
         return {}
     df = store.load(table)              # several markets in a file, or one market in several files
@@ -44,11 +44,13 @@ def _table(table: str, spec: TableSpec, markets: set[str | None] | None) -> dict
     return {m: _rows(part, spec) for (m,), part in parts.items() if markets is None or m in markets}
 
 
-def _file(file: Path, spec: TableSpec) -> Content:
-    column = spec.time.get("column")
-    last = pl.scan_parquet(file, hive_partitioning=False).select(pl.len().alias("rows"), *([pl.col(column).max().alias("last")] if column else []))
-    row = last.collect().row(0, named=True)
-    return Content("file:" + staging.sha256(file), row["rows"], _day(row.get("last")))
+def _file(file: Path, spec: TableSpec, market: str) -> Content:
+    column, rows = spec.time.get("column"), pl.scan_parquet(file, hive_partitioning=False)
+    if spec.id in price_rows.TABLES:
+        n, last = rows.select(pl.len()).collect().item(), price_rows.last_day(rows, spec.id, market)
+    else:
+        n, last = rows.select(pl.len(), pl.col(column).max().alias("last") if column else pl.lit(None).alias("last")).collect().row(0)
+    return Content("file:" + staging.sha256(file), n, _day(last))
 
 
 def _rows(df: pl.DataFrame, spec: TableSpec) -> Content:

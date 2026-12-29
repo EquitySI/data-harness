@@ -20,12 +20,13 @@ dth validate                                  # the quality gate of a real lake:
 | most | nothing: a temporary lake (`lake` in `tests/conftest.py`) and a register of their own |
 | `test_lake.py` and some of the API, terminal and web tests | a real lake; without one they skip themselves |
 | `test_packaging.py`, `test_rename.py` | `uv`, and the network for the packages of a new environment |
+| `test_install_agents.py` | `DTH_TEST_AGENTS=1` and the real `claude` and `codex` commands; CI skips it |
 | `test_pdf_preprocess.py` | `pdftoppm`, `tesseract` with `osd`, `anymd` |
 
 ## Rules for a test
 - No test reads or writes the home of the person who runs it. A test of `dth install`, `dth uninstall` or the command as a process sets `HOME` to a temporary folder and clears `DTH_*`, `DH_*`, `DATABASE_*`, `POSTGRES_*` and the config folders of the harnesses.
 - A test that starts a daemon gives it a folder of its own and stops only that one.
-- No network in a test of a source: give the parser a small saved answer.
+- No network in a test of a source: give the parser a small saved answer. `tests/fake_yahoo.py` answers the real yfinance.
 - Fix the code, not the check. Do not skip, weaken or delete a test to get a pass.
 
 ## The register on PostgreSQL
@@ -35,7 +36,7 @@ DATABASE_BACKEND=postgres DATABASE_DSN=postgresql://... uv run pytest -q tests/t
 ```
 
 ## Risky logic
-`logic.json` has the rules for updates, versions, the choice of the database, what install and uninstall may do, added sources, their names after an upgrade, and the restore. Each has a property test in `tests/test_commit_rules.py`, `test_database_settings.py`, `test_register.py`, `test_install_rules.py`, `test_source_rules.py` or `test_snapshot_restore.py`; `logic/tla/` has the model of an interrupted update. `LOGIC_CASES=<n>` sets the number of random cases.
+`logic.json` has the rules for updates, versions, the choice of the database, what install and uninstall may do, added sources, their names after an upgrade, the restore, what an update did not get, and rows that are no prices. Each has a property test in `tests/test_commit_rules.py`, `test_database_settings.py`, `test_register.py`, `test_install_rules.py`, `test_source_rules.py`, `test_update_rules.py` or `test_snapshot_restore.py`; `logic/tla/` has the model of an interrupted update. `LOGIC_CASES=<n>` sets the number of random cases.
 Never weaken a rule to get a pass. After a change on purpose, record the saved runs again and say in the pull request which rule changed.
 
 ## What CI runs

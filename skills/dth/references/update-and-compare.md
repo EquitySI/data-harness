@@ -20,6 +20,7 @@ dth dates NAME --json                              # another version = the data 
 | the same `version` | nothing changed; the source was asked at `collected_at` |
 | `rows.new` | so many new rows, up to `data_to` |
 | `rows.changed` | the source corrected earlier values: name them, a result built on them may move |
+| `"status": "partial"` | an error took a part away: `missing` names the market, how many symbols (`null`: the list of the whole exchange) and the reason. The rest is stored; run the same update again |
 | `"status": "failed"` | the reason in `error`; the old rows are still there, up to the old `data_to` |
 
 `rows` stands there for added sources only. For the other tables compare `version` and `rows` of `dth dates`. Compare a version for "not the same", never for "greater".

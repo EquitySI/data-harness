@@ -197,7 +197,7 @@ class Exchange:
                     body = fake_yahoo.chart(symbol, source.bars.get(symbol))
                 else:
                     body = []
-                self.send_response(200)
+                self.send_response(404 if "yahoo" in path and "/chart/" not in path else 200)       # yfinance asks elsewhere too for a symbol without bars
                 self.end_headers()
                 self.wfile.write(json.dumps(body).encode())
 

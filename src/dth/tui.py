@@ -22,7 +22,7 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, Checkbox, DataTable, Footer, Header, Input, ProgressBar, RadioButton, RadioSet, SelectionList, Static, TabbedContent, TabPane, TextArea
 from textual.widgets.selection_list import Selection
 
-from . import api, progress, updater
+from . import api, gaps, progress, updater
 from .explore import _fmt
 
 UP, DOWN, DIM, WARN = "green", "red", "grey50", "yellow"
@@ -680,9 +680,10 @@ class UpdateScreen(ModalScreen):
             self.query_one("#utitle", Static).update("Update data")
             return
         head = {"queued": "Starting ...", "running": "Updating data", "cancelled": "Update stopped", "failed": "Update failed"}.get(st["state"], "Update finished")
-        if st["state"] == "done" and st["failed_jobs"]:
-            head = "Update finished with errors"
-        color = "bold " + (UP if st["state"] == "done" and not st["failed_jobs"] else DOWN if st["state"] in ("failed", "cancelled") or st["failed_jobs"] else "")
+        failed, partial = st["failed_jobs"], st.get("partial_jobs", [])
+        if st["state"] == "done" and (failed or partial):
+            head = "Update finished with errors" if failed else "Update finished, but not complete"
+        color = "bold " + (UP if st["state"] == "done" and not failed and not partial else DOWN if st["state"] in ("failed", "cancelled") or failed or partial else "")
         self.query_one("#utitle", Static).update(Text(head, style=color.strip()))
         self.query_one("#uhead", Static).update(Text(f"job {st['id']}   {'full history' if st['params'].get('full') else 'incremental'}"
                                                      + (f"   only {','.join(st['params']['only'])}" if st["params"].get("only") else ""), style=DIM))
@@ -694,13 +695,15 @@ class UpdateScreen(ModalScreen):
         if st.get("error") and st["state"] == "failed":
             d.append(f"\n{st['error']}", style=DOWN)
         self.query_one("#udetail", Static).update(d)
-        icons = {"done": ("✓", UP), "failed": ("✗", DOWN), "running": ("…", "cyan"), "pending": ("·", DIM), "cancelled": ("■", DOWN)}
+        icons = {"done": ("✓", UP), "partial": ("!", DOWN), "failed": ("✗", DOWN), "running": ("…", "cyan"), "pending": ("·", DIM), "cancelled": ("■", DOWN)}
         t = Text()
         for j in st["jobs"]:
             ic, col = icons.get(j["status"], ("·", DIM))
             t.append(f"{ic} ", style=col)
             t.append(f"{j['name']:<28}", style="bold" if j["status"] == "running" else "")
-            t.append((progress.duration(j["seconds"]) if j["status"] in ("done", "failed") else f"~{progress.duration(j['expected'])}" if j["status"] == "pending" else "") + "\n", style=DIM)
+            t.append((progress.duration(j["seconds"]) if j["status"] in progress.ENDED else f"~{progress.duration(j['expected'])}" if j["status"] == "pending" else "") + "\n", style=DIM)
+            for m in j.get("missing", []):
+                t.append(f"    missing {gaps.line(m)}\n", style=DOWN)
         self.query_one("#ujoblist", Static).update(t)
         self.query_one("#ulog", Static).update(Text("\n".join(l[:160] for l in st["tail"][-4:]), style=DIM))
 
@@ -759,8 +762,9 @@ class DhApp(App):
             job, self._updating = progress.read(self._updating), None
             self.sub_title = base
             if job and job["state"] == "done":
-                self.notify("Data update finished" + (f" with {len(job['failed_jobs'])} failed: {', '.join(job['failed_jobs'])}" if job["failed_jobs"] else ""),
-                            severity="warning" if job["failed_jobs"] else "information")
+                partial = job.get("partial_jobs", [])
+                self.notify("Data update finished" + (f" with {len(job['failed_jobs'])} failed: {', '.join(job['failed_jobs'])}" if job["failed_jobs"] else "")
+                            + (f", not complete: {', '.join(partial)}" if partial else ""), severity="warning" if job["failed_jobs"] or partial else "information")
                 self.reload_all()
             elif job:
                 self.notify(f"Data update {job['state']}", severity="warning")

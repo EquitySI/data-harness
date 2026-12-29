@@ -237,3 +237,26 @@ def test_an_update_started_elsewhere_shows_in_the_header_and_reloads_when_done(j
             assert "updating" not in app.sub_title
             assert app.pane("datasets").loaded is True and app.pane("sql").loaded is False   # the list reloads after the data changed, the SQL tab when shown
     asyncio.run(go())
+
+
+def test_an_update_that_is_not_complete_says_what_is_missing(jobs):
+    """The window alone, so it needs no lake."""
+    from textual.app import App
+
+    st = write_job(jobs, state="done", percent=100)
+    st["partial_jobs"] = ["equity_ohlcv_1d"]
+    st["jobs"][0] |= {"status": "partial", "missing": [{"market": "hu", "symbols": None, "reason": "timeout"}, {"market": "jp", "symbols": 14, "reason": "limit"}]}
+    (jobs / f"{st['id']}.json").write_text(json.dumps(st))
+
+    async def go():
+        app = App()
+        async with app.run_test(size=(140, 40)) as pilot:
+            screen = tui.UpdateScreen()
+            await app.push_screen(screen)
+            screen.watching = st["id"]
+            screen.tick()
+            await pilot.pause()
+            text = {k: str(screen.query_one(k, Static).render()) for k in ("#utitle", "#ujoblist")}
+            assert text["#utitle"] == "Update finished, but not complete"
+            assert "! equity_ohlcv_1d" in text["#ujoblist"] and "missing hu: its list of symbols (timeout)" in text["#ujoblist"] and "missing jp: 14 symbols (limit)" in text["#ujoblist"]
+    asyncio.run(go())

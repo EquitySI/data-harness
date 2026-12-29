@@ -28,7 +28,7 @@ description: >-
 | part | modules |
 |---|---|
 | read and write the lake | `store`, `schema`, `catalog` (find, describe), `pit` (as-of joins), `structure`, `universe`, `refdata` |
-| collect | `refresh` (the jobs), `sources/*` (one module per source), `build/*`, `updater` and `progress` (`dth update`: plan, percent, job files, lock) |
+| collect | `refresh` (the jobs), `sources/*` (one module per source), `build/*`, `updater` and `progress` (`dth update`: plan, percent, job files, lock), `gaps` (what an error took from a job: asked again, then named), `price_rows` (the pure rule: which rows are no prices) |
 | documents | `normalize`, `pdf_preprocess` |
 | the register | `versions` (the pure rule), `commit` (order of the steps), `staging` (files beside the lake), `register`, `db_sqlite`, `db_postgres`, `database` (settings), `measure`, `dates` ([docs/REGISTER.md](../../../docs/REGISTER.md)) |
 | quality | `validate` |
@@ -39,7 +39,7 @@ description: >-
 - `cli.py`, `daemon.py` (client part), `env.py` and `__init__.py` import only the standard library. Everything heavy, SQLAlchemy too, is imported inside the command that needs it.
 - The lake changes in one place: `commit.unit(dataset)`. `store.write_table` inside it writes the files beside the lake, and the commit puts files and register in place together.
 - SQL that only one database knows is in `db_sqlite.py` or `db_postgres.py`, which have the same functions. No other module asks which backend it has.
-- What an agent harness gets is `PLUGIN_ROOT` in `paths.py`: the plugin manifests and `skills/`. The wheel takes the same (`pyproject.toml`), never `.agents/skills/`.
+- What an agent harness gets is `paths.plugin_folder()`: a small folder with the plugin manifests and `skills/`, written from `PLUGIN_ROOT`. The wheel takes the same files (`pyproject.toml`), never `.agents/skills/`.
 - Research code, studies and models belong to the project that uses the data.
 
 ## The lake on disk

@@ -36,8 +36,33 @@ dth refresh ...                             # the same command under its old nam
 Dataset names: `dth update --list` (24 jobs, in the order they run: prices first, because later jobs read the instruments they create). A skill name expands to the tables that skill owns.
 `--only` takes market codes (`us`, `jp`, `vn` ...) or source ids (`yahoo`, `worldbank`, `bis`, `sec` ...); what a job accepts is in its table's page of `dth describe`.
 
-Exit codes: `0` finished, `1` finished with failed datasets (the others were updated) or failed, also when the register cannot be opened or another process writes to the lake, `2` bad arguments (unknown dataset), `3` another update is running, `130` cancelled.
+Exit codes: `0` finished and complete, `1` finished with failed or partial datasets (the others were updated) or failed, also when the register cannot be opened or another process writes to the lake, `2` bad arguments (unknown dataset), `3` another update is running, `130` cancelled.
 A failing source never stops the rest: it is reported (`✗ name`) and listed at the end.
+
+## When a part is missing
+A dataset is **partial** (`!`) when an error took something away and the rest came: the list of symbols of an exchange, or the bars of some symbols (a limit, a timeout, a locked file). What came is stored.
+At the end of the dataset dth waits 30 seconds and asks once more for what is missing. What is missing then stands at the end of the update, in `dth update --status`, in the dashboard and in the TUI, and the exit code is `1`:
+```text
+update partial in 6m12s (100%) - not complete: equity_ohlcv_1d. What came is stored; the next dth update asks for the rest
+  missing  hu: its list of symbols (RuntimeError: ...)
+  missing  jp: 14 symbols (YFRateLimitError: ...)
+```
+Run the same dataset again to fill the gap, for one market with `--only hu`. A symbol the source does not know (delisted, renamed) is no error and is not counted.
+This holds for the prices, from Yahoo, VNDirect and Binance. The other datasets still write a source that failed to the log only, on a line that starts with `!`.
+
+In `--json` and the job file the state of the run is `done`, `partial_jobs` names the datasets, and such a job has `"status": "partial"` and `"missing": [{"market": "jp", "symbols": 14, "reason": "..."}]`; `"symbols": null` is a list.
+
+## Rows that are no prices
+Some vendors send a row for a day without a session. dth does not store these, and the next update of a market takes out those that an earlier version stored:
+- open, high, low and volume are all 0, in every price table;
+- for shares and ETFs, a weekend day on which no row of the market traded or moved. The weekend is that of the market on that date: Tel Aviv has Saturday and Sunday since January 2026, Riyadh Friday and Saturday since June 2013. One trade or one new price in the market makes the day a session.
+
+The update says how many it took out (`empty rows taken out: br 4`; `"removed": {"br": 4}` in the job), `dth validate` warns about those that are still stored, and `dth dates` takes the newest day from the other rows.
+A volume of 0 alone is no reason: indices and FX have none. A weekday on which nothing moved, mostly a public holiday, stays too: telling it from a real day needs the calendar of the exchange.
+
+## Memory and cache
+An update of all shares (`equity_ohlcv_1d`) needs **about 8 GB of memory**. With less, update one market at a time: `dth update equity_ohlcv_1d --only us`.
+yfinance keeps the time zones of symbols in a small database that every program of the user shares, and a program that writes to it locks the others out. dth has its own in `yfinance/` of its cache folder; the first update copies what the shared one knows.
 
 ## Tables that you added
 A table from `dth source add` ([SOURCES.md](SOURCES.md)) is a dataset like the others: `dth update NAME`, `dth update` and the domain groups include it. For such a table the update also counts its rows: `12 new, 3 changed, 940 equal`,
@@ -59,7 +84,7 @@ A lock (`cache/jobs/update.lock`, with the process id) allows a single update. A
 ## Job files
 Every run writes `~/.lazyquant/dth/cache/jobs/<id>.json` (state, percent, per-dataset results, the last log lines; written at most four times a second), and a background run
 also `<id>.log` (the full log). The last 25 runs are kept. This is how the dashboard and the TUI watch a run that another process executes, and what `--follow` and `--status` read.
-States: `queued` (process starting), `running`, `done` (possibly with `failed_jobs`), `failed` (the run itself crashed), `cancelled`.
+States: `queued` (process starting), `running`, `done` (possibly with `failed_jobs` or `partial_jobs`), `failed` (the run itself crashed), `cancelled`.
 
 ## In the dashboard
 Sidebar **Update data**: *Everything*, *One data skill* or *Choose datasets* (with the last data date and usual duration of each), *Re-download the full history*, *Only some markets or sources*,

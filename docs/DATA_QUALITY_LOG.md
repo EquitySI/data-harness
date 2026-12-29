@@ -178,3 +178,10 @@ PDFs through the loop: 87 (5 USDA WASDE, 78 research reports, 4 SBV press releas
 | `short_interest` | 197,624 | 198,441 | 2026-12-16 | 2026-12-16 |
 | `text_posts` | 71,135 | 80,373 | 2026-11-09 | 2026-12-17 |
 | `yield_curve_1d` | 374,368 | 374,383 | 2026-12-16 | 2026-12-16 |
+
+## 2026-12-29 - price rows that are no prices
+Checked on the price tables of the committed snapshot. `dth update` no longer stores such rows and takes the stored ones out with the next update of the market; the rule is in [UPDATING.md](UPDATING.md#rows-that-are-no-prices).
+
+- Open, high, low and volume all 0: 40 rows of shares (vn 21, br 13, my 5, us 1) and 2 of indices (ar 1, vn 1); none in ETFs, FX, futures and crypto.
+- Weekend days of shares on which nothing traded or moved: sa 3,341 rows (98 Thursdays from 2010 to 2013, before its weekend moved to Friday and Saturday), il 5 rows (Fridays from 2012 to 2014).
+- **Left in the lake:** 1,193 weekdays in 32 markets, about 275,000 rows of shares, on which every row is flat with volume 0. Most are public holidays that the vendor filled with the close before. Without the calendar of each exchange they cannot be told from a real day whose volumes the vendor lost.

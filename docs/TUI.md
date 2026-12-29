@@ -31,7 +31,7 @@ dashboard and the CLI views (`dth.api`), in the same process; it never writes.
 ## Update the data (`u`)
 A window to download the latest data: *Everything* or *Choose datasets* (arrows move, Space ticks), *Re-download the full history*, an optional *only markets / sources* box (`us,jp`),
 and the plan with an estimate (`24 dataset(s), about 48m07s`). **Start update** switches to the progress view: percent bar, current dataset and step, elapsed and time left, one line per dataset
-and the last log lines; **Stop the update** cancels it; **Close** or `Esc` leaves it running in the background. While an update runs (started here, in the dashboard or with `dth update` in another terminal)
+(*partial* with what is missing, when a source did not give everything) and the last log lines; **Stop the update** cancels it; **Close** or `Esc` leaves it running in the background. While an update runs (started here, in the dashboard or with `dth update` in another terminal)
 the header shows `updating data NN%`, and when it ends a notice appears and every tab reloads. Details: [UPDATING.md](UPDATING.md).
 
 ## The same without the UI

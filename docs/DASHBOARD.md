@@ -77,7 +77,7 @@ The image sets `DTH_NO_DAEMON=1`: `docker compose exec dth dth ...` runs in-proc
 ## Update data from the dashboard
 The sidebar button **Update data** (a **↻** on every dataset, and the link `/#update`) opens a dialog: choose everything, one data skill or datasets, optionally the full history and some markets or
 sources, see the estimate, start. It then shows the progress bar with percent, current dataset, ETA and log, and the button shows `Updating NN%` until it ends; *Stop the update* cancels. The update runs
-in a separate process (`dth update --detach`), so closing the dialog or reloading the page does not stop it. Full description: [UPDATING.md](UPDATING.md).
+in a separate process (`dth update --detach`). A dataset that is not complete is marked *partial*, with the markets, what is missing and why. Closing the dialog or reloading the page does not stop the update. Full description: [UPDATING.md](UPDATING.md).
 
 The two endpoints that change anything, `update_start` and `update_cancel`, accept only a `POST` of a page of the dashboard itself, opened as `localhost`, by an address or by the name in `DTH_PUBLISHED_HOST`.
 They are on when the dashboard is for this computer only, and off when it is open to a network, unless `DTH_WEB_UPDATES=1`. `DTH_READONLY=1` turns them off everywhere. Set either in the shell or in `.env`; compose passes both. Reading the status and the plan stays open.

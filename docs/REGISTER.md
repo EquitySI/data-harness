@@ -16,7 +16,7 @@ dth dates --rebuild                        # make the register again from the fi
 | field | meaning |
 |---|---|
 | `table`, `market` | `market` is `null` for a table that has none |
-| `data_to` | the last day covered, `YYYY-MM-DD`; `null` for a table without a time |
+| `data_to` | the last day covered, `YYYY-MM-DD`; `null` for a table without a time. In a price table the newest day with a real price: [rows that are no prices](UPDATING.md#rows-that-are-no-prices) do not count |
 | `collected_at` | when an update last collected it, UTC; an update that found nothing new changes only this |
 | `version` | a whole number that goes up by one exactly when an update changed the stored data |
 | `rows` | rows stored |
@@ -25,6 +25,7 @@ dth dates --rebuild                        # make the register again from the fi
 **To see whether data changed, compare `version` for "not the same", never for "greater".** A new database counts from 1 again, so a lower number also means that you must read the data again.
 
 Without a lake the answer is an empty list. A lake that is not in the register yet, such as one of an earlier version, gets its entries from its files at the first `dth dates` or update; that reads every file once.
+An entry that an earlier version made from a row that is no price keeps its day until the next update of that market, or `dth dates --rebuild`.
 
 ## How an update and the register stay together
 Each dataset of a `dth update` is one unit: all of its files and its entries in the register change, or none.

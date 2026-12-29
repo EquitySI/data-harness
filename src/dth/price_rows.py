@@ -35,6 +35,11 @@ _ZERO = pl.all_horizontal(pl.col("open", "high", "low", "volume") == 0).fill_nul
 _FLAT = ((pl.col("volume") == 0) & pl.all_horizontal(pl.col(c) == pl.col("close") for c in PRICES[:3])).fill_null(False)
 
 
+def _known(rows: pl.LazyFrame, table: str) -> bool:
+    """Is it a price table with every column the rule reads? A file that another program wrote may lack some."""
+    return table in TABLES and {*KEY, *PRICES, "volume"} <= set(rows.collect_schema().names())
+
+
 def weekend(market: str) -> pl.Expr | None:
     """Is `date` a weekend day of this market? None: dth does not know its week."""
     if market not in MARKET_CURRENCY:
@@ -48,7 +53,7 @@ def weekend(market: str) -> pl.Expr | None:
 
 def empty(rows: pl.LazyFrame, table: str, market: str) -> pl.DataFrame:
     """The keys (symbol, date) of the empty rows among all rows that one market has in one table."""
-    if table not in TABLES:
+    if not _known(rows, table):
         return pl.DataFrame(schema={"symbol": pl.String, "date": pl.Date})
     found = rows.filter(_ZERO).select(KEY).collect()
     closed = weekend(market) if table in BY_SESSION else None
@@ -72,7 +77,7 @@ def without(rows: pl.DataFrame, keys: pl.DataFrame) -> pl.DataFrame:
 def last_day(rows: pl.LazyFrame, table: str, market: str) -> date | None:
     """The newest day with a real row."""
     top = rows.select(pl.col("date").max()).collect().item()
-    if top is None or table not in TABLES:
+    if top is None or not _known(rows, table):
         return top
     closed = weekend(market) if table in BY_SESSION else None
     doubtful = _ZERO if closed is None else _ZERO | (closed & _FLAT)

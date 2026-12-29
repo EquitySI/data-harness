@@ -49,26 +49,28 @@ export function Progress({ percent, state }: { percent: number; state?: string }
   );
 }
 
-const ICON: Record<string, string> = { done: "✓", failed: "✗", running: "…", pending: "·", cancelled: "■" };
+const ICON: Record<string, string> = { done: "✓", partial: "!", failed: "✗", running: "…", pending: "·", cancelled: "■" };
 
 function RunView({ job, onNew, onClose }: { job: UpdateJob; onNew: () => void; onClose: () => void }) {
   const [stopping, setStopping] = useState<"no" | "asked" | "sent">("no");
   const [err, setErr] = useState<string | null>(null);
   const running = active(job);
+  const partial = job.partial_jobs ?? [];
+  const missing = job.jobs.flatMap((j) => (j.missing ?? []).map((m) => ({ ...m, job: j.name })));
   const cancel = async (force: boolean) => {
     setErr(null);
     try { await api("update_cancel", { job_id: job.id, force }); setStopping("sent"); } catch (e) { setErr((e as Error).message); }
   };
   const head = job.state === "queued" ? "Starting…" : job.state === "running" ? (stopping === "sent" ? "Stopping…" : "Updating data")
-    : job.state === "cancelled" ? "Update stopped" : job.state === "failed" ? "Update failed" : job.failed_jobs.length ? "Update finished with errors" : "Update finished";
-  const cls = job.state === "done" && !job.failed_jobs.length ? "up" : job.state === "running" || job.state === "queued" ? "" : "down";
+    : job.state === "cancelled" ? "Update stopped" : job.state === "failed" ? "Update failed" : job.failed_jobs.length ? "Update finished with errors" : partial.length ? "Update finished, but not complete" : "Update finished";
+  const cls = job.state === "done" && !job.failed_jobs.length && !partial.length ? "up" : job.state === "running" || job.state === "queued" ? "" : "down";
   return (
     <>
       <h2 className={cls} style={{ marginBottom: 6 }}>{head}</h2>
       <div className="row" style={{ alignItems: "baseline", marginBottom: 6 }}>
         <span style={{ fontSize: 28, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{job.percent.toFixed(job.percent < 10 || job.percent >= 100 ? 1 : 0)}%</span>
         <span className="muted">
-          {job.job === "stats" ? "finishing: rebuilding the coverage stats" : job.job ? `${job.job} (${job.job_index}/${job.jobs_total})` : running ? "starting" : `${job.jobs.filter((j) => j.status === "done").length}/${job.jobs_total} datasets`}
+          {job.job === "stats" ? "finishing: rebuilding the coverage stats" : job.job ? `${job.job} (${job.job_index}/${job.jobs_total})` : running ? "starting" : `${job.jobs.filter((j) => j.status === "done" || j.status === "partial").length}/${job.jobs_total} datasets`}
           {job.sub && job.job !== "stats" ? ` · ${job.sub.label ? job.sub.label + " " : ""}${num(job.sub.done, 0)}/${num(job.sub.total, 0)}` : ""}
         </span>
         <span className="spacer" />
@@ -77,6 +79,14 @@ function RunView({ job, onNew, onClose }: { job: UpdateJob; onNew: () => void; o
       <Progress percent={job.percent} state={job.state} />
       {job.error && job.state !== "cancelled" && <div className="alert" style={{ marginTop: 10 }}><strong>Error.</strong> <span className="muted">{job.error}</span></div>}
       {job.failed_jobs.length > 0 && <div className="alert" style={{ marginTop: 10 }}><strong>{job.failed_jobs.length} dataset(s) failed:</strong> <span className="muted">{job.failed_jobs.join(", ")}. The others were updated; run <code>dth update -v</code> for the details.</span></div>}
+      {missing.length > 0 && (
+        <div className="alert" style={{ marginTop: 10 }}>
+          <strong>Not complete.</strong> <span className="muted">What came is stored; the next update asks for the rest.</span>
+          <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+            {missing.map((m) => <li key={`${m.job}-${m.market}-${m.symbols === null}`}><strong>{m.market}</strong>: {m.symbols === null ? "its list of symbols" : `${num(m.symbols, 0)} symbol${m.symbols === 1 ? "" : "s"}`} <span className="muted">({m.reason})</span></li>)}
+          </ul>
+        </div>
+      )}
       <div className="upd-cols">
         <div>
           <h3>Datasets</h3>
@@ -84,7 +94,7 @@ function RunView({ job, onNew, onClose }: { job: UpdateJob; onNew: () => void; o
             {job.jobs.map((j) => (
               <li key={j.name} className={j.status}>
                 <span className="ic">{ICON[j.status]}</span><span className="nm">{j.name}</span>
-                <span className="faint">{j.status === "done" || j.status === "failed" ? duration(j.seconds) : j.status === "pending" ? `~${duration(j.expected)}` : ""}</span>
+                <span className="faint">{j.status === "done" || j.status === "partial" || j.status === "failed" ? duration(j.seconds) : j.status === "pending" ? `~${duration(j.expected)}` : ""}</span>
               </li>
             ))}
           </ul>
@@ -145,7 +155,7 @@ function PickView({ last, onStarted, preset }: { last: UpdateJob | null; onStart
     <>
       <h2 style={{ marginBottom: 4 }}>Update data</h2>
       <p className="muted" style={{ margin: "0 0 10px" }}>Downloads the latest data from the sources again and merges it into the lake: new rows are added, and rows the source now reports differently are replaced. Runs in the background; you can close this window.</p>
-      {last && <p className="faint" style={{ margin: "0 0 10px", fontSize: 12.5 }}>Last update: {last.state}{last.failed_jobs.length ? ` with ${last.failed_jobs.length} failed` : ""}{last.finished_at ? ` · ${last.finished_at.replace("T", " ").slice(0, 16)} UTC` : ""} · {duration(last.elapsed)}</p>}
+      {last && <p className="faint" style={{ margin: "0 0 10px", fontSize: 12.5 }}>Last update: {last.state}{last.failed_jobs.length ? ` with ${last.failed_jobs.length} failed` : ""}{last.partial_jobs?.length ? `, not complete: ${last.partial_jobs.join(", ")}` : ""}{last.finished_at ? ` · ${last.finished_at.replace("T", " ").slice(0, 16)} UTC` : ""} · {duration(last.elapsed)}</p>}
       <div className="row" role="radiogroup" aria-label="What to update" style={{ marginBottom: 8 }}>
         {([["all", "Everything"], ["skill", "One data skill"], ["pick", "Choose datasets"]] as const).map(([v, l]) => (
           <label key={v} className="row" style={{ gap: 5 }}><input type="radio" name="scope" checked={scope === v} onChange={() => setScope(v)} /> {l}</label>

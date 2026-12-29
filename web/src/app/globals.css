@@ -169,7 +169,7 @@ dialog.modal::backdrop { background: rgba(0,0,0,.45); }
 @media (max-width: 640px) { .upd-cols { grid-template-columns: minmax(0, 1fr); } }
 .upd-jobs { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; font-size: 13px; }
 .upd-jobs li { display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; padding: 2px 0; color: var(--text-3); }
-.upd-jobs li.done { color: var(--text); } .upd-jobs li.done .ic { color: var(--up); } .upd-jobs li.failed .ic { color: var(--down); } .upd-jobs li.failed { color: var(--down); }
+.upd-jobs li.done { color: var(--text); } .upd-jobs li.done .ic { color: var(--up); } .upd-jobs li.failed .ic, .upd-jobs li.partial .ic { color: var(--down); } .upd-jobs li.partial { color: var(--text); } .upd-jobs li.failed { color: var(--down); }
 .upd-jobs li.running { color: var(--accent); font-weight: 600; }
 .upd-log { max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: 11.5px; margin: 0; }
 .upd-pick { max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px 8px; }

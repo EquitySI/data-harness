@@ -54,11 +54,13 @@ export type Relations = {
 
 export type UpdateState = "queued" | "running" | "done" | "failed" | "cancelled";
 export type UpdateParams = { datasets: string[]; skill: string | null; only: string[]; full: boolean };
+/** What a source did not give: `symbols` is null when it was the list of the market itself. */
+export type UpdateMissing = { market: string; symbols: number | null; reason: string };
 export type UpdateJob = {
   id: string; state: UpdateState; params: UpdateParams; percent: number; job: string | null; job_index: number; jobs_total: number;
-  jobs: { name: string; status: "pending" | "running" | "done" | "failed" | "cancelled"; seconds: number; expected: number }[];
+  jobs: { name: string; status: "pending" | "running" | "done" | "partial" | "failed" | "cancelled"; seconds: number; expected: number; missing?: UpdateMissing[]; removed?: Record<string, number> }[];
   sub: { done: number; total: number; label: string } | null; message: string; tail: string[]; elapsed: number; eta_seconds: number | null;
-  error: string | null; failed_jobs: string[]; finished_at?: string | null;
+  error: string | null; failed_jobs: string[]; partial_jobs?: string[]; finished_at?: string | null;
 };
 export type UpdateDataset = { name: string; title: string; domain: string; skills: string[]; feeds: string[]; last: string | null; age_days: number | null; expected_seconds: number; expected_full_seconds: number };
 export type UpdateDatasets = { datasets: UpdateDataset[]; skills: string[]; running: UpdateJob | null };

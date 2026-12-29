@@ -193,6 +193,13 @@ def test_emp_2_no_other_row_changes(table, market, rows, frame):
     assert price_rows.empty(kept.lazy(), table, market).is_empty(), f"EMP-R2: {table} {market}: a second update takes more out of {rows}"
 
 
+def test_emp_2_a_file_without_these_columns_is_left_alone():
+    """The register describes every file of a lake, also one that a user or another program wrote."""
+    frame = pl.DataFrame({"symbol": ["S"], "date": [date(2026, 11, 8)], "close": [1.0]})
+    assert price_rows.empty(frame.lazy(), "equity_ohlcv_1d", "hu").is_empty()
+    assert price_rows.last_day(frame.lazy(), "equity_ohlcv_1d", "hu") == date(2026, 11, 8)
+
+
 @lakes
 def test_emp_3_the_newest_day_is_that_of_a_real_row(table, market, rows, frame):
     gone = no_prices(table, market, rows)

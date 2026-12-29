@@ -2,10 +2,16 @@
 import argparse
 import json
 import os
+import sqlite3
+from datetime import timedelta
+from pathlib import Path
 
+import fake_yahoo
+import polars as pl
 import pytest
 
-from dth import progress, refresh, updater
+from dth import dates, progress, refresh, store, updater
+from dth.sources import listings, wikipedia
 
 
 @pytest.fixture()
@@ -257,3 +263,74 @@ def test_http_actions_need_a_same_origin_post(fake, monkeypatch):
         assert post("update_status") == 200                                                   # reading is still fine
     finally:
         srv.shutdown()
+
+
+# ---- an update says what it did not get (issue 32). The real yfinance, with made-up answers
+EQUITY = "equity_ohlcv_1d"
+SUNDAY = fake_yahoo.last(6)
+FRIDAY = SUNDAY - timedelta(days=2)
+
+
+@pytest.fixture()
+def yahoo(fake, tmp_path, monkeypatch):
+    """A lake with one share of Hungary, and an exchange list that names it and a new one."""
+    from yfinance import cache
+
+    monkeypatch.undo()                                      # the jobs are the real ones here
+    monkeypatch.setattr(store, "DATA_DIR", tmp_path / "lake")
+    for name, value in {"JOBS_DIR": tmp_path / "jobs", "LOCK_FILE": tmp_path / "jobs" / "update.lock", "TIMING_FILE": tmp_path / "timing.json", "CACHE_DIR": tmp_path}.items():
+        monkeypatch.setattr(progress, name, value)
+    monkeypatch.setenv("DATABASE_DIR", str(tmp_path / "db"))
+    monkeypatch.setattr(refresh, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(refresh, "build_stats", lambda: None)
+    monkeypatch.setattr(wikipedia, "constituents", lambda key: pl.DataFrame({c: [] for c in ("symbol", "name", "sector", "market", "index")}))
+    for manager, field, value in ((cache._TzCacheManager, "_tz_cache", None), (cache._TzDBManager, "_db", None), (cache._TzDBManager, "_cache_dir", str(tmp_path / "shared"))):
+        monkeypatch.setattr(manager, field, value)
+    source = fake_yahoo.Yahoo(monkeypatch)
+    source.bars = {"OLD.BD": [fake_yahoo.bar(FRIDAY)], "NEW.BD": [fake_yahoo.bar(FRIDAY)]}
+    monkeypatch.setattr(listings, "LISTINGS", {"hu": lambda: fake_yahoo.listed("hu", "OLD.BD", "NEW.BD")})
+    store.write_table("instruments", pl.DataFrame([{"asset_class": "equity", "market": "hu", "symbol": "OLD.BD", "name": "Old", "source": "exchange"}]))
+    store.write_table(EQUITY, stored("hu", "OLD.BD", FRIDAY - timedelta(days=1)))
+    return source
+
+
+def stored(market, symbol, *days, **row):
+    return pl.DataFrame([{"market": market, "symbol": symbol, "date": d, **{c: 10.0 for c in ("open", "high", "low", "close", "volume")}, **row} for d in days])
+
+
+def in_lake(market="hu", table=EQUITY):
+    return set(store.load(table, market=market).select("symbol", "date").iter_rows())
+
+
+def test_a_list_that_fails_is_no_success(yahoo, monkeypatch, capsys):
+    def down():
+        raise RuntimeError("the exchange does not answer")
+
+    monkeypatch.setattr(listings, "LISTINGS", {"hu": down})
+    code = updater.cli(ns(datasets=[EQUITY], only="hu"))
+    out = capsys.readouterr().out
+    assert code != 0 and "hu" in out and "the exchange does not answer" in out
+
+
+def test_symbols_lost_to_a_locked_cache_are_no_success(yahoo, tmp_path, capsys):
+    from yfinance import cache
+
+    folder = Path(cache._TzDBManager.get_location())
+    folder.mkdir(exist_ok=True)
+    other = sqlite3.connect(folder / "tkr-tz.db", isolation_level=None)       # another program that uses yfinance
+    other.execute("PRAGMA journal_mode=wal")
+    other.execute("CREATE TABLE _tz_kv (key VARCHAR(255) NOT NULL PRIMARY KEY, value VARCHAR(255)) WITHOUT ROWID")
+    other.execute("BEGIN IMMEDIATE")
+    try:
+        code = updater.cli(ns(datasets=[EQUITY], only="hu"))
+    finally:
+        other.close()
+    came = ("NEW.BD", FRIDAY) in in_lake()
+    assert came or (code != 0 and "hu" in capsys.readouterr().out), "NEW.BD is missing and the update says that all is well"
+
+
+def test_an_empty_row_of_a_sunday_is_no_new_day(yahoo):
+    yahoo.bars["OLD.BD"] = [fake_yahoo.bar(FRIDAY), fake_yahoo.zeros(SUNDAY)]
+    fake_yahoo.update()
+    assert max(day for _, day in in_lake()) == FRIDAY
+    assert [r["data_to"] for r in dates.answer([EQUITY], "hu")] == [FRIDAY.isoformat()]

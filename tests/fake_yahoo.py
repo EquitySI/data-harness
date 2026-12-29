@@ -30,6 +30,19 @@ def zeros(day: date, close: float = 10.0) -> Bar:
     return day, 0.0, 0.0, 0.0, close, 0
 
 
+def chart(symbol: str, rows: list[Bar] | None) -> dict:
+    """What Yahoo sends for a symbol with these rows; None: it does not know the symbol."""
+    if rows is None:
+        return {"chart": {"result": None, "error": {"code": "Not Found", "description": "No data found, symbol may be delisted"}}}
+    columns = list(zip(*sorted(rows)))
+    meta = {"exchangeTimezoneName": "UTC", "currency": "USD", "instrumentType": "EQUITY", "validRanges": ["1d", "max"], "priceHint": 2, "symbol": symbol,
+            "regularMarketTime": 0, "gmtoffset": 0, "timezone": "UTC", "dataGranularity": "1d", "range": "",
+            "currentTradingPeriod": {p: {"start": 0, "end": 0, "timezone": "UTC", "gmtoffset": 0} for p in ("pre", "regular", "post")}}
+    quote = dict(zip(("open", "high", "low", "close", "volume"), map(list, columns[1:])))
+    stamps = [int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp()) for d in columns[0]]
+    return {"chart": {"error": None, "result": [{"meta": meta, "timestamp": stamps, "indicators": {"quote": [quote], "adjclose": [{"adjclose": quote["close"]}]}}]}}
+
+
 class Answer:
     status_code, url = 200, "https://yahoo.example"
 
@@ -38,6 +51,13 @@ class Answer:
 
     def json(self) -> dict:
         return self.body
+
+
+class NotFound(Exception):
+    """An HTTP error of the client that yfinance uses."""
+
+    class response:
+        status_code = 404
 
 
 class Yahoo:
@@ -49,25 +69,18 @@ class Yahoo:
         self.bars: dict[str, list[Bar]] = {}
         self.errors: dict[str, list[Exception]] = {}
         self.asked: Counter[str] = Counter()
-        monkeypatch.setattr(YfData, "get", lambda _, url, params=None, timeout=30: self.answer(url.rsplit("/", 1)[1], params))
-        monkeypatch.setattr(YfData, "cache_get", lambda _, url, params=None, timeout=30: self.answer(url.rsplit("/", 1)[1], params))
+        for name in ("get", "cache_get"):
+            monkeypatch.setattr(YfData, name, lambda _, url, params=None, timeout=30: self.answer(url, params))
 
-    def answer(self, symbol: str, params: dict) -> Answer:
+    def answer(self, url: str, params: dict) -> Answer:
+        symbol = url.rsplit("/", 1)[1]
+        if "/chart/" not in url:                                                 # yfinance looks for the first two unknown symbols elsewhere too
+            raise NotFound(f"HTTP Error 404: {symbol}")
         if "range" not in params:                                                # that one only asks for the time zone
             self.asked[symbol] += 1
             if self.errors.get(symbol):
                 raise self.errors[symbol].pop(0)
-        rows = self.bars.get(symbol)
-        if rows is None:
-            return Answer({"chart": {"result": None, "error": {"code": "Not Found", "description": "No data found, symbol may be delisted"}}})
-        rows = sorted(rows)
-        columns = list(zip(*rows))
-        meta = {"exchangeTimezoneName": "UTC", "currency": "USD", "instrumentType": "EQUITY", "validRanges": ["1d", "max"], "priceHint": 2, "symbol": symbol,
-                "regularMarketTime": 0, "gmtoffset": 0, "timezone": "UTC", "dataGranularity": "1d", "range": "",
-                "currentTradingPeriod": {p: {"start": 0, "end": 0, "timezone": "UTC", "gmtoffset": 0} for p in ("pre", "regular", "post")}}
-        quote = dict(zip(("open", "high", "low", "close", "volume"), map(list, columns[1:])))
-        stamps = [int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp()) for d in columns[0]]
-        return Answer({"chart": {"error": None, "result": [{"meta": meta, "timestamp": stamps, "indicators": {"quote": [quote], "adjclose": [{"adjclose": quote["close"]}]}}]}})
+        return Answer(chart(symbol, self.bars.get(symbol)))
 
 
 def listed(market: str, *symbols: str) -> pl.DataFrame:

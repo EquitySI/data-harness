@@ -12,6 +12,7 @@ from datetime import date, datetime, timezone
 
 import polars as pl
 
+from ..gaps import say
 from . import http
 
 FINFO = "https://api-finfo.vndirect.com.vn/v4"
@@ -55,9 +56,9 @@ def _ts(x):
 # ------------------------------------------------------------------------------------------------ master
 def stock_master(log=print) -> pl.DataFrame:
     """Instrument master + ICB levels for every stock ever listed on HOSE/HNX/UPCOM (listed and delisted)."""
-    ind = _rows("industry_classification", None, 1000, log) or []
+    ind = _rows("industry_classification", None, 1000, log)
     nodes, by_ticker = [], {}
-    for it in ind:
+    for it in ind or []:
         lvl = int(it["industryLevel"]) if str(it.get("industryLevel", "")).isdigit() else None
         code = str(it.get("industryCode", ""))
         nodes.append({"scheme": "icb", "code": code, "level": lvl, "parent_code": it.get("higherLevelCode") or None,
@@ -66,7 +67,9 @@ def stock_master(log=print) -> pl.DataFrame:
             t = t.strip()
             if t and lvl:
                 by_ticker.setdefault(t, {})[lvl] = (code, nodes[-1]["name_en"], nodes[-1]["name_local"])
-    stocks = _rows("stocks", "type:STOCK~floor:HOSE,HNX,UPCOM", 5000, log) or []
+    stocks = _rows("stocks", "type:STOCK~floor:HOSE,HNX,UPCOM", 5000, log)
+    if not ind or not stocks:
+        raise RuntimeError("VNDirect sent no list of the Vietnamese stocks and their industries")
     rows, cls = [], []
     for s in stocks:
         sym = s["code"]
@@ -80,33 +83,41 @@ def stock_master(log=print) -> pl.DataFrame:
 
 
 # ------------------------------------------------------------------------------------------------- prices
-def bars(symbols: list[str], *, start: str = "2000-01-01", workers: int = 8, log=print) -> pl.DataFrame:
+def bars(symbols: list[str], *, start: str = "2000-01-01", workers: int = 8, log=print) -> tuple[pl.DataFrame, dict[str, str]]:
+    """-> bars, and the symbols that an error lost with its reason."""
     t0 = int(datetime.fromisoformat(start).replace(tzinfo=timezone.utc).timestamp())
     t1 = int(time.time()) + 86400
 
     def one(sym):
         try:
             j = http.get(DCHART, params={"resolution": "D", "symbol": sym, "from": t0, "to": t1}, headers=H, timeout=45, retries=3).json()
-        except Exception:
-            return None
+        except Exception as e:
+            return say(e)
         if j.get("s") != "ok" or not j.get("t"):
             return None
         d = pl.DataFrame({"symbol": sym, "ts": j["t"], "open": j["o"], "high": j["h"], "low": j["l"], "close": j["c"], "volume": j["v"]})
         # dchart stamps each session at 00:00 Asia/Ho_Chi_Minh (=17:00 UTC of the day before)
         return d.with_columns(pl.from_epoch("ts", "s").dt.offset_by("7h").dt.date().alias("date")).drop("ts")
 
-    out, bad = [], []
+    out, bad, lost = [], [], {}
     with ThreadPoolExecutor(workers) as ex:
         for n, (sym, r) in enumerate(zip(symbols, ex.map(one, symbols)), 1):
-            (out if r is not None else bad).append(r if r is not None else sym)
+            if isinstance(r, str):
+                lost[sym] = r
+            elif r is None:
+                bad.append(sym)
+            else:
+                out.append(r)
             if n % 300 == 0:
                 log(f"    dchart {n}/{len(symbols)}")
     if bad:
         log(f"    dchart: no data for {len(bad)} symbols (e.g. {bad[:5]})")
+    if lost:
+        log(f"    ! dchart: {len(lost)} symbols lost to an error (e.g. {next(iter(lost.items()))})")
     if not out:
-        return pl.DataFrame()
+        return pl.DataFrame(), lost
     df = pl.concat(out).with_columns(pl.col("open", "high", "low", "close", "volume").cast(pl.Float64), pl.lit(None, dtype=pl.Float64).alias("adj_close"))
-    return df.filter(pl.col("date") < datetime.now(timezone.utc).date())  # completed sessions only
+    return df.filter(pl.col("date") < datetime.now(timezone.utc).date()), lost  # completed sessions only
 
 
 # --------------------------------------------------------------------------------------------------- flows

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 
 import polars as pl
 
+from ..gaps import say
 from . import http
 
 SPOT = "https://api.binance.com/api/v3"
@@ -25,16 +26,20 @@ def top_usdt_pairs(n: int = 100) -> pl.DataFrame:
     return df
 
 
-def klines(symbols: list[str], start: str = "2017-08-01", workers: int = 6, log=print) -> pl.DataFrame:
+def klines(symbols: list[str], start: str = "2017-08-01", workers: int = 6, log=print) -> tuple[pl.DataFrame, dict[str, str]]:
+    """-> bars, and the symbols of which an error took some or all bars, with its reason."""
     t_start = int(datetime.fromisoformat(start).replace(tzinfo=timezone.utc).timestamp() * 1000)
     now_ms = int(time.time() * 1000)
+
+    lost: dict[str, str] = {}
 
     def one(sym):
         rows, cur = [], t_start
         while cur < now_ms:
             try:
                 k = http.get_json(f"{SPOT}/klines", params={"symbol": sym, "interval": "1d", "startTime": cur, "limit": 1000}, timeout=60)
-            except Exception:
+            except Exception as e:
+                lost[sym] = say(e)
                 break
             if not k:
                 break
@@ -55,7 +60,7 @@ def klines(symbols: list[str], start: str = "2017-08-01", workers: int = 6, log=
             if n % 25 == 0:
                 log(f"    binance klines {n}/{len(symbols)}")
     df = pl.DataFrame(out, schema={"symbol": pl.String, "date": pl.Date, **{c: pl.Float64 for c in ["open", "high", "low", "close", "volume", "quote_volume", "trades", "taker_buy_volume"]}}, orient="row")
-    return df.with_columns(pl.lit(None, dtype=pl.Float64).alias("adj_close"))
+    return df.with_columns(pl.lit(None, dtype=pl.Float64).alias("adj_close")), lost
 
 
 def funding(symbols: list[str], start: str = "2019-09-01", workers: int = 6, log=print) -> pl.DataFrame:

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import polars as pl
 
-from . import progress, store, universe
+from . import gaps, price_rows, progress, staging, store, universe
 from .catalog import build_stats
 from .paths import CACHE_DIR
 from .refdata import iso, norm_sector, yahoo_market
@@ -43,7 +43,7 @@ def _exists(table: str) -> bool:
     return bool(store.partition_files(table))
 
 
-PRICE_TABLES = ("equity_ohlcv_1d", "index_ohlcv_1d", "etf_ohlcv_1d", "fx_ohlcv_1d", "future_ohlcv_1d", "crypto_ohlcv_1d", "corporate_actions")
+PRICE_TABLES = (*price_rows.TABLES, "corporate_actions")
 
 
 def purge_incomplete(tables: list[str]) -> None:
@@ -59,6 +59,30 @@ def purge_incomplete(tables: list[str]) -> None:
                 kept = df.filter(pl.col("date") < today)
                 store.stage(path, None if kept.is_empty() else kept)
                 log(f"  purged {df.height - kept.height} incomplete rows from {path.rsplit('/', 1)[0]}")
+
+
+def take_out_empty(tables: list[str]) -> dict[str, int]:
+    """Take the empty rows (price_rows.py) out of every market that the open update has written, stored ones and new ones.
+    -> market: how many of them the lake had."""
+    unit, taken = staging.current(), {}
+    for table in tables:
+        if table not in price_rows.TABLES:
+            continue
+        for path, file in store.lake_files(table).items():
+            if path not in unit.files:
+                continue
+            market = path.split("/market=", 1)[1].split("/", 1)[0]
+            keys = price_rows.empty(pl.scan_parquet(file, hive_partitioning=False), table, market)
+            if keys.is_empty():
+                continue
+            lake = store.DATA_DIR / path
+            old = pl.scan_parquet(lake, hive_partitioning=False).join(keys.lazy(), on=price_rows.KEY, how="semi").select(pl.len()).collect().item() if lake.exists() else 0
+            kept = price_rows.without(pl.read_parquet(file, hive_partitioning=False), keys)
+            store.stage(path, None if kept.is_empty() else kept)
+            log(f"  {table}, {market}: rows without a price or a session: {old:,} taken out of the lake, {keys.height - old:,} new ones not stored")
+            if old:
+                taken[market] = taken.get(market, 0) + old
+    return taken
 
 
 # ----------------------------------------------------------------------------------------------- helpers
@@ -84,6 +108,8 @@ def _merge_instruments(new: pl.DataFrame) -> None:
 
 
 def _rebuild_gics() -> None:
+    if not _exists("instruments"):
+        return
     inst = store.load("instruments").filter((pl.col("asset_class") == "equity") & (pl.col("market") != "vn") & pl.col("sector").is_not_null())
     cls = inst.select("market", "symbol", pl.lit("gics").alias("scheme"), pl.lit(1, dtype=pl.Int32).alias("level"), pl.col("sector").alias("code"),
                       pl.col("sector").alias("name_en"), pl.lit(None, dtype=pl.String).alias("name_local"))
@@ -120,12 +146,12 @@ def _write_prices(table: str, bars: pl.DataFrame, market_of: dict[str, str]) -> 
 
 
 def _download_yahoo(table: str, symbols: list[str], market_of: dict[str, str], *, full: bool, start_full: str | None,
-                    last: dict | None = None) -> tuple[pl.DataFrame, pl.DataFrame, list[str]]:
+                    last: dict | None = None) -> tuple[pl.DataFrame, pl.DataFrame, list[str], dict[str, str]]:
     """Incremental where possible: stored symbols from (last date - OVERLAP), unseen symbols from start_full."""
     last = {} if full else (last if last is not None else _last_dates(table))
     seen = {s: last[(market_of[s], s)] for s in symbols if (market_of.get(s), s) in last}
     fresh = [s for s in symbols if s not in seen]
-    bars, acts, failed = [], [], []
+    bars, acts, nothing, lost = [], [], [], {}
     calls: list[tuple[str, list[str], str | None]] = []
     if fresh:
         calls.append((f"{len(fresh)} symbols: full history" + (f" from {start_full}" if start_full else ""), fresh, start_full))
@@ -140,13 +166,50 @@ def _download_yahoo(table: str, symbols: list[str], market_of: dict[str, str], *
     for k, (msg, syms, start) in enumerate(calls):
         log("  " + msg)
         with progress.frame(k / len(calls), (k + 1) / len(calls)):
-            b, a, f = yahoo.download(syms, start=start, log=log)
-        bars.append(b); acts.append(a); failed += f
+            b, a, none, gone = yahoo.download(syms, start=start, log=log)
+        bars.append(b); acts.append(a); nothing += none; lost |= gone
     bars = [b for b in bars if not b.is_empty()]
     acts = [a for a in acts if not a.is_empty()]
-    if failed:
-        log(f"  no data for {len(failed)} symbols: {failed[:12]}{'...' if len(failed) > 12 else ''}")
-    return (pl.concat(bars) if bars else yahoo.EMPTY_BARS), (pl.concat(acts) if acts else yahoo.EMPTY_ACTIONS), failed
+    if nothing:
+        log(f"  no data for {len(nothing)} symbols: {nothing[:12]}{'...' if len(nothing) > 12 else ''}")
+    if lost:
+        log(f"  ! {len(lost)} symbols lost to an error: {list(lost)[:12]}{'...' if len(lost) > 12 else ''}")
+    return (pl.concat(bars) if bars else yahoo.EMPTY_BARS), (pl.concat(acts) if acts else yahoo.EMPTY_ACTIONS), nothing, lost
+
+
+def _from_yahoo(table: str, market_of: dict[str, str], keep, *, full: bool, start_full: str | None, last: dict | None = None, actions: bool = False) -> gaps.Ask:
+    """What asks Yahoo for symbols of this table and stores the answer. `keep(got, nothing)` hears which symbols have bars now, and which Yahoo has none for."""
+    def ask(symbols: list[str]) -> dict[str, str]:
+        bars, acts, nothing, lost = _download_yahoo(table, symbols, market_of, full=full, start_full=start_full, last=last)
+        _write_prices(table, bars, market_of)
+        if actions:
+            _write_actions(acts, market_of)
+        keep(bars["symbol"].unique().to_list(), nothing)
+        return lost
+    return ask
+
+
+def _from_vnd(table: str, *, full: bool, first: str = "2000-01-01", keep=None) -> gaps.Ask:
+    """The same for VNDirect: a symbol that the lake has from its last days on, any other one with its whole history from `first` on."""
+    last = {} if full else _last_dates(table)
+
+    def ask(symbols: list[str]) -> dict[str, str]:
+        seen = {s: last["vn", s] for s in symbols if ("vn", s) in last}
+        fresh, frames, lost = [s for s in symbols if s not in seen], [], {}
+        for syms, start in ((fresh, first), (list(seen), (min(seen.values()) - timedelta(days=OVERLAP_DAYS)).isoformat() if seen else first)):
+            if syms:
+                log(f"  dchart: {len(syms)} symbols from {start}")
+                got, gone = vnd.bars(syms, start=start, log=log)
+                lost |= gone
+                if not got.is_empty():
+                    frames.append(got)
+        if frames:
+            bars = pl.concat(frames)
+            _write_prices(table, bars, {s: "vn" for s in symbols})
+            if keep:
+                keep(bars["symbol"].unique().to_list())
+        return lost
+    return ask
 
 
 def _write_actions(acts: pl.DataFrame, market_of: dict[str, str]) -> None:
@@ -198,26 +261,26 @@ def _equity_index_lists(full: bool, only, run: bool) -> None:
         if mk:
             uni = uni.filter(pl.col("market").is_in(mk))
         market_of = dict(zip(uni["symbol"], uni["market"]))
-        bars, acts, failed = _download_yahoo("equity_ohlcv_1d", uni["symbol"].to_list(), market_of, full=full, start_full=START_EQUITY)
-        _write_prices("equity_ohlcv_1d", bars, market_of)
-        _write_actions(acts, market_of)
-        got = set(bars["symbol"].unique().to_list()) if not bars.is_empty() else set()
-        inst = uni.filter(pl.col("symbol").is_in(list(got))).select(
-            pl.lit("equity").alias("asset_class"), "market", "symbol", "name",
-            pl.col("sector").map_elements(norm_sector, return_dtype=pl.String).alias("sector"),
-            pl.col("market").replace_strict(MARKET_CURRENCY, default=None).alias("currency"), pl.col("market").alias("country"),
-            pl.lit("yahoo").alias("source"))
-        _merge_instruments(inst)
-        _rebuild_gics()
-        if not mem.is_empty():
-            m = mem.filter(pl.col("symbol").is_in(list(got))).with_columns(
-                pl.lit(date.today()).alias("effective_date"), pl.lit(datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)).alias("available_at"),
-                pl.lit("current_constituents_snapshot").alias("available_basis"), pl.lit("wikipedia").alias("quality"), pl.lit("wikipedia").alias("source"))
-            r = store.write_table("index_membership", m, mode="upsert")
-            log(f"  -> index_membership: +{r['rows']:,} current-constituent rows")
+
+        def keep(got: list[str], _nothing: list[str]) -> None:
+            if not got:
+                return
+            _merge_instruments(uni.filter(pl.col("symbol").is_in(got)).select(
+                pl.lit("equity").alias("asset_class"), "market", "symbol", "name",
+                pl.col("sector").map_elements(norm_sector, return_dtype=pl.String).alias("sector"),
+                pl.col("market").replace_strict(MARKET_CURRENCY, default=None).alias("currency"), pl.col("market").alias("country"),
+                pl.lit("yahoo").alias("source")))
+            _rebuild_gics()
+            if not mem.is_empty():
+                m = mem.filter(pl.col("symbol").is_in(got)).with_columns(
+                    pl.lit(date.today()).alias("effective_date"), pl.lit(datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)).alias("available_at"),
+                    pl.lit("current_constituents_snapshot").alias("available_basis"), pl.lit("wikipedia").alias("quality"), pl.lit("wikipedia").alias("source"))
+                r = store.write_table("index_membership", m, mode="upsert")
+                log(f"  -> index_membership: +{r['rows']:,} current-constituent rows")
+
+        gaps.current().ask(_from_yahoo("equity_ohlcv_1d", market_of, keep, full=full, start_full=START_EQUITY, actions=True), uni["symbol"].to_list(), market_of)
 
 
-LISTING_BATCH = 400
 LISTING_RETRY_DAYS = 30   # a listed symbol Yahoo has no bars for is not asked again for this long
 
 
@@ -240,49 +303,49 @@ def refresh_listings(full: bool, only) -> None:
 
 def _refresh_market_listing(market: str, fn, full: bool) -> None:
     progress.sub(0, 1, f"listings {market}")
-    try:
-        uni = fn()
-    except Exception as e:
-        log(f"listings {market}: {type(e).__name__}: {str(e)[:100]} - skipped")
-        return
+    done: set[str] = set()                                  # the list can come in two parts (`gaps.Incomplete`)
+
+    def use(uni: pl.DataFrame) -> None:
+        _download_listed(market, uni.filter(~pl.col("symbol").is_in(list(done))), full)
+        done.update(uni["symbol"])
+
+    gaps.current().listing(market, fn, use)
+
+
+def _download_listed(market: str, uni: pl.DataFrame, full: bool) -> None:
     cache_file, bad = _failed_cache(market)
     cutoff = (date.today() - timedelta(days=LISTING_RETRY_DAYS)).isoformat()
     uni = uni.filter(~pl.col("symbol").is_in([s for s, d in bad.items() if d >= cutoff and not full]))
     log(f"listings {market}: {uni.height:,} ordinary shares from the exchange list")
     market_of = dict(zip(uni["symbol"], uni["market"]))
     last = {} if full else _last_dates("equity_ohlcv_1d")
-    syms = uni["symbol"].to_list()
-    n_batches = -(-len(syms) // LISTING_BATCH)
-    for b_i, i in enumerate(range(0, len(syms), LISTING_BATCH)):
-        chunk = syms[i:i + LISTING_BATCH]
-        log(f"  {market} batch {b_i + 1}/{n_batches}")
-        with progress.frame(0.05 + 0.95 * b_i / n_batches, 0.05 + 0.95 * (b_i + 1) / n_batches):
-            bars, acts, failed = _download_yahoo("equity_ohlcv_1d", chunk, market_of, full=full, start_full=START_EQUITY, last=last)
-        _write_prices("equity_ohlcv_1d", bars, market_of)
-        _write_actions(acts, market_of)
-        got = set(bars["symbol"].unique().to_list()) if not bars.is_empty() else set()
-        for sym in failed:
-            if (market, sym) not in last:
-                bad[sym] = date.today().isoformat()
+
+    def keep(got: list[str], nothing: list[str]) -> None:
+        bad.update({s: date.today().isoformat() for s in nothing if (market_of[s], s) not in last})        # never one that an error lost
         if got:
-            inst = uni.filter(pl.col("symbol").is_in(list(got))).select(
+            _merge_instruments(uni.filter(pl.col("symbol").is_in(got)).select(
                 pl.lit("equity").alias("asset_class"), "market", "symbol", "name", "exchange",
                 pl.col("market").replace_strict(MARKET_CURRENCY, default=None).alias("currency"), pl.col("market").alias("country"),
-                "source")
-            _merge_instruments(inst)
+                "source"))
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
         cache_file.write_text(json.dumps(bad))
+
+    ask = _from_yahoo("equity_ohlcv_1d", market_of, keep, full=full, start_full=START_EQUITY, last=last, actions=True)
+    syms = uni["symbol"].to_list()
+    n_batches = -(-len(syms) // gaps.BATCH)
+    for b_i, i in enumerate(range(0, len(syms), gaps.BATCH)):
+        log(f"  {market} batch {b_i + 1}/{n_batches}")
+        with progress.frame(0.05 + 0.95 * b_i / n_batches, 0.05 + 0.95 * (b_i + 1) / n_batches):
+            gaps.current().ask(ask, syms[i:i + gaps.BATCH], market_of)
     _rebuild_gics()
-
-
-def _vn_master(refresh: bool = True):
-    master, cls, nodes = vnd.stock_master(log=log)
-    return master, cls, nodes
 
 
 def refresh_vn_equity(full: bool) -> None:
     log("equity (vn): stock master + ICB + prices for every HOSE/HNX/UPCOM ticker, listed and delisted")
-    master, cls, nodes = _vn_master()
+    gaps.current().listing("vn", lambda: vnd.stock_master(log=log), lambda got: _download_vn(*got, full))
+
+
+def _download_vn(master: pl.DataFrame, cls: pl.DataFrame, nodes: pl.DataFrame, full: bool) -> None:
     inst = master.select(pl.lit("equity").alias("asset_class"), pl.lit("vn").alias("market"), "symbol", "name", "name_local", "exchange",
                          pl.lit("VND").alias("currency"), pl.lit("vn").alias("country"), "sector", "industry", "isin", "listed_date", "status",
                          pl.lit("vndirect").alias("source"))
@@ -290,20 +353,7 @@ def refresh_vn_equity(full: bool) -> None:
     store.write_table("classification", cls, mode="upsert")
     store.write_table("classification_nodes", nodes.unique(["scheme", "code"]), mode="replace")
     symbols = master["symbol"].to_list()
-    last = {} if full else _last_dates("equity_ohlcv_1d")
-    seen = {s: last[("vn", s)] for s in symbols if ("vn", s) in last}
-    fresh = [s for s in symbols if s not in seen]
-    frames = []
-    if fresh:
-        log(f"  dchart: {len(fresh)} symbols, full history")
-        frames.append(vnd.bars(fresh, log=log))
-    if seen:
-        start = (min(seen.values()) - timedelta(days=OVERLAP_DAYS)).isoformat()
-        log(f"  dchart: {len(seen)} symbols from {start}")
-        frames.append(vnd.bars(list(seen), start=start, log=log))
-    frames = [f for f in frames if not f.is_empty()]
-    if frames:
-        _write_prices("equity_ohlcv_1d", pl.concat(frames), {s: "vn" for s in symbols})
+    gaps.current().ask(_from_vnd("equity_ohlcv_1d", full=full), symbols, {s: "vn" for s in symbols})
 
 
 def vn_deep_symbols(n: int = DEEP_N) -> list[str]:
@@ -323,12 +373,8 @@ def refresh_index(full: bool, only) -> None:
         mk = [o for o in (only or []) if len(o) == 2 and o != "vn"]
         if mk:
             y = y.filter(pl.col("market").is_in(mk))
-        market_of = dict(zip(y["symbol"], y["market"]))
         log(f"index: {y.height} Yahoo indices")
-        bars, _, _ = _download_yahoo("index_ohlcv_1d", y["symbol"].to_list(), market_of, full=full, start_full=START_LONG)
-        _write_prices("index_ohlcv_1d", bars, market_of)
-        got = set(bars["symbol"].unique().to_list()) if not bars.is_empty() else set()
-        _merge_instruments(y.filter(pl.col("symbol").is_in(list(got))).with_columns(pl.lit("yahoo").alias("source")))
+        _ask_yahoo("index_ohlcv_1d", y, full=full, start_full=START_LONG)
     if _want(only, "vn", "vndirect"):
         cands = ["VNINDEX", "VN30", "VN100", "VNALLSHARE", "VNMIDCAP", "VNSMALLCAP", "VNXALLSHARE", "VNX50", "VNDIAMOND", "VNFINLEAD",
                  "VNFINSELECT", "VNSI", "HNX", "HNX30", "HNXINDEX", "UPCOM", "UPCOMINDEX", "VNCOND", "VNCONS", "VNENE", "VNFIN", "VNHEAL", "VNIND",
@@ -336,52 +382,43 @@ def refresh_index(full: bool, only) -> None:
         have = set(store.scan("index_ohlcv_1d", market="vn").select("symbol").unique().collect()["symbol"]) if _exists("index_ohlcv_1d") else set()
         syms = sorted(set(cands) | have)
         log(f"index (vn): {len(syms)} candidate indices via dchart")
-        last = {} if full else _last_dates("index_ohlcv_1d")
-        old = [s for s in syms if ("vn", s) in last]
-        new = [s for s in syms if ("vn", s) not in last]
-        fr = []
-        if new:
-            fr.append(vnd.bars(new, log=log))
-        if old:
-            fr.append(vnd.bars(old, start=(min(last[("vn", s)] for s in old) - timedelta(days=OVERLAP_DAYS)).isoformat(), log=log))
-        fr = [f for f in fr if not f.is_empty()]
-        if fr:
-            bars = pl.concat(fr)
-            _write_prices("index_ohlcv_1d", bars, {s: "vn" for s in syms})
-            names = {"VNINDEX": "VN-Index", "VN30": "VN30 Index", "HNX": "HNX-Index", "HNX30": "HNX30 Index", "UPCOM": "UPCoM-Index"}
+        names = {"VNINDEX": "VN-Index", "VN30": "VN30 Index", "HNX": "HNX-Index", "HNX30": "HNX30 Index", "UPCOM": "UPCoM-Index"}
+
+        def keep(got: list[str]) -> None:
             _merge_instruments(pl.DataFrame([{"asset_class": "index", "market": "vn", "symbol": s, "name": names.get(s, f"{s} index"), "country": "vn",
-                                              "currency": "VND", "source": "vndirect"} for s in bars["symbol"].unique().to_list()]))
+                                              "currency": "VND", "source": "vndirect"} for s in got]))
+
+        gaps.current().ask(_from_vnd("index_ohlcv_1d", full=full, keep=keep), syms, {s: "vn" for s in syms})
 
 
 def refresh_etf(full: bool, only) -> None:
     if _want(only, "yahoo", "global", "us"):
         y = universe.yaml_items("etf")
-        market_of = dict(zip(y["symbol"], y["market"]))
         log(f"etf: {y.height} US-listed ETFs")
-        bars, acts, _ = _download_yahoo("etf_ohlcv_1d", y["symbol"].to_list(), market_of, full=full, start_full=START_EQUITY)
-        _write_prices("etf_ohlcv_1d", bars, market_of)
-        _write_actions(acts, market_of)
-        got = set(bars["symbol"].unique().to_list()) if not bars.is_empty() else set()
-        _merge_instruments(y.filter(pl.col("symbol").is_in(list(got))).with_columns(pl.lit("yahoo").alias("source"), pl.lit("us").alias("country")))
+        _ask_yahoo("etf_ohlcv_1d", y.with_columns(pl.lit("us").alias("country")), full=full, start_full=START_EQUITY, actions=True)
     if _want(only, "vn", "vndirect") and _exists("instruments"):
         etfs = store.load("instruments", asset_class="etf", market="vn")["symbol"].to_list()
         if etfs:
             log(f"etf (vn): {len(etfs)} ETFs via dchart")
-            last = {} if full else _last_dates("etf_ohlcv_1d")
-            start = "2000-01-01" if full or not any(("vn", s) in last for s in etfs) else (min(last[("vn", s)] for s in etfs if ("vn", s) in last) - timedelta(days=OVERLAP_DAYS)).isoformat()
-            _write_prices("etf_ohlcv_1d", vnd.bars(etfs, start=start, log=log), {s: "vn" for s in etfs})
+            gaps.current().ask(_from_vnd("etf_ohlcv_1d", full=full), etfs, {s: "vn" for s in etfs})
 
 
-def _simple_yahoo(table: str, name: str, full: bool, only, extra_instr=None) -> None:
+def _ask_yahoo(table: str, listed: pl.DataFrame, *, full: bool, start_full: str | None, actions: bool = False) -> None:
+    """The bars of a fixed list of symbols, and the instruments of those that have some."""
+    def keep(got: list[str], _nothing: list[str]) -> None:
+        if got:
+            _merge_instruments(listed.filter(pl.col("symbol").is_in(got)).with_columns(pl.lit("yahoo").alias("source")))
+
+    market_of = dict(zip(listed["symbol"], listed["market"]))
+    gaps.current().ask(_from_yahoo(table, market_of, keep, full=full, start_full=start_full, actions=actions), listed["symbol"].to_list(), market_of)
+
+
+def _simple_yahoo(table: str, name: str, full: bool, only) -> None:
     if not _want(only, "yahoo", "global"):
         return
     y = universe.yaml_items(name)
-    market_of = dict(zip(y["symbol"], y["market"]))
     log(f"{table}: {y.height} Yahoo symbols")
-    bars, _, _ = _download_yahoo(table, y["symbol"].to_list(), market_of, full=full, start_full=START_LONG)
-    _write_prices(table, bars, market_of)
-    got = set(bars["symbol"].unique().to_list()) if not bars.is_empty() else set()
-    _merge_instruments(y.filter(pl.col("symbol").is_in(list(got))).with_columns(pl.lit("yahoo").alias("source")))
+    _ask_yahoo(table, y, full=full, start_full=START_LONG)
 
 
 def refresh_fx(full, only): _simple_yahoo("fx_ohlcv_1d", "fx", full, only)
@@ -390,9 +427,7 @@ def refresh_fx(full, only): _simple_yahoo("fx_ohlcv_1d", "fx", full, only)
 def refresh_future(full, only):
     _simple_yahoo("future_ohlcv_1d", "future", full, only)
     if _want(only, "vn", "vndirect"):
-        last = {} if full else _last_dates("future_ohlcv_1d")
-        start = "2017-01-01" if ("vn", "VN30F1M") not in last else (last[("vn", "VN30F1M")] - timedelta(days=OVERLAP_DAYS)).isoformat()
-        _write_prices("future_ohlcv_1d", vnd.bars(["VN30F1M"], start=start, log=log), {"VN30F1M": "vn"})
+        gaps.current().ask(_from_vnd("future_ohlcv_1d", full=full, first="2017-01-01"), ["VN30F1M"], {"VN30F1M": "vn"})
 
 
 def refresh_crypto(full: bool, only) -> None:
@@ -402,12 +437,19 @@ def refresh_crypto(full: bool, only) -> None:
         log(f"crypto: Binance spot, top {pairs.height} USDT pairs by 24h volume")
         last = {} if full else _last_dates("crypto_ohlcv_1d")
         syms = pairs["symbol"].to_list()
-        old = [s for s in syms if ("crypto", s) in last]
-        fr = [binance.klines([s for s in syms if s not in old], log=log)]
-        if old:
-            fr.append(binance.klines(old, start=(min(last[("crypto", s)] for s in old) - timedelta(days=OVERLAP_DAYS)).isoformat(), log=log))
-        bars = pl.concat([f for f in fr if not f.is_empty()])
-        _write_prices("crypto_ohlcv_1d", bars, {s: "crypto" for s in syms})
+
+        def ask(symbols: list[str]) -> dict[str, str]:
+            old = [s for s in symbols if ("crypto", s) in last]
+            frames, lost = [], {}
+            for some, start in (([s for s in symbols if s not in old], {}), (old, {"start": (min(last["crypto", s] for s in old) - timedelta(days=OVERLAP_DAYS)).isoformat()} if old else {})):
+                if some:
+                    got, gone = binance.klines(some, log=log, **start)
+                    frames.append(got)
+                    lost |= gone
+            _write_prices("crypto_ohlcv_1d", pl.concat(frames), {s: "crypto" for s in symbols})
+            return lost
+
+        gaps.current().ask(ask, syms, {s: "crypto" for s in syms})
         _merge_instruments(pairs.select(pl.lit("crypto").alias("asset_class"), pl.lit("crypto").alias("market"), "symbol", (pl.col("base") + "/USDT").alias("name"),
                                         pl.col("base").alias("base"), pl.lit("USDT").alias("quote"), pl.lit("USDT").alias("currency"),
                                         pl.lit("binance").alias("source")))
@@ -856,7 +898,7 @@ def fed_by(job: str) -> list[str]:
 
 
 def run_jobs(todo: list[str], *, only: list[str] | None = None, full: bool = False) -> list[str]:
-    """Run the jobs one after the other, then rebuild the stats. -> names of the failed jobs.
+    """Run the jobs one after the other, then rebuild the stats. -> names of the failed jobs. What a job did not get goes to the tracker (gaps.py).
 
     Each job is one update: its tables change together when it is done, and not at all when it fails (a failing job does not stop the rest) or is stopped.
     """
@@ -871,15 +913,18 @@ def run_jobs(todo: list[str], *, only: list[str] | None = None, full: bool = Fal
     t0 = datetime.now()
     failed: list[str] = []
     with commit.session():
+        yahoo.use_own_cache()                              # inside: one process at a time has this lake, so one at a time has the cache
         for j in todo:
             if tr:
                 tr.job_start(j)
             log(f"\n=== refresh {j} {'(full)' if full else '(incremental)'} ===")
-            error = None
+            error, missing, taken = None, [], {}
             try:
-                with commit.unit(j):
+                with commit.unit(j), gaps.job(log) as asked:
                     purge_incomplete(fed_by(j))
                     known[j](full, only)
+                    missing = asked.settle()
+                    taken = take_out_empty(fed_by(j))
             except Exception as e:  # keep going: one broken source must not block the rest
                 error = str(e) if isinstance(e, SourceError) else f"{type(e).__name__}: {e}"
                 failed.append(j)
@@ -887,7 +932,7 @@ def run_jobs(todo: list[str], *, only: list[str] | None = None, full: bool = Fal
                     log(traceback.format_exc().rstrip())
                 log(f"!!! {j} failed: {error}")
             if tr:
-                tr.job_end(j, error is None, error)
+                tr.job_end(j, error is None, error, missing=missing, removed=taken)
         if tr:
             tr.job_start("stats")
         build_stats()

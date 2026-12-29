@@ -9,6 +9,7 @@ from datetime import date, timedelta
 import duckdb
 import polars as pl
 
+from . import price_rows
 from .paths import DATA_DIR
 from .schema import all_specs
 from .store import create_views, partition_files, table_dir
@@ -124,6 +125,13 @@ def validate(tables: list[str] | None = None, *, freshness_days: int = 10) -> li
                 issues.append(Issue(tid, "ERROR", ck["name"], f"{v:,} rows ({frac:.2%}) violate: {ck['violation']}"))
             elif v:
                 issues.append(Issue(tid, "WARN", ck["name"], f"{v:,} rows ({frac:.3%}) violate: {ck['violation']}"))
+        # --- 6b. price rows that are no prices
+        if tid in price_rows.TABLES:
+            found = {f.parent.name.removeprefix("market="): f for f in files}
+            count = {m: price_rows.empty(pl.scan_parquet(f, hive_partitioning=False), tid, m).height for m, f in sorted(found.items())}
+            if any(count.values()):
+                where = ", ".join(f"{m} {k:,}" for m, k in count.items() if k)
+                issues.append(Issue(tid, "WARN", "empty_price_rows", f"{sum(count.values()):,} rows without a price or a session ({where}): the next update of the market takes them out"))
         # --- 7. foreign keys
         for fk in s.fks:
             if fk["ref"] not in {t for t in specs if partition_files(t)}:

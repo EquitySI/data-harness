@@ -21,7 +21,7 @@ import sys
 import time
 from datetime import date
 
-from . import progress
+from . import gaps, progress
 from .database import DatabaseError
 from .paths import ROOT
 from .staging import LakeBusy
@@ -190,7 +190,7 @@ def start(params: dict | None) -> dict:
     log.close()
     state = {"id": job_id, "state": "queued", "params": p, "created_at": progress.now_iso(), "pid": proc.pid, "percent": 0.0, "job": None, "job_index": 0, "jobs_total": len(jobs),
              "jobs": [{"name": j, "status": "pending", "seconds": 0, "expected": round(progress.expected_seconds(j, p["full"]))} for j in jobs], "sub": None,
-             "message": "starting", "tail": [], "elapsed": 0, "eta_seconds": None, "error": None, "failed_jobs": []}
+             "message": "starting", "tail": [], "elapsed": 0, "eta_seconds": None, "error": None, "failed_jobs": [], "partial_jobs": []}
     tmp = progress.JOBS_DIR / f"{job_id}.tmp"
     path = progress.JOBS_DIR / f"{job_id}.json"
     if not path.exists():                      # the child may already have written its own, newer state
@@ -235,12 +235,26 @@ def _settle() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------- command line
+MARKS = {"done": "✓", "partial": "!", "failed": "✗", "running": "…", "pending": " ", "cancelled": "■"}
+
+
 def _outcome(job: dict) -> str:
     """What a job says about itself: its rows, or why it failed."""
     if job.get("error"):
         return f"   {job['error']}"
-    n = job.get("rows")
-    return f"   rows: {n['new']:,} new, {n['changed']:,} changed, {n['equal']:,} equal" if n else ""
+    n, out = job.get("rows"), ""
+    if n:
+        out = f"   rows: {n['new']:,} new, {n['changed']:,} changed, {n['equal']:,} equal"
+    if job.get("removed"):
+        out += "   empty rows taken out: " + ", ".join(f"{m} {rows:,}" for m, rows in job["removed"].items())
+    return out + "".join(f"\n    missing  {gaps.line(m)}" for m in job.get("missing", []))
+
+
+def _code(st: dict) -> int:
+    """0 only when nothing is missing."""
+    if st["state"] == "cancelled":
+        return 130
+    return 1 if st["state"] == "failed" or st.get("failed_jobs") or st.get("partial_jobs") else 0
 
 
 class _Console:
@@ -253,10 +267,10 @@ class _Console:
         if self.mode == "json":
             print(json.dumps(st), flush=True)
             return
-        done_now = [j for j in st["jobs"] if j["status"] in ("done", "failed") and j["name"] not in self.reported]
+        done_now = [j for j in st["jobs"] if j["status"] in progress.ENDED and j["name"] not in self.reported]
         for j in done_now:
             self.reported.add(j["name"])
-            mark = "✓" if j["status"] == "done" else "✗"
+            mark = MARKS[j["status"]]
             text = f"{mark} {j['name']:<28} {progress.duration(j['seconds'])}{_outcome(j)}"
             if self.mode == "bar":
                 print("\r\033[K" + text, flush=True)
@@ -307,10 +321,11 @@ def _print_status(st: dict | None, as_json: bool) -> int:
         print("no update has run yet (dth update)")
         return 0
     print(progress.line(st, 30) if st["state"] == "running" else f"{st['state']}  {st['percent']:.0f}%  elapsed {progress.duration(st['elapsed'])}")
-    print(f"job {st['id']}  state {st['state']}" + (f"  error: {st['error']}" if st.get("error") else "") + (f"  failed jobs: {', '.join(st['failed_jobs'])}" if st.get("failed_jobs") else ""))
+    print(f"job {st['id']}  state {st['state']}" + (f"  error: {st['error']}" if st.get("error") else "") + (f"  failed jobs: {', '.join(st['failed_jobs'])}" if st.get("failed_jobs") else "")
+          + (f"  not complete: {', '.join(st['partial_jobs'])}" if st.get("partial_jobs") else ""))
     for j in st["jobs"]:
-        mark = {"done": "✓", "failed": "✗", "running": "…", "pending": " ", "cancelled": "■"}.get(j["status"], " ")
-        print(f"  {mark} {j['name']:<28} {progress.duration(j['seconds']) if j['status'] in ('done', 'failed') else ''}{_outcome(j)}")
+        mark = MARKS.get(j["status"], " ")
+        print(f"  {mark} {j['name']:<28} {progress.duration(j['seconds']) if j['status'] in progress.ENDED else ''}{_outcome(j)}")
     return 0
 
 
@@ -332,12 +347,16 @@ def _follow(job: dict, mode: str) -> int:
 
 
 def _final(st: dict) -> int:
-    msg = {"done": "done", "cancelled": "cancelled", "failed": "failed"}.get(st["state"], st["state"])
-    extra = f" - failed jobs: {', '.join(st['failed_jobs'])} (see the log: {progress.JOBS_DIR / (st['id'] + '.log')} or run with -v)" if st.get("failed_jobs") else ""
-    print(f"update {msg} in {progress.duration(st['elapsed'])} ({st['percent']:.0f}%){extra}" + ("" if st["state"] != "done" or st.get("failed_jobs") else ". Next: dth validate"))
-    if st["state"] == "cancelled":
-        return 130
-    return 1 if st["state"] == "failed" or st.get("failed_jobs") else 0
+    failed, partial = st.get("failed_jobs"), st.get("partial_jobs")
+    msg = "partial" if st["state"] == "done" and partial else st["state"]
+    extra = f" - failed jobs: {', '.join(failed)} (see the log: {progress.JOBS_DIR / (st['id'] + '.log')} or run with -v)" if failed else ""
+    if partial:
+        extra += f" - not complete: {', '.join(partial)}. What came is stored; the next dth update asks for the rest"
+    print(f"update {msg} in {progress.duration(st['elapsed'])} ({st['percent']:.0f}%){extra}" + ("" if st["state"] != "done" or failed or partial else ". Next: dth validate"))
+    if partial:
+        for m in [m for j in st["jobs"] for m in j.get("missing", [])]:
+            print(f"  missing  {gaps.line(m)}")
+    return _code(st)
 
 
 def cli(args) -> int:
@@ -379,13 +398,13 @@ def cli(args) -> int:
         except Busy as b:
             if args.job_id:   # started by --detach: leave a trace for whoever is watching that job
                 (progress.JOBS_DIR / f"{args.job_id}.json").write_text(json.dumps({"id": args.job_id, "state": "failed", "error": str(b), "pid": None, "percent": 0.0, "jobs": [],
-                                                                                    "tail": [], "elapsed": 0, "failed_jobs": [], "job": None, "job_index": 0, "jobs_total": 0}))
+                                                                                    "tail": [], "elapsed": 0, "failed_jobs": [], "partial_jobs": [], "job": None, "job_index": 0, "jobs_total": 0}))
             print(f"{b}. Watch it with: dth update --follow   (stop it: dth update --cancel)", file=sys.stderr)
             return 3
         con.clear()
         if mode != "json":
             return _final(st)
-        return 1 if st["state"] == "failed" or st.get("failed_jobs") else 0
+        return _code(st)
     except ValueError as e:
         print(f"dth update: {e}", file=sys.stderr)
         return 2

@@ -3,14 +3,14 @@ import argparse
 import json
 import os
 import sqlite3
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import fake_yahoo
 import polars as pl
 import pytest
 
-from dth import dates, progress, refresh, store, updater
+from dth import commit, dates, gaps, progress, refresh, store, updater, validate
 from dth.sources import listings, wikipedia
 
 
@@ -24,6 +24,7 @@ def fake(lake, tmp_path, monkeypatch):
     monkeypatch.setattr(progress, "FLUSH_EVERY", 0)
     monkeypatch.setattr(refresh, "purge_incomplete", lambda tables: None)
     monkeypatch.setattr(refresh, "build_stats", lambda: None)
+    monkeypatch.setattr(refresh.yahoo, "use_own_cache", lambda: None)
     seen = []
 
     def alpha(full, only):
@@ -278,10 +279,14 @@ def yahoo(fake, tmp_path, monkeypatch):
 
     monkeypatch.undo()                                      # the jobs are the real ones here
     monkeypatch.setattr(store, "DATA_DIR", tmp_path / "lake")
+    monkeypatch.setattr(validate, "DATA_DIR", tmp_path / "lake")
     for name, value in {"JOBS_DIR": tmp_path / "jobs", "LOCK_FILE": tmp_path / "jobs" / "update.lock", "TIMING_FILE": tmp_path / "timing.json", "CACHE_DIR": tmp_path}.items():
         monkeypatch.setattr(progress, name, value)
     monkeypatch.setenv("DATABASE_DIR", str(tmp_path / "db"))
     monkeypatch.setattr(refresh, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(refresh.yahoo, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(refresh.yahoo.platformdirs, "user_cache_dir", lambda: str(tmp_path / "home cache"))
+    monkeypatch.setattr(gaps, "PAUSE", 0)
     monkeypatch.setattr(refresh, "build_stats", lambda: None)
     monkeypatch.setattr(wikipedia, "constituents", lambda key: pl.DataFrame({c: [] for c in ("symbol", "name", "sector", "market", "index")}))
     for manager, field, value in ((cache._TzCacheManager, "_tz_cache", None), (cache._TzDBManager, "_db", None), (cache._TzDBManager, "_cache_dir", str(tmp_path / "shared"))):
@@ -298,6 +303,16 @@ def stored(market, symbol, *days, **row):
     return pl.DataFrame([{"market": market, "symbol": symbol, "date": d, **{c: 10.0 for c in ("open", "high", "low", "close", "volume")}, **row} for d in days])
 
 
+def lock_the_cache(folder: Path) -> sqlite3.Connection:
+    """Another program writes into this cache of yfinance and does not let go."""
+    folder.mkdir(parents=True, exist_ok=True)
+    other = sqlite3.connect(folder / "tkr-tz.db", isolation_level=None)
+    other.execute("PRAGMA journal_mode=wal")
+    other.execute("CREATE TABLE _tz_kv (key VARCHAR(255) NOT NULL PRIMARY KEY, value VARCHAR(255)) WITHOUT ROWID")
+    other.execute("BEGIN IMMEDIATE")
+    return other
+
+
 def in_lake(market="hu", table=EQUITY):
     return set(store.load(table, market=market).select("symbol", "date").iter_rows())
 
@@ -312,25 +327,226 @@ def test_a_list_that_fails_is_no_success(yahoo, monkeypatch, capsys):
     assert code != 0 and "hu" in out and "the exchange does not answer" in out
 
 
-def test_symbols_lost_to_a_locked_cache_are_no_success(yahoo, tmp_path, capsys):
-    from yfinance import cache
+def test_a_list_that_works_at_the_second_try_is_a_success(yahoo, monkeypatch):
+    answers = [RuntimeError("busy"), fake_yahoo.listed("hu", "OLD.BD", "NEW.BD")]
 
-    folder = Path(cache._TzDBManager.get_location())
-    folder.mkdir(exist_ok=True)
-    other = sqlite3.connect(folder / "tkr-tz.db", isolation_level=None)       # another program that uses yfinance
-    other.execute("PRAGMA journal_mode=wal")
-    other.execute("CREATE TABLE _tz_kv (key VARCHAR(255) NOT NULL PRIMARY KEY, value VARCHAR(255)) WITHOUT ROWID")
-    other.execute("BEGIN IMMEDIATE")
+    def flaky():
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(listings, "LISTINGS", {"hu": flaky})
+    final = fake_yahoo.update()
+    assert not answers and final["jobs"][0]["status"] == "done" and final["partial_jobs"] == [] and "missing" not in final["jobs"][0]
+    assert ("NEW.BD", FRIDAY) in in_lake()
+
+
+def test_a_list_that_fails_leaves_the_other_markets_in_the_lake(yahoo, monkeypatch, capsys):
+    def down():
+        raise RuntimeError("the exchange does not answer")
+
+    monkeypatch.setattr(listings, "LISTINGS", {"pl": down, "hu": listings.LISTINGS["hu"]})
+    assert updater.cli(ns(datasets=[EQUITY], only="hu,pl", json=True, job_id="cut")) == 1
+    final = json.loads([l for l in capsys.readouterr().out.splitlines() if l.startswith("{")][-1])
+    assert (final["state"], final["failed_jobs"], final["partial_jobs"]) == ("done", [], [EQUITY])
+    assert final["jobs"][0]["status"] == "partial"
+    assert final["jobs"][0]["missing"] == [{"market": "pl", "symbols": None, "reason": "RuntimeError: the exchange does not answer"}]
+    assert ("NEW.BD", FRIDAY) in in_lake()                                            # what came is kept
+    assert not progress.TIMING_FILE.exists()                                          # a job that lacks data says nothing about how long it takes
+    updater.cli(ns(status=True))
+    assert "not complete: equity_ohlcv_1d" in (out := capsys.readouterr().out) and "pl: its list of symbols (RuntimeError: the exchange does not answer)" in out
+
+
+def test_a_part_of_a_list_is_used_and_the_rest_is_missing(yahoo, monkeypatch):
+    lists = [gaps.Incomplete(fake_yahoo.listed("hu", "OLD.BD"), "page 2 did not come"), gaps.Incomplete(fake_yahoo.listed("hu", "OLD.BD", "NEW.BD"), "page 3 did not come")]
+
+    def halves():
+        raise lists.pop(0)
+
+    monkeypatch.setattr(listings, "LISTINGS", {"hu": halves})
+    final = fake_yahoo.update()
+    assert final["jobs"][0]["missing"] == [{"market": "hu", "symbols": None, "reason": "page 3 did not come"}]
+    assert in_lake() >= {("OLD.BD", FRIDAY), ("NEW.BD", FRIDAY)} and yahoo.asked == {"OLD.BD": 1, "NEW.BD": 1}      # no symbol twice
+
+
+def test_a_page_of_the_screener_that_fails_is_not_the_end_of_the_list(monkeypatch):
+    import yfinance as yf
+
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    page = [{"symbol": f"S{i}.BD", "quoteType": "EQUITY", "longName": "x"} for i in range(250)]
+
+    def screen(q, size, offset, **kw):
+        if offset:
+            raise TimeoutError("read timed out")
+        return {"quotes": page}
+
+    monkeypatch.setattr(yf, "screen", screen)
+    with pytest.raises(gaps.Incomplete, match="BUD from 250 on: TimeoutError: read timed out") as e:
+        listings.screener("hu")
+    assert e.value.got.height == 250
+    monkeypatch.setattr(yf, "screen", lambda *a, **kw: {"quotes": []})
+    with pytest.raises(RuntimeError, match="only empty answers"):
+        listings.screener("hu")
+
+
+def test_another_program_that_locks_the_shared_cache_costs_nothing(yahoo, tmp_path):
+    (tmp_path / "home cache").mkdir()
+    other = lock_the_cache(tmp_path / "home cache" / "py-yfinance")                   # where every program of this user has it by default
+    try:
+        final = fake_yahoo.update()
+    finally:
+        other.close()
+    assert final["partial_jobs"] == [] and ("NEW.BD", FRIDAY) in in_lake()
+    assert (tmp_path / "cache" / "yfinance" / "tkr-tz.db").exists()
+
+
+def test_the_time_zones_that_are_known_come_along(yahoo, tmp_path):
+    folder = tmp_path / "home cache" / "py-yfinance"
+    lock = lock_the_cache(folder)
+    lock.execute("INSERT INTO _tz_kv VALUES ('OLD.BD', 'Europe/Budapest')")
+    lock.execute("COMMIT")
+    lock.close()
+    before = (folder / "tkr-tz.db").read_bytes()
+    fake_yahoo.update()
+    mine = sqlite3.connect(tmp_path / "cache" / "yfinance" / "tkr-tz.db")
+    assert dict(mine.execute("SELECT key, value FROM _tz_kv")) == {"OLD.BD": "Europe/Budapest", "NEW.BD": "UTC"}
+    mine.close()
+    assert (folder / "tkr-tz.db").read_bytes() == before                              # the shared one is only read
+
+
+def test_symbols_lost_to_a_locked_cache_are_counted(yahoo, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(refresh.yahoo, "use_own_cache", lambda: None)                # whatever locks it: the update has to say so
+    other = lock_the_cache(tmp_path / "shared")
     try:
         code = updater.cli(ns(datasets=[EQUITY], only="hu"))
     finally:
         other.close()
-    came = ("NEW.BD", FRIDAY) in in_lake()
-    assert came or (code != 0 and "hu" in capsys.readouterr().out), "NEW.BD is missing and the update says that all is well"
+    assert code == 1 and "missing  hu: 2 symbols (OperationalError: database is locked)" in capsys.readouterr().out
+    assert in_lake() == {("OLD.BD", FRIDAY - timedelta(days=1))}
+    assert json.loads((tmp_path / "cache" / "listing_no_data_hu.json").read_text()) == {}      # not put off for 30 days
+    assert updater.cli(ns(datasets=[EQUITY], only="hu")) == 0 and in_lake() >= {("OLD.BD", FRIDAY), ("NEW.BD", FRIDAY)}
 
 
+@pytest.mark.parametrize("error", [TimeoutError("read timed out"), ConnectionError("reset"), "limit"])
+def test_symbols_lost_to_an_error_that_passes_come_at_the_end(yahoo, error):
+    from yfinance.exceptions import YFRateLimitError
+
+    yahoo.errors["NEW.BD"] = [YFRateLimitError() if error == "limit" else error]
+    final = fake_yahoo.update()
+    assert final["partial_jobs"] == [] and ("NEW.BD", FRIDAY) in in_lake()
+    assert yahoo.asked == {"OLD.BD": 1, "NEW.BD": 2}
+    assert store.load("instruments", symbols="NEW.BD").height == 1
+
+
+def test_a_symbol_that_yahoo_does_not_know_is_no_error(yahoo, tmp_path):
+    del yahoo.bars["NEW.BD"]
+    final = fake_yahoo.update()
+    assert final["partial_jobs"] == [] and final["jobs"][0]["status"] == "done"
+    assert list(json.loads((tmp_path / "cache" / "listing_no_data_hu.json").read_text())) == ["NEW.BD"]
+
+
+def test_symbols_of_vndirect_and_binance_can_get_lost_too(monkeypatch):
+    from dth.sources import binance, http, vnd
+
+    def down(*a, **kw):
+        raise RuntimeError("GET failed")
+
+    monkeypatch.setattr(http, "get", down)
+    monkeypatch.setattr(http, "get_json", down)
+    for bars, lost in (vnd.bars(["AAA"], log=lambda m: None), binance.klines(["AAAUSDT"], log=lambda m: None)):
+        assert bars.is_empty() and list(lost.values()) == ["RuntimeError: GET failed"]
+    with pytest.raises(RuntimeError, match="VNDirect sent no list"):
+        vnd.stock_master(log=lambda m: None)
+
+
+# ---- a row without a price or a session is no data
 def test_an_empty_row_of_a_sunday_is_no_new_day(yahoo):
     yahoo.bars["OLD.BD"] = [fake_yahoo.bar(FRIDAY), fake_yahoo.zeros(SUNDAY)]
-    fake_yahoo.update()
-    assert max(day for _, day in in_lake()) == FRIDAY
+    final = fake_yahoo.update()
+    assert max(day for _, day in in_lake()) == FRIDAY and "removed" not in final["jobs"][0]      # the lake did not have it
     assert [r["data_to"] for r in dates.answer([EQUITY], "hu")] == [FRIDAY.isoformat()]
+
+
+def test_an_empty_row_that_is_stored_goes_with_the_next_update_of_its_market(yahoo, capsys):
+    zero = {c: 0.0 for c in ("open", "high", "low", "volume")}
+    store.write_table(EQUITY, pl.concat([stored("hu", "GONE.BD", FRIDAY), stored("hu", "GONE.BD", SUNDAY, **zero)]))        # Yahoo does not send this share any more
+    store.write_table(EQUITY, pl.concat([stored("pl", "X.WA", FRIDAY), stored("pl", "X.WA", SUNDAY, **zero)]))
+    before, other = store.load(EQUITY, market="hu"), store.lake_files(EQUITY)["prices/equity_ohlcv_1d/market=pl/part.parquet"].read_bytes()
+    assert {r["market"]: r["data_to"] for r in dates.answer([EQUITY])} == {"hu": FRIDAY.isoformat(), "pl": FRIDAY.isoformat()}      # the newest real day already
+    found = [i for i in validate.validate([EQUITY]) if i.check == "empty_price_rows"]
+    assert [i.level for i in found] == ["WARN"] and "2 rows" in found[0].detail and "(hu 1, pl 1)" in found[0].detail
+
+    assert updater.cli(ns(datasets=[EQUITY], only="hu")) == 0
+    assert "empty rows taken out: hu 1" in capsys.readouterr().out
+    after = store.load(EQUITY, market="hu")
+    assert after.join(before, on=before.columns, how="anti", nulls_equal=True).select("symbol", "date").sort("symbol").rows() == [("NEW.BD", FRIDAY), ("OLD.BD", FRIDAY)]
+    assert before.join(after, on=before.columns, how="anti", nulls_equal=True).select("symbol", "date").rows() == [("GONE.BD", SUNDAY)]      # and no other row
+    assert store.lake_files(EQUITY)["prices/equity_ohlcv_1d/market=pl/part.parquet"].read_bytes() == other           # that market had no update
+
+    file = store.lake_files(EQUITY)["prices/equity_ohlcv_1d/market=hu/part.parquet"]
+    first, version = file.read_bytes(), dates.answer([EQUITY], "hu")[0]["version"]
+    final = fake_yahoo.update(job="again")                                                                          # a second update finds nothing to do
+    assert "removed" not in final["jobs"][0] and file.read_bytes() == first and dates.answer([EQUITY], "hu")[0]["version"] == version
+
+
+def test_an_update_that_dies_after_it_took_rows_out_changes_nothing(yahoo, monkeypatch):
+    store.write_table(EQUITY, stored("hu", "GONE.BD", SUNDAY, open=0.0, high=0.0, low=0.0, volume=0.0))
+    before, take = {p: f.read_bytes() for p, f in store.lake_files(EQUITY).items()}, refresh.take_out_empty
+
+    def dies(tables):
+        assert take(tables) == {"hu": 1}
+        raise RuntimeError("the power is gone")
+
+    monkeypatch.setattr(refresh, "take_out_empty", dies)
+    final = fake_yahoo.update()
+    assert final["failed_jobs"] == [EQUITY] and {p: f.read_bytes() for p, f in store.lake_files(EQUITY).items()} == before
+
+
+def quiet(market, table, *symbols, day=SUNDAY, last=10.0):
+    """Each symbol traded on Friday, and has one price and no volume on `day`."""
+    return pl.concat([stored(market, s, FRIDAY, close=last) for s in symbols] + [stored(market, s, day, volume=0.0) for s in symbols])
+
+
+@pytest.mark.parametrize("table, market, rows, leaves", [
+    (EQUITY, "hu", quiet("hu", EQUITY, "A", "B"), 0),                                                              # nobody traded or moved on that Sunday
+    (EQUITY, "hu", pl.concat([quiet("hu", EQUITY, "A", "B"), stored("hu", "C", SUNDAY)]), 3),                      # C traded: a special session
+    (EQUITY, "hu", quiet("hu", EQUITY, "A", last=9.0), 1),                                                         # a new price
+    (EQUITY, "hu", stored("hu", "A", SUNDAY, volume=0.0), 1),                                                      # nothing to compare with
+    (EQUITY, "sa", quiet("sa", EQUITY, "A", "B"), 2),                                                              # Sunday is a working day there
+    (EQUITY, "xx", quiet("xx", EQUITY, "A"), 1),                                                                   # dth does not know that week
+    ("etf_ohlcv_1d", "us", quiet("us", "etf_ohlcv_1d", "A"), 0),
+    ("index_ohlcv_1d", "us", quiet("us", "index_ohlcv_1d", "A"), 1),                                               # an index has no volume on any day
+    ("fx_ohlcv_1d", "global", quiet("global", "fx_ohlcv_1d", "A"), 1),
+    ("future_ohlcv_1d", "global", quiet("global", "future_ohlcv_1d", "A"), 1),
+    ("crypto_ohlcv_1d", "crypto", quiet("crypto", "crypto_ohlcv_1d", "A"), 1),
+])
+def test_which_rows_of_a_sunday_stay(lake, table, market, rows, leaves):
+    with commit.unit(table):
+        store.write_table(table, rows)
+        refresh.take_out_empty([table])
+    left = store.load(table, market=market)
+    assert left.filter(pl.col("date") == SUNDAY).height == leaves
+    assert left.filter(pl.col("date") == FRIDAY).height == rows.filter(pl.col("date") == FRIDAY).height
+
+
+@pytest.mark.parametrize("market, day, leaves", [
+    ("il", date(2025, 12, 26), 0), ("il", date(2026, 1, 9), 1),                                                    # a Friday before and after the new week of Tel Aviv
+    ("il", date(2025, 12, 28), 1), ("il", date(2026, 1, 11), 0),                                                   # and a Sunday
+    ("sa", date(2013, 6, 20), 0), ("sa", date(2013, 7, 4), 1), ("sa", date(2013, 7, 5), 0),                        # a Thursday, a Thursday and a Friday of Riyadh
+    ("eg", date(2026, 1, 9), 0), ("eg", date(2026, 1, 11), 1), ("us", date(2026, 1, 9), 1),
+])
+def test_the_weekend_is_that_of_the_market_on_that_day(lake, market, day, leaves):
+    with commit.unit(EQUITY):
+        store.write_table(EQUITY, pl.concat([stored(market, "A", day - timedelta(days=3)), stored(market, "A", day, volume=0.0)]))
+        refresh.take_out_empty([EQUITY])
+    assert store.load(EQUITY, market=market).height == 1 + leaves
+
+
+@pytest.mark.parametrize("table", ["equity_ohlcv_1d", "index_ohlcv_1d", "etf_ohlcv_1d", "fx_ohlcv_1d", "future_ohlcv_1d", "crypto_ohlcv_1d"])
+def test_a_row_of_zeros_is_no_price_in_any_price_table(lake, table):
+    zero = {c: 0.0 for c in ("open", "high", "low", "volume")}
+    with commit.unit(table):
+        store.write_table(table, pl.concat([stored("us", "A", FRIDAY, volume=0.0), stored("us", "B", FRIDAY, **zero), stored("us", "C", FRIDAY, **zero | {"volume": 5.0})]))
+        refresh.take_out_empty([table])
+    assert store.load(table)["symbol"].to_list() == ["A", "C"]

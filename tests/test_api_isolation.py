@@ -1,4 +1,4 @@
-"""The dashboard keeps to its lake and to this computer (API-R1 to API-R4), on the real server and on small lakes."""
+"""The dashboard keeps to its lake, to this computer and to its own names (API-R1 to API-R6), on the real server and on small lakes."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import threading
 import urllib.parse
@@ -410,6 +411,7 @@ def test_api_4_the_container_publishes_on_this_computer_and_mounts_two_folders()
 
     traefik = "compose.traefik.yaml"
     for files, env, address, name in (((), {}, "127.0.0.1", "127.0.0.1"), ((), {"DTH_HOST": "0.0.0.0"}, "0.0.0.0", "0.0.0.0"), ((), {"DH_HOST": "10.1.2.3"}, "10.1.2.3", "10.1.2.3"),
+                                      ((), {"DTH_HOST": "0.0.0.0", "DTH_PUBLISHED_HOST": "dth.example.test"}, "0.0.0.0", "dth.example.test"), ((), {"DH_PUBLISHED_HOST": "dth.example.test"}, "127.0.0.1", "dth.example.test"),
                                       ((traefik,), {}, "127.0.0.1", "dth.equitysi.local"), ((traefik,), {"DTH_TRAEFIK_HOST": "dth.example.test"}, "127.0.0.1", "dth.example.test")):
         dth = service(*files, **env)
         assert [p["host_ip"] for p in dth["ports"]] == [address] and dth["environment"]["DTH_PUBLISHED_HOST"] == name and dth["environment"]["DTH_HOST"] == "0.0.0.0"
@@ -417,3 +419,188 @@ def test_api_4_the_container_publishes_on_this_computer_and_mounts_two_folders()
     for env, register in (({}, "/home/somebody/.lazyquant/db"), ({"DATABASE_DIR": "/srv/db"}, "/srv/db")):
         folders = {v["target"]: v["source"] for v in service(**env)["volumes"] if v["type"] == "bind"}
         assert folders == {"/home/dth/.lazyquant/dth": "/home/somebody/.lazyquant/dth", "/home/dth/.lazyquant/db": register}
+
+# ---- API-R5 and API-R6: under which names the two servers answer, and to which pages
+RULES = ROOT / "web" / "address.mjs"
+NODE = shutil.which("node")
+# stands for Next.js: it counts what reaches it, so an answer of the rules is told from an answer of the page server
+PAGES_BEHIND = """import http from "node:http";
+let reached = 0;
+const server = http.createServer({ requireHostHeader: false }, (req, res) => { reached += 1; res.end(JSON.stringify({ reached })); });
+server.on("upgrade", (req, socket) => { reached += 1; socket.end("HTTP/1.1 200 OK\\r\\nConnection: close\\r\\n\\r\\n" + JSON.stringify({ reached })); });
+server.listen(0, "127.0.0.1", () => console.log(server.address().port));"""
+NAME = "dth.example.test"
+
+
+def raw(port: int, target: str, headers: list[tuple[str, str]], method: str = "GET", body: bytes = b"", version: str = "HTTP/1.1") -> tuple[int, str]:
+    """One request exactly as written: no header is added, and one can be there twice."""
+    lines = [f"{method} {target} {version}", *(f"{k}: {v}" for k, v in headers), "Connection: close"] + ([f"Content-Length: {len(body)}"] if body else [])
+    with socket.create_connection(("127.0.0.1", port), timeout=20) as s:
+        s.sendall("\r\n".join(lines).encode("latin-1") + b"\r\n\r\n" + body)
+        answer = b""
+        while part := s.recv(65536):
+            answer += part
+    head, _, text = answer.decode().partition("\r\n\r\n")
+    return int(head.split()[1]), text
+
+
+@contextlib.contextmanager
+def page_server(**settings):
+    """The rules of the page server (web/address.mjs) before a server that counts."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("DTH_", "DH_", "NODE_"))} | settings
+    child = subprocess.Popen([NODE, "--import", RULES.as_uri(), "--input-type=module", "-e", PAGES_BEHIND], env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        yield int(child.stdout.readline())
+    finally:
+        child.terminate()
+        child.wait(10)
+
+
+@pytest.fixture(scope="module")
+def both():
+    """port of each server, for a dashboard that was given the host `given.example.test` and the name dth.example.test. The API counts what it is asked for."""
+    if NODE is None:
+        pytest.skip("node is needed for the rules of the page server")
+    asked = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("DTH_PUBLISHED_HOST", NAME)
+        patch.setitem(api.ENDPOINTS, "tables", lambda p: asked.append(p) or [])
+        listen = http.server.ThreadingHTTPServer
+        with pytest.MonkeyPatch.context() as bind:             # the name leads nowhere, so the server listens on 127.0.0.1
+            bind.setattr(http.server, "ThreadingHTTPServer", lambda address, handler: listen(("127.0.0.1", address[1]), handler))
+            server = api.make_server("given.example.test", 0)
+        with serving(server) as api_port, page_server(DTH_HOST="given.example.test", DTH_PUBLISHED_HOST=NAME) as page_port:
+            yield {"api": api_port, "pages": page_port}, asked
+
+
+HOSTS = [  # the Host lines of one request: does a dashboard that was given these two names answer?
+    (["127.0.0.1:9876"], True), (["127.0.0.1"], True), (["localhost:9876"], True), (["LocalHost"], True), (["[::1]:9876"], True), (["[::1]"], True), (["10.1.2.3:9876"], True), (["192.168.1.20"], True),
+    ([NAME], True), ([f"{NAME}:9876"], True), (["DTH.Example.Test"], True), (["given.example.test:9876"], True),
+    ([], False), ([""], False), ([":9876"], False), (["other.example"], False), (["other.example:9876"], False), ([f"{NAME}.other.example"], False), ([f"other.{NAME}"], False), (["localhost.other.example"], False),
+    (["127.0.0.1.other.example"], False), (["127.0.0.1@other.example"], False), (["other.example@127.0.0.1"], False), (["localhost:9876:1"], False), (["localhost:port"], False), (["::1"], False), (["[localhost]"], False),
+    (["[127.0.0.1]"], False), (["[::1"], False), (["[[::1]"], False), (["[127.0.0.1"], False), (["127.0.0.1]"], False), (["[::1].other.example"], False), (["999.1.1.1"], False), (["1.2.3"], False), (["2130706433"], False), (["localhost/"], False), (["localhost, other.example"], False),
+    (["localhost", "localhost"], False), (["localhost", "other.example"], False), (["other.example", "localhost"], False), ([NAME, NAME], False)]
+FROM = [  # Host, Origin, Sec-Fetch-Site: is this the dashboard itself, or no page at all?
+    *((host, origin, site, own) for host, origin, site, own in PAGES if host not in ("", "other.example:9876", "localhost.other.example")),
+    ("127.0.0.1:9876", None, "none", True), ("127.0.0.1:9876", "HTTP://127.0.0.1:9876", None, True), ("127.0.0.1:9876", "127.0.0.1:9876", None, False), ("127.0.0.1:9876", "", None, False),
+    ("127.0.0.1:9876", "http://127.0.0.1", None, False), ("127.0.0.1:9876", "http://127.0.0.1:9876.other.example", None, False), ("127.0.0.1:9876", "http://other.example/127.0.0.1:9876", None, False),
+    ("127.0.0.1:9876", None, "", False), ("127.0.0.1:9876", None, "same-origin, cross-site", False), (NAME, "http://localhost:9877", "cross-site", False)]
+DATA = ["/api/tables", "/api/tables?domain=prices", "/API/tables", "//api/tables", "/%61pi/tables", "/x/../api/tables", "/./api/tables", "/\\api/tables", "/api", "/api/healthz", "/_next/data", "/__nextjs_font"]
+OPEN = ["/", "/sql", "/sql?q=1", "/d/index_weights", "/d/index_weights/", "/apiary"]
+
+
+def answers(both, target, headers, method="GET", body=b"") -> dict[str, bool]:
+    """Which of the two servers did the work? One that did not says so with 403 and names nothing it holds."""
+    ports, asked = both
+    out = {}
+    for server, port in ports.items():
+        asked.clear()
+        status, text = raw(port, target if server == "pages" else "/api/tables", headers, method, body)
+        out[server] = status == 200
+        assert status in (200, 403) and (status == 200) == ("reached" in text if server == "pages" else len(asked) == 1), (server, target, headers, status, text)
+    return out
+
+
+@pytest.mark.parametrize("lines, own", HOSTS, ids=lambda v: repr(v))
+def test_api_5_both_servers_answer_only_at_their_own_names(both, lines, own):
+    for target, (method, body) in itertools.product(("/api/tables", "/", "/sql", "/_next/static/a.js", "/nowhere"), (("GET", b""), ("POST", b"{}"))):
+        assert answers(both, target, [("Host", h) for h in lines], method, body) == {"api": own, "pages": own}, (target, method)
+    for method in ("HEAD", "PUT", "DELETE", "OPTIONS", "PATCH"):
+        if not own:
+            assert {raw(port, "/api/tables", [("Host", h) for h in lines], method)[0] for port in both[0].values()} == {403}, method
+
+
+def test_api_5_the_message_names_the_setting(both):
+    said = [raw(port, "/api/tables", [("Host", "other.example")])[1] for port in both[0].values()]
+    assert json.loads(said[0]) == json.loads(said[1]) and json.loads(said[0])["ok"] is False and "DTH_PUBLISHED_HOST" in json.loads(said[0])["error"]
+    status, text = raw(both[0]["pages"], "/", [("Host", "other.example")])
+    assert status == 403 and text.strip() == json.loads(said[0])["error"]
+
+
+def test_api_5_a_target_is_a_path(both):
+    for target in ("http://localhost/api/tables", "http://other.example/api/tables", "*"):
+        assert {raw(port, target, [("Host", "localhost")])[0] for port in both[0].values()} == {403}, target
+
+
+def test_api_5_without_a_setting_the_name_is_localhost(monkeypatch):
+    if NODE is None:
+        pytest.skip("node is needed for the rules of the page server")
+    for name in ("PUBLISHED_HOST", "HOST"):
+        for prefix in ("DTH_", "DH_"):
+            monkeypatch.delenv(prefix + name, raising=False)
+    for settings, own in (({}, False), ({"DTH_PUBLISHED_HOST": " "}, False), ({"DTH_PUBLISHED_HOST": f" {NAME.upper()} "}, True), ({"DH_PUBLISHED_HOST": NAME}, True), ({"DTH_PUBLISHED_HOST": " ", "DH_PUBLISHED_HOST": NAME}, True)):
+        with monkeypatch.context() as patch:
+            for key, value_ in settings.items():
+                patch.setenv(key, value_)
+            with serving(api.make_server("127.0.0.1", 0)) as port, page_server(**settings) as pages:
+                for asked, wanted in ((NAME, own), ("localhost:1", True), ("127.0.0.1:1", True), ("", False)):
+                    assert [raw(p, "/healthz", [("Host", asked)])[0] == 200 for p in (port, pages)] == [wanted] * 2, (settings, asked)
+
+
+@pytest.mark.parametrize("host, origin, site, own", FROM)
+def test_api_6_data_goes_to_the_dashboard_itself_and_to_programs(both, host, origin, site, own):
+    headers = [("Host", host)] + [(k, v) for k, v in (("Origin", origin), ("Sec-Fetch-Site", site)) if v is not None]
+    for target in DATA:
+        for method, body in (("GET", b""), ("POST", b"{}")):
+            assert answers(both, target, headers, method, body) == {"api": own, "pages": own}, (target, method)
+    for target in OPEN:                                    # a link to a page opens it, from wherever it is
+        assert raw(both[0]["pages"], target, headers)[0] == 200, target
+        assert (raw(both[0]["pages"], target, headers, "POST", b"{}")[0] == 200) == own, target
+    upgrade = [*headers, ("Upgrade", "websocket")]
+    lines = "\r\n".join(["GET /sql HTTP/1.1", *(f"{k}: {v}" for k, v in upgrade), "Connection: Upgrade", "", ""])
+    with socket.create_connection(("127.0.0.1", both[0]["pages"]), timeout=20) as s:
+        s.sendall(lines.encode())
+        assert s.recv(65536).split()[1] == (b"200" if own else b"403")
+
+
+label = st.sampled_from(["localhost", "127.0.0.1", "10.1.2.3", "[::1]", "[fe80::1]", "::1", NAME, "given.example.test", "other.example", "1.2.3", "01.2.3.4", "256.1.1.1", "[::g]", "[::1%25a]", "0x7f.1", ""])
+odd = st.text("lochst.:[]@/0127 ,%_-", max_size=12)
+a_host = st.tuples(st.one_of(label, odd, label.map(str.upper), st.tuples(label, st.sampled_from([".", ".x", "@", "x."])).map("".join)), st.sampled_from(["", ":9876", ":", ":x", ":1:2", " "])).map("".join)
+an_origin = st.one_of(st.none(), st.sampled_from(["null", "", "http://", "http://localhost:9877", "http://other.example"]), a_host.map("http://{}".format), a_host.map("https://{}".format), a_host)
+a_site = st.sampled_from([None, None, "same-origin", "none", "same-site", "cross-site", "", "SAME-ORIGIN"])
+
+
+def meant(hosts: list[str], origins: list[str], sites: list[str]) -> bool:
+    """API-R5 and API-R6 in other words than the code: every allowed Host is written out."""
+    plain = {"localhost", "127.0.0.1", "10.1.2.3", "[::1]", "[fe80::1]", NAME, "given.example.test"}
+    if len(hosts) != 1:
+        return False
+    host = hosts[0].strip(" ").lower()
+    if host not in plain | {f"{p}:9876" for p in plain}:
+        return False
+    return all(o.strip(" ").lower() in (f"http://{host}", f"https://{host}") for o in origins) and all(s.lower() in ("same-origin", "none") for s in sites)
+
+
+def test_api_5_6_any_request(both):
+    ports, asked_for = both
+    addresses = re.compile(r"\[?[0-9a-f:.]*\]?(:[0-9]+)?")
+
+    @every(st.tuples(st.lists(a_host, min_size=0, max_size=2) | a_host.map(lambda h: [h]), an_origin, a_site, st.booleans()), (["localhost"], None, None, False), (["other.example"], None, None, False))
+    def one(hosts, origin, site, same):
+        if same and hosts:
+            origin = f"http://{hosts[0]}"
+        headers = [("Host", h) for h in hosts] + [(k, v) for k, v in (("Origin", origin), ("Sec-Fetch-Site", site)) if v is not None]
+        got = answers(both, "/api/tables", headers)
+        assert got["api"] == got["pages"], (headers, got)
+        if hosts and addresses.fullmatch(hosts[0].strip(" ").lower()) and not any(hosts[0].startswith(p) for p in ("127.0.0.1", "10.1.2.3", "[::1]", "[fe80::1]")):
+            return                                         # another address: the two servers agree, and the cases above say which of them are one
+        assert got["api"] == meant(hosts, [origin] if origin is not None else [], [site] if site is not None else []), (headers, got)
+
+    one()
+
+
+def test_api_5_the_page_server_starts_with_the_rules(monkeypatch, tmp_path):
+    monkeypatch.setattr(webstack, "WEB_DIR", tmp_path)
+    monkeypatch.setattr(webstack.shutil, "which", lambda name: name)
+    monkeypatch.setattr(webstack.subprocess, "run", lambda *a, **k: None)
+    (tmp_path / "package.json").write_text("{}")
+    (tmp_path / "next.config.mjs").write_text("")
+    rules = ["node", "--import", (tmp_path / "address.mjs").as_uri()]
+    for dev in (False, True):
+        command, _ = webstack._node_command("127.0.0.1", 9876, dev, lambda m: None)
+        assert command[:3] == rules and command[4:] == ["dev" if dev else "start", "-H", "127.0.0.1", "-p", "9876"]
+    (tmp_path / "server.js").write_text("")
+    assert webstack._node_command("127.0.0.1", 9876, False, lambda m: None)[0] == [*rules, str(tmp_path / "server.js")]
+    scripts = json.loads((ROOT / "web" / "package.json").read_text())["scripts"]
+    assert all(scripts[s].startswith("node --import ./address.mjs ") for s in ("dev", "start"))
+    assert '"./address.mjs"' in (ROOT / "web" / "next.config.mjs").read_text(), "the image needs the file beside its server"

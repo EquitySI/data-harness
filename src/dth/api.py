@@ -9,6 +9,7 @@ endpoints; so are `dth overview`, `dth markets`, `dth watch`, `dth plot` and `dt
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import math
@@ -865,13 +866,30 @@ def updates_allowed(host: str) -> bool:
     return is_local(reached_at(host)) or env.get("WEB_UPDATES").strip().lower() not in ("", "0", "false", "no", "off")
 
 
-def own_page(headers, host: str) -> bool:
-    """Does this request come from a page of this server (or from no page at all)? Its Host is an address, localhost or the name that the server was given."""
-    asked, origin = headers.get("Host") or "", headers.get("Origin")
-    name = (urlparse(f"//{asked}").hostname or "").lower()
-    if not (_address(name) or name == "localhost" or name in (host.lower(), reached_at(host).lower())):
-        return False
-    return (origin is None or urlparse(origin).netloc == asked) and headers.get("Sec-Fetch-Site") in (None, "same-origin", "none")
+NOT_THIS_NAME = "the dashboard answers at an address, as localhost and at the name in DTH_PUBLISHED_HOST: set DTH_PUBLISHED_HOST to the name you use (docs/DASHBOARD.md)"
+NOT_THIS_PAGE = "data goes to the dashboard itself and to programs, not to a page of another site"
+_HOST = re.compile(r"(?:\[([^][%]*)\]|([^][:]*))(?::[0-9]+)?")
+
+
+def refusal(target: str, headers, host: str) -> str | None:
+    """Why a server that was given `host` does not answer this request, or None. web/address.mjs has the same rules for the page server.
+
+    One Host line, with an address, localhost, `host` or the name in DTH_PUBLISHED_HOST. A browser says where a request comes from (Origin, Sec-Fetch-Site):
+    data goes to the pages of this server only. A program sends neither."""
+    def sent(name: str) -> list[str]:
+        return [v.strip(" \t").lower() for v in headers.get_all(name) or []]
+
+    hosts = sent("Host")
+    m = _HOST.fullmatch(hosts[0]) if len(hosts) == 1 else None
+    if m is None or not target.startswith("/"):
+        return NOT_THIS_NAME
+    six, name = m.groups()
+    ip = _address(name if six is None else six)
+    if not (ip and ip.version == (4 if six is None else 6)) and (not name or name not in ("localhost", host.strip().lower(), reached_at(host).lower())):
+        return NOT_THIS_NAME
+    if any(o not in (f"http://{hosts[0]}", f"https://{hosts[0]}") for o in sent("Origin")) or any(s not in ("same-origin", "none") for s in sent("Sec-Fetch-Site")):
+        return NOT_THIS_PAGE
+    return None
 
 
 def make_server(host: str = "127.0.0.1", port: int = 8787, *, updates: Callable[[], bool] | None = None):
@@ -892,12 +910,24 @@ def make_server(host: str = "127.0.0.1", port: int = 8787, *, updates: Callable[
             self.end_headers()
             self.wfile.write(raw)
 
+        def parse_request(self) -> bool:
+            """Every request, of any method, comes through here first."""
+            if not super().parse_request():
+                return False
+            why = refusal(self.path, self.headers, host)
+            if why is None:
+                return True
+            self._reply(403, {"ok": False, "error": why})
+            self.close_connection = True
+            with contextlib.suppress(OSError, ValueError):      # take what the client still sends, or it loses the answer
+                self.connection.settimeout(1)
+                self.rfile.read(min(max(int(self.headers.get("Content-Length") or 0), 0), 65536))
+            return False
+
         def _run(self, params: dict) -> None:
             ep = urlparse(self.path).path.strip("/").removeprefix("api/")
-            if ep in ACTIONS:
-                # starting or stopping an update: POST only, same origin only (a web page of another site must not be able to trigger it), and only where it is on
-                if self.command != "POST" or not own_page(self.headers, host):
-                    return self._reply(403, {"ok": False, "error": "this action needs a same-origin POST"})
+            if ep in ACTIONS and self.command != "POST":        # starting or stopping an update; `refusal` came first
+                return self._reply(403, {"ok": False, "error": "this action needs a POST"})
             res = call(ep, params, actions=updates())
             self._reply(200 if res["ok"] else (404 if ep not in ENDPOINTS and ep not in ACTIONS else 400), res)
 

@@ -19,7 +19,8 @@ services:
     environment:
       HOME: /home/dth
       DTH_HOST: 0.0.0.0          # inside the container. Who can reach it is the address of the port above
-      DTH_PUBLISHED_HOST: ${DTH_HOST:-${DH_HOST:-127.0.0.1}}
+      # the dashboard answers as localhost, at an address and at this name (docs/DASHBOARD.md)
+      DTH_PUBLISHED_HOST: ${DTH_PUBLISHED_HOST:-${DH_PUBLISHED_HOST:-${DTH_HOST:-${DH_HOST:-127.0.0.1}}}}
       DTH_WEB_UPDATES: ${DTH_WEB_UPDATES:-}
       DTH_READONLY: ${DTH_READONLY:-${DH_READONLY:-}}
       DTH_PORT: ${DTH_PORT:-${DH_PORT:-9876}}

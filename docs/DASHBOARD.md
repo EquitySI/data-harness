@@ -23,7 +23,7 @@ make up-traefik           # the same in Docker behind Traefik: http://dth.equity
 | `DTH_PORT` (or `--port`) | `9876` | port of the dashboard |
 | `DTH_READONLY` | off | `1`: nobody can start or stop an update from the page |
 | `DTH_WEB_UPDATES` | off | `1`: updates can be started from the page also when the dashboard is open to a network |
-| `DTH_PUBLISHED_HOST` | the address it listens on | the name or address people use, when something stands before the dashboard: a proxy of your own. The compose files set it |
+| `DTH_PUBLISHED_HOST` | the address it listens on | the name people use for the dashboard, when it is neither `localhost` nor an address (next section): the name alone, without `http://` and port |
 
 ```bash
 dth web                                 # http://localhost:9876, for this computer
@@ -42,6 +42,25 @@ The command line wins over the environment, the environment over the defaults. A
   `UID` and `GID`, and it mounts `~/.cache/equitysi-dh`, the place of earlier versions, when it is there. Plain `docker compose up` does none of the three: it stops when one of the two folders is missing, runs as 1000
   unless `UID` and `GID` are exported, and needs `DTH_OLD_LAKE=<folder>` for an old lake. Run `make install` (or `dth restore`) on the host first, so there is data to show.
 
+## The names it answers at
+The dashboard and `dth web --api` answer a request whose `Host` is one of these, with or without a port, and refuse every other one with `403`, also for files, errors and the health check:
+
+- `localhost`;
+- an IP address, such as `127.0.0.1`, `[::1]` or the address of the computer in your network;
+- the host given with `DTH_HOST` or `--host`;
+- the name in `DTH_PUBLISHED_HOST`. `make up-traefik` puts `DTH_TRAEFIK_HOST` there.
+
+Another name for the dashboard, such as the name of the computer in your network or of a proxy of your own, is one setting:
+```bash
+DTH_PUBLISHED_HOST=dth.example.test DTH_HOST=0.0.0.0 dth web          # http://dth.example.test:9876; the same before `make up`
+```
+The dashboard then counts as open to a network, so starting an update from the page is off unless `DTH_WEB_UPDATES=1`. A proxy has to pass on the `Host` of the browser, as Traefik does.
+
+`/api/*` and `dth web --api` give data to the pages of the dashboard itself and to programs (`curl`, a script, a service). A request that a browser sends for the page of another site (`Origin`, `Sec-Fetch-Site`) gets
+`403`. A link from anywhere to a page of the dashboard opens it.
+
+The rules stand in `web/address.mjs` for the page server, which `dth web` loads before Next.js, and in `refusal` of `src/dth/api.py` for the JSON API.
+
 ## Traefik: `http://dth.equitysi.local`
 `compose.traefik.yaml` is an override of `docker-compose.yml` that puts the container on the external Docker network `traefik-network` and gives Traefik its labels:
 
@@ -56,7 +75,7 @@ Three environment variables change those values without editing any file (`DTH_H
 
 | variable | default | meaning |
 |---|---|---|
-| `DTH_TRAEFIK_HOST` | `dth.equitysi.local` | the host Traefik routes to the dashboard |
+| `DTH_TRAEFIK_HOST` | `dth.equitysi.local` | the host Traefik routes to the dashboard, and the name the dashboard answers at |
 | `DTH_TRAEFIK_ENTRYPOINT` | `web` | the Traefik entrypoint of the router |
 | `DTH_TRAEFIK_NETWORK` | `traefik-network` | the external Docker network shared with Traefik |
 
@@ -71,7 +90,7 @@ make down-traefik
 docker compose -f docker-compose.yml -f compose.traefik.yaml config   # what compose will run
 ```
 The compose healthcheck calls `http://127.0.0.1:$DTH_PORT/api/healthz` inside the container (every 15 s; 20 s start period). `/api/healthz` is the cheap liveness endpoint: the Next.js server is up and the JSON API it reads (`dth web`'s in-process `healthz`) answers; it reads no data, so it stays fast while the lake is busy. It returns `503` when the API is not reachable.
-The port is still published as in `docker-compose.yml`, so `http://localhost:9876` keeps working; there is still **no login** - put authentication middleware on the Traefik router if the name is reachable beyond a trusted network. The dashboard counts as open to a network here, so starting an update from the page is off, also on `localhost`; `DTH_WEB_UPDATES=1 make up-traefik` turns it on. Traefik passes the original `Host`, so the check of the page works behind it.
+The port is still published as in `docker-compose.yml`, so `http://localhost:9876` keeps working; there is still **no login** - put authentication middleware on the Traefik router if the name is reachable beyond a trusted network. The dashboard counts as open to a network here, so starting an update from the page is off, also on `localhost`; `DTH_WEB_UPDATES=1 make up-traefik` turns it on. Traefik passes on the original `Host`, and the dashboard answers at that name.
 The image sets `DTH_NO_DAEMON=1`: `docker compose exec dth dth ...` runs in-process (the lake directory is shared with the host, and a daemon socket must not be). The host's `dth` daemon ([CLI_AND_DAEMON.md](CLI_AND_DAEMON.md)) is independent of the container.
 
 ## Update data from the dashboard
@@ -79,7 +98,7 @@ The sidebar button **Update data** (a **↻** on every dataset, and the link `/#
 sources, see the estimate, start. It then shows the progress bar with percent, current dataset, ETA and log, and the button shows `Updating NN%` until it ends; *Stop the update* cancels. The update runs
 in a separate process (`dth update --detach`). A dataset that is not complete is marked *partial*, with the markets, what is missing and why. Closing the dialog or reloading the page does not stop the update. Full description: [UPDATING.md](UPDATING.md).
 
-The two endpoints that change anything, `update_start` and `update_cancel`, accept only a `POST` of a page of the dashboard itself, opened as `localhost`, by an address or by the name in `DTH_PUBLISHED_HOST`.
+The two endpoints that change anything, `update_start` and `update_cancel`, accept only a `POST`, from a page of the dashboard itself or a program ([the names it answers at](#the-names-it-answers-at)).
 They are on when the dashboard is for this computer only, and off when it is open to a network, unless `DTH_WEB_UPDATES=1`. `DTH_READONLY=1` turns them off everywhere. Set either in the shell or in `.env`; compose passes both. Reading the status and the plan stays open.
 
 ## Pages
@@ -124,5 +143,5 @@ The dashboard and `dth tui` ([TUI.md](TUI.md)) show the same screens.
 
 ## Develop the web app
 `web/` is Next.js 16 / React 19 (App Router; `output: "standalone"` only in the Docker build, `DTH_STANDALONE=1`). Server code (`src/lib/server.ts`) talks to `DTH_SERVE_URL` (set by `dth web` to the private API port)
-and falls back to `DTH_BIN` (default `dth`); the browser only calls `/api/<endpoint>`. Distributions are CSS bars (`Hist.tsx`, `Bars`) with a light and a dark palette in `globals.css`.
+and falls back to `DTH_BIN` (default `dth`); the browser only calls `/api/<endpoint>`. Without `web/address.mjs` the server answers nothing: `npm run dev` and `npm run start` load it, as `dth web` does. Distributions are CSS bars (`Hist.tsx`, `Bars`) with a light and a dark palette in `globals.css`.
 `cd web && npm run typecheck && npm run build` before committing UI changes.

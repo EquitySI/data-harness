@@ -1,7 +1,7 @@
 # dth behind Traefik: http://dth.equitysi.local  (add `127.0.0.1 dth.equitysi.local` to /etc/hosts for a local Traefik)
 #
 # Environment overrides (nothing to edit in this file):
-#   DTH_TRAEFIK_HOST        the host Traefik routes to the dashboard      (default dth.equitysi.local; e.g. DTH_TRAEFIK_HOST=dth.example.local make up-traefik)
+#   DTH_TRAEFIK_HOST        the host Traefik routes to the dashboard, and the name it answers at      (default dth.equitysi.local; e.g. DTH_TRAEFIK_HOST=dth.example.local make up-traefik)
 #   DTH_TRAEFIK_ENTRYPOINT  the Traefik entrypoint                        (default web)
 #   DTH_TRAEFIK_NETWORK     the external Docker network Traefik is on     (default traefik-network)
 # Everybody who can reach Traefik can read the lake, there is no login. Starting an update from the page is off here; DTH_WEB_UPDATES=1 turns it on (docs/DASHBOARD.md).

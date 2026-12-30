@@ -50,7 +50,7 @@ dth.sql("select market, count(distinct symbol) from equity_ohlcv_1d group by 1")
 **In a terminal window**: `dth tui` ([TUI.md](TUI.md)); **in a browser**: `dth web` ([DASHBOARD.md](DASHBOARD.md)).
 **From the shell** (read commands start and use a local warm daemon, see [CLI_AND_DAEMON.md](CLI_AND_DAEMON.md)): `dth find "brent crude"`, `dth get future_ohlcv_1d --symbols CL=F --start 2024-01-01 --out wti.csv`, `dth sql "select ..."`, `dth plot CL=F`.
 **Without the package**: Polars / DuckDB over `~/.lazyquant/dth/data/<domain>/<table>/**/*.parquet` (hive partitioning, see the skill's `references/loading-and-panels.md`).
-**From another service**: `dth web --api` exposes the read-only JSON API on `127.0.0.1:8787` ([DASHBOARD.md](DASHBOARD.md)); `dth api <endpoint> '<json>'` prints the same without a server.
+**From another service**: `dth web --api` exposes the read-only JSON API on `127.0.0.1:8787` ([DASHBOARD.md](DASHBOARD.md)); a service that calls it by a name needs that name in `DTH_PUBLISHED_HOST` ([the names it answers at](DASHBOARD.md#the-names-it-answers-at)); `dth api <endpoint> '<json>'` prints the same without a server.
 
 ## 3. Rules for consuming code
 - Pipelines call `dth.load/scan/sql` and the point-in-time helpers; they never hand-roll a join on a scrape time, `report_date` or `fiscal_date`.

@@ -56,7 +56,7 @@ Bypass list (always in-process, the daemon refuses them too): `tui web update re
 | `DTH_DAEMON_IDLE_SECS` | `1800` | seconds without a request after which the daemon exits (read when it starts; a number > 0, anything else means the default) |
 | `DTH_HOME` | `~/.lazyquant/dth`, or `~/.cache/equitysi-dh` where an earlier version left a lake | another folder for the lake |
 | `DTH_HOST`, `DTH_PORT`, `DTH_READONLY` | `127.0.0.1`, `9876`, off | `dth web`, and the published port of the container ([DASHBOARD.md](DASHBOARD.md)) |
-| `DTH_WEB_UPDATES`, `DTH_PUBLISHED_HOST` | off, the address it listens on | `dth web` open to a network: updates from the page, and the name people use ([DASHBOARD.md](DASHBOARD.md)) |
+| `DTH_WEB_UPDATES`, `DTH_PUBLISHED_HOST` | off, the address it listens on | `dth web` open to a network: updates from the page, and the name the dashboard answers at besides `localhost` and addresses ([DASHBOARD.md](DASHBOARD.md#the-names-it-answers-at)) |
 | `DATABASE_BACKEND`, `DATABASE_DIR`, `DATABASE_DSN`, `POSTGRES_*` | SQLite in `~/.lazyquant/db` | the database of the register ([REGISTER.md](REGISTER.md)); the daemon does not use it |
 | `DTH_KEY_<NAME>` | unset | the key of a source that you add with `--key-env DTH_KEY_<NAME>` ([SOURCES.md](SOURCES.md)); not sent to the daemon, no old twin |
 | `DTH_OLD_LAKE` | unset | only for `docker compose up` without `make`: the folder of a lake in `~/.cache/equitysi-dh` ([DASHBOARD.md](DASHBOARD.md)); no old twin |

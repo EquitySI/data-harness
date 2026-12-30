@@ -53,23 +53,24 @@ def _newest(path: Path, skip: tuple[str, ...]) -> float:
 
 def _node_command(host: str, port: int, dev: bool, log) -> tuple[list[str], Path]:
     """The command that starts the dashboard, building it first when needed."""
+    node = ["node", "--import", (WEB_DIR / "address.mjs").as_uri()]      # the address rules stand before every answer of Next.js
     standalone = WEB_DIR / "server.js"          # Docker image: prebuilt Next.js standalone server
     if standalone.exists() and not dev:
-        return ["node", str(standalone)], WEB_DIR
+        return [*node, str(standalone)], WEB_DIR
     if not (WEB_DIR / "package.json").exists():
         raise SystemExit(f"the dashboard sources are not here ({WEB_DIR}); run dth web from a dth checkout, or `dth web --api` for the JSON API only")
     npm = shutil.which("npm") or sys.exit("npm is needed to build the dashboard (https://nodejs.org). No Node? Use Docker: make up. Only the JSON API: dth web --api")
     if not (WEB_DIR / "node_modules" / "next").exists():
         log("dth web: installing the dashboard's dependencies (first run only) ...")
         subprocess.run([npm, "install", "--no-audit", "--no-fund"], cwd=WEB_DIR, check=True)
-    next_bin = str(WEB_DIR / "node_modules" / ".bin" / "next")
+    node.append(str(WEB_DIR / "node_modules" / "next" / "dist" / "bin" / "next"))
     if dev:
-        return [next_bin, "dev", "-H", host, "-p", str(port)], WEB_DIR
+        return [*node, "dev", "-H", host, "-p", str(port)], WEB_DIR
     build_id = WEB_DIR / ".next" / "BUILD_ID"
     if not build_id.exists() or _newest(WEB_DIR / "src", ()) > build_id.stat().st_mtime or max((WEB_DIR / n).stat().st_mtime for n in ("package.json", "next.config.mjs")) > build_id.stat().st_mtime:
         log("dth web: building the dashboard (first run, or the sources changed) ...")
         subprocess.run([npm, "run", "build"], cwd=WEB_DIR, check=True)
-    return [next_bin, "start", "-H", host, "-p", str(port)], WEB_DIR
+    return [*node, "start", "-H", host, "-p", str(port)], WEB_DIR
 
 
 def _private_api(host: str) -> tuple[object, int]:

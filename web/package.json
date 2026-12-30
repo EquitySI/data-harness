@@ -4,9 +4,9 @@
   "private": true,
   "description": "Dashboard for dth: explore the data lake through the dth CLI",
   "scripts": {
-    "dev": "next dev -H 127.0.0.1 -p 3000",
+    "dev": "node --import ./address.mjs node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3000",
     "build": "next build",
-    "start": "next start -H 127.0.0.1 -p 3000",
+    "start": "node --import ./address.mjs node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
